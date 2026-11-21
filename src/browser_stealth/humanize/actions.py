@@ -55,6 +55,7 @@ __all__ = [
     "async_touch_tap",
     "async_type_text",
     "click",
+    "estimate_typing_duration",
     "human_sleep",
     "move_mouse",
     "safe_dom_insert_text",
@@ -651,3 +652,45 @@ async def async_click(
         await asyncio.sleep(random.uniform(0.03, 0.08))
 
     await _run_with_timeout(_click(), timeout)
+
+
+def estimate_typing_duration(
+    text: str,
+    speed_wpm: float = 40.0,
+    error_rate: float = 0.05,
+    paste_threshold: int | None = None,
+    paste_delay_before: tuple[float, float] = (0.4, 1.0),
+    paste_delay_after: tuple[float, float] = (0.3, 0.8),
+) -> float:
+    """Возвращает примерное время выполнения ввода в секундах.
+
+    Позволяет потребителям библиотеки динамически настраивать
+    внешние таймауты: timeout = estimate_typing_duration(text) * 1.5
+
+    Args:
+        text: Текст для ввода.
+        speed_wpm: Скорость ввода в словах в минуту (WPM).
+        error_rate: Вероятность совершения опечатки (0.0 - 1.0).
+        paste_threshold: Порог длины текста для вставки через буфер обмена.
+            Если None, ввод всегда посимвольный. Если длина текста не меньше
+            порога, учитывается только время пауз вставки.
+        paste_delay_before: Диапазон паузы обдумывания перед вставкой из буфера.
+        paste_delay_after: Диапазон паузы проверки после вставки из буфера.
+
+    Returns:
+        Примерное время выполнения ввода в секундах.
+    """
+    if not text:
+        return 0.0
+
+    if paste_threshold is not None and len(text) >= paste_threshold:
+        delay_before = (paste_delay_before[0] + paste_delay_before[1]) / 2.0
+        delay_after = (paste_delay_after[0] + paste_delay_after[1]) / 2.0
+        return delay_before + delay_after
+
+    char_delay = 60.0 / (speed_wpm * 5.0)
+    # Среднее число нажатий с учётом опечаток: на каждую опечатку
+    # приходится примерно два дополнительных нажатия (символ-ошибка,
+    # Backspace и повторный ввод).
+    expected_keystrokes = len(text) * (1.0 + 2.0 * error_rate)
+    return expected_keystrokes * char_delay
