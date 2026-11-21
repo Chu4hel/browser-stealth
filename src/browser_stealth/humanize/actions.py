@@ -3,6 +3,10 @@ import random
 import time
 from typing import Any
 
+from browser_stealth.logging import get_logger as setup_logger
+
+logger = setup_logger(__name__)
+
 from ._actions_helpers import (
     _async_type_nodriver,
     _async_type_playwright,
@@ -277,6 +281,23 @@ async def async_type_text(
             после посимвольного ввода для React/Vue/Angular controlled inputs.
     """
 
+    if paste_threshold is None:
+        estimated_time = estimate_typing_duration(
+            text,
+            speed_wpm=speed_wpm,
+            error_rate=error_rate,
+            paste_threshold=paste_threshold,
+            paste_delay_before=paste_delay_before,
+            paste_delay_after=paste_delay_after,
+        )
+        if estimated_time > 60:
+            logger.info(
+                "Посимвольный набор текста длиной %d символов займет ориентировочно %.1f с. "
+                "Для ускорения укажите 'paste_threshold'.",
+                len(text),
+                estimated_time,
+            )
+
     async def _type() -> None:
         delay_gen = JitterDelayGenerator(strategy="lognormal", jitter=0.25)
         typo_gen = KeyboardTypoGenerator()
@@ -482,6 +503,23 @@ def type_text(
         post_typing_delay: Диапазон паузы восприятия после набора текста в секундах.
         jitter_mouse: Выполнять ли микросмещение курсора мыши (2-6 px) после набора текста.
     """
+    if paste_threshold is None:
+        estimated_time = estimate_typing_duration(
+            text,
+            speed_wpm=speed_wpm,
+            error_rate=error_rate,
+            paste_threshold=paste_threshold,
+            paste_delay_before=paste_delay_before,
+            paste_delay_after=paste_delay_after,
+        )
+        if estimated_time > 60:
+            logger.info(
+                "Посимвольный набор текста длиной %d символов займет ориентировочно %.1f с. "
+                "Для ускорения укажите 'paste_threshold'.",
+                len(text),
+                estimated_time,
+            )
+
     _ensure_selenium()
     from selenium.webdriver.common.by import By
     from selenium.webdriver.common.keys import Keys
