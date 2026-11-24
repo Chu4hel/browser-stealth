@@ -6,7 +6,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from browser_stealth.humanize.actions import async_click, async_type_text, type_text
+from browser_stealth.humanize.actions import (
+    async_click,
+    async_type_text,
+    click,
+    move_mouse,
+    type_text,
+)
 from browser_stealth.humanize.behavior import BehavioralProfile
 from browser_stealth.humanize.consent import _handle_consent_dialog, _handle_consent_dialog_sync
 
@@ -155,6 +161,111 @@ async def test_async_click_hold_time_default() -> None:
         # Проверяем, что хотя бы один вызов sleep находится в диапазоне 0.059 - 0.121
         hold_calls = [arg for arg in sleep_args if 0.059 <= arg <= 0.121]
         assert len(hold_calls) >= 1
+
+
+def test_move_mouse_starts_from_saved_position() -> None:
+    """Selenium move_mouse продолжает движение из _stealth_mouse_pos, а не из (0, 0)."""
+    driver = MagicMock()
+    driver._stealth_mouse_pos = (400, 300)
+
+    with (
+        patch("browser_stealth.humanize.actions._ensure_selenium"),
+        patch("browser_stealth.humanize.actions.time.sleep"),
+        patch("selenium.webdriver.common.action_chains.ActionChains") as mock_actions_cls,
+    ):
+        mock_actions = MagicMock()
+        mock_actions_cls.return_value = mock_actions
+        mock_actions.move_by_offset.return_value = mock_actions
+
+        move_mouse(driver, x=200, y=150, steps=5, delay_between_steps=0)
+
+    calls = mock_actions.move_by_offset.call_args_list
+    assert calls
+    assert sum(call.args[0] for call in calls) == -200
+    assert sum(call.args[1] for call in calls) == -150
+    assert driver._stealth_mouse_pos == (200, 150)
+
+
+def test_move_mouse_falls_back_to_origin_without_saved_position() -> None:
+    """Без сохранённой позиции Selenium move_mouse стартует из (0, 0)."""
+    driver = MagicMock()
+
+    with (
+        patch("browser_stealth.humanize.actions._ensure_selenium"),
+        patch("browser_stealth.humanize.actions.time.sleep"),
+        patch("selenium.webdriver.common.action_chains.ActionChains") as mock_actions_cls,
+    ):
+        mock_actions = MagicMock()
+        mock_actions_cls.return_value = mock_actions
+        mock_actions.move_by_offset.return_value = mock_actions
+
+        move_mouse(driver, x=200, y=150, steps=5, delay_between_steps=0)
+
+    calls = mock_actions.move_by_offset.call_args_list
+    assert sum(call.args[0] for call in calls) == 200
+    assert sum(call.args[1] for call in calls) == 150
+    assert driver._stealth_mouse_pos == (200, 150)
+
+
+def test_move_mouse_explicit_start_overrides_saved_position() -> None:
+    """Явный start в Selenium move_mouse имеет приоритет над сохранённой позицией."""
+    driver = MagicMock()
+    driver._stealth_mouse_pos = (400, 300)
+
+    with (
+        patch("browser_stealth.humanize.actions._ensure_selenium"),
+        patch("browser_stealth.humanize.actions.time.sleep"),
+        patch("selenium.webdriver.common.action_chains.ActionChains") as mock_actions_cls,
+    ):
+        mock_actions = MagicMock()
+        mock_actions_cls.return_value = mock_actions
+        mock_actions.move_by_offset.return_value = mock_actions
+
+        move_mouse(driver, x=200, y=150, start=(100, 100), steps=5, delay_between_steps=0)
+
+    calls = mock_actions.move_by_offset.call_args_list
+    assert sum(call.args[0] for call in calls) == 100
+    assert sum(call.args[1] for call in calls) == 50
+
+
+@pytest.mark.asyncio
+async def test_async_click_passes_bounds_to_move_mouse() -> None:
+    """async_click пробрасывает bounds целевого элемента в async_move_mouse."""
+    page = MagicMock()
+    page.mouse = MagicMock()
+    page.mouse.down = AsyncMock()
+    page.mouse.up = AsyncMock()
+    bounds = (100.0, 135.0, 300.0, 165.0)
+
+    with (
+        patch("browser_stealth.humanize.actions._is_playwright", return_value=True),
+        patch("browser_stealth.humanize.actions._is_nodriver", return_value=False),
+        patch("browser_stealth.humanize.actions.asyncio.sleep", new_callable=AsyncMock),
+        patch(
+            "browser_stealth.humanize.actions.async_move_mouse", new_callable=AsyncMock
+        ) as mock_move,
+    ):
+        await async_click(page, x=200, y=150, bounds=bounds)
+
+    mock_move.assert_awaited_once()
+    assert mock_move.await_args.kwargs["bounds"] == bounds
+
+
+def test_click_passes_bounds_to_move_mouse() -> None:
+    """Selenium click пробрасывает bounds целевого элемента в move_mouse."""
+    driver = MagicMock()
+    bounds = (100.0, 135.0, 300.0, 165.0)
+
+    with (
+        patch("browser_stealth.humanize._actions_helpers._ensure_selenium"),
+        patch("browser_stealth.humanize._actions_helpers.time.sleep"),
+        patch("browser_stealth.humanize.actions.move_mouse") as mock_move,
+        patch("selenium.webdriver.common.action_chains.ActionChains"),
+    ):
+        click(driver, x=200, y=150, bounds=bounds)
+
+    mock_move.assert_called_once()
+    assert mock_move.call_args.kwargs["bounds"] == bounds
 
 
 def test_behavioral_profile_new_fields_and_seed() -> None:

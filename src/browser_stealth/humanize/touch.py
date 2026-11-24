@@ -83,8 +83,9 @@ class TouchGestureGenerator:
             y: Координата Y касания.
             hold_time: Время удержания пальца на экране в секундах.
             bounds: Границы целевого элемента (x_min, y_min, x_max, y_max).
-                Если заданы, микросдвиг пальца не выходит за них. Без границ
-                дрейф может попасть в соседний элемент компактного меню.
+                Если заданы, микросдвиг пальца не выходит за них с отступом 1 px
+                от краёв, чтобы касание не попало на границу соседнего элемента.
+                Без границ дрейф может попасть в соседний элемент компактного меню.
 
         Returns:
             Список точек TouchPoint (касание и микросдвиг).
@@ -109,8 +110,12 @@ class TouchGestureGenerator:
         tap_y = y + jitter_y
         if bounds is not None:
             min_x, min_y, max_x, max_y = bounds
-            tap_x = min(max(tap_x, min_x), max_x)
-            tap_y = min(max(tap_y, min_y), max_y)
+            # Отступ в 1 px: пиксель max_y уже принадлежит соседнему элементу
+            # (диапазоны [y, y + height) соседних пунктов меню не пересекаются).
+            if max_x - min_x > 2.0:
+                tap_x = min(max(tap_x, min_x + 1.0), max_x - 1.0)
+            if max_y - min_y > 2.0:
+                tap_y = min(max(tap_y, min_y + 1.0), max_y - 1.0)
         p2 = TouchPoint(
             x=tap_x,
             y=tap_y,
@@ -128,6 +133,7 @@ class TouchGestureGenerator:
         *,
         steps: int = 25,
         curve: str = "bezier",
+        bounds: tuple[float, float, float, float] | None = None,
     ) -> list[TouchPoint]:
         """Генерирует траекторию свайпа пальцем с реалистичной физикой нажима и пятна контакта.
 
@@ -136,6 +142,11 @@ class TouchGestureGenerator:
             end: Конечные координаты (X, Y).
             steps: Количество промежуточных точек.
             curve: Алгоритм генерации траектории ('bezier').
+            bounds: Границы целевой области (x_min, y_min, x_max, y_max).
+                Если заданы и старт лежит внутри bounds по оси, боковой изгиб
+                Безье не выходит за эту ось с отступом 1 px. Нужно для свайпов
+                внутри узкой полосы (карусель, слайдер), иначе кривая уводит
+                палец в соседний ряд элементов.
 
         Returns:
             Список точек TouchPoint вдоль пути свайпа.
@@ -146,6 +157,7 @@ class TouchGestureGenerator:
             (int(start[0]), int(start[1])),
             (int(end[0]), int(end[1])),
             steps=steps,
+            bounds=bounds,
         )
 
         result: list[TouchPoint] = []
@@ -200,7 +212,15 @@ class TouchGestureGenerator:
 
         Returns:
             Список пар TouchPoint (finger1, finger2) для каждого шага.
+
+        Raises:
+            ValueError: Если start_distance или end_distance отрицательны.
         """
+        if start_distance < 0 or end_distance < 0:
+            raise ValueError(
+                "Расстояния между пальцами не могут быть отрицательными: "
+                f"start_distance={start_distance}, end_distance={end_distance}"
+            )
         steps = max(2, steps)
         cx, cy = center
         cos_a = math.cos(angle)
@@ -237,6 +257,7 @@ async def async_touch_tap(
     y: float,
     *,
     hold_time: float = 0.08,
+    bounds: tuple[float, float, float, float] | None = None,
     timeout: float | None = None,
 ) -> None:
     """Имитирует сенсорное касание (tap) на мобильном экране в Playwright или nodriver.
@@ -246,12 +267,14 @@ async def async_touch_tap(
         x: Координата X касания.
         y: Координата Y касания.
         hold_time: Время удержания пальца (в секундах).
+        bounds: Границы целевого элемента (x_min, y_min, x_max, y_max).
+            Не даёт микросдвигу пальца выйти в соседний элемент.
         timeout: Таймаут выполнения операции (в секундах).
     """
 
     async def _tap() -> None:
         generator = TouchGestureGenerator()
-        points = generator.generate_tap(x, y, hold_time=hold_time)
+        points = generator.generate_tap(x, y, hold_time=hold_time, bounds=bounds)
 
         if _is_nodriver(page):
             _ensure_nodriver()
@@ -291,6 +314,7 @@ async def async_touch_swipe(
     end: tuple[float, float],
     *,
     steps: int = 25,
+    bounds: tuple[float, float, float, float] | None = None,
     timeout: float | None = None,
 ) -> None:
     """Имитирует свайп пальцем по экрану в Playwright или nodriver.
@@ -300,12 +324,14 @@ async def async_touch_swipe(
         start: Начальные координаты (X, Y).
         end: Конечные координаты (X, Y).
         steps: Количество промежуточных шагов движения пальца.
+        bounds: Границы целевой области (x_min, y_min, x_max, y_max).
+            Не даёт боковому изгибу траектории выйти в соседний элемент.
         timeout: Таймаут выполнения операции (в секундах).
     """
 
     async def _swipe() -> None:
         generator = TouchGestureGenerator()
-        points = generator.generate_swipe(start, end, steps=steps)
+        points = generator.generate_swipe(start, end, steps=steps, bounds=bounds)
 
         if _is_nodriver(page):
             _ensure_nodriver()

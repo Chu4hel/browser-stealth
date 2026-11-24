@@ -316,6 +316,7 @@ def click(
     start: tuple[int, int] | None = None,
     algorithm: str = "windmouse",
     hold_time: tuple[float, float] = (0.06, 0.12),
+    bounds: tuple[float, float, float, float] | None = None,
 ) -> None:
     """Имитирует реалистичный клик мышью Selenium.
 
@@ -327,6 +328,8 @@ def click(
         start: Начальные координаты курсора.
         algorithm: Алгоритм движения ('windmouse' или 'bezier').
         hold_time: Диапазон задержки удержания кнопки мыши (в секундах).
+        bounds: Границы целевого элемента (x_min, y_min, x_max, y_max). Не даёт
+            боковому дрейфу вынести курсор в соседний элемент.
     """
     _ensure_selenium()
     from selenium.webdriver.common.action_chains import ActionChains
@@ -346,7 +349,14 @@ def click(
         target_x = int(loc["x"] + size["width"] * random.uniform(0.3, 0.7))
         target_y = int(loc["y"] + size["height"] * random.uniform(0.3, 0.7))
 
-    move_mouse(driver, x=target_x, y=target_y, start=start, algorithm=algorithm)
+    move_mouse(
+        driver,
+        x=target_x,
+        y=target_y,
+        start=start,
+        algorithm=algorithm,
+        bounds=bounds,
+    )
     time.sleep(random.uniform(0.04, 0.12))
 
     hold_delay = (

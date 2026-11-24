@@ -80,10 +80,17 @@ await async_type_text(
 from browser_stealth.humanize.actions import async_touch_swipe, async_touch_tap
 
 # Тап пальцем по экрану
-await async_touch_tap(page, (200, 450))
+await async_touch_tap(page, x=200, y=450)
 
 # Свайп снизу вверх (скролл ленты)
-await async_touch_swipe(page, start=(250, 700), end=(250, 200), duration=0.6)
+await async_touch_swipe(page, start=(250, 700), end=(250, 200), steps=25)
+
+# Тап/свайп внутри компактного элемента: bounds не даёт
+# микросдвигу и изгибу траектории выйти в соседний пункт меню
+await async_touch_tap(page, x=200, y=163, bounds=(100, 135, 300, 165))
+await async_touch_swipe(
+    page, start=(110, 150), end=(290, 150), bounds=(100, 135, 300, 165)
+)
 ```
 
 ---

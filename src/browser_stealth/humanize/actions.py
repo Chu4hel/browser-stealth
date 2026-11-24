@@ -68,6 +68,41 @@ __all__ = [
 ]
 
 
+def _saved_mouse_pos(owner: Any) -> tuple[int, int] | None:
+    """Возвращает сохранённую позицию курсора из атрибута _stealth_mouse_pos.
+
+    Args:
+        owner: Объект страницы Playwright, вкладки nodriver или драйвера Selenium.
+
+    Returns:
+        Сохранённые координаты (x, y) или None, если позиция неизвестна.
+    """
+    pos = getattr(owner, "_stealth_mouse_pos", None)
+    if (
+        isinstance(pos, tuple)
+        and len(pos) == 2
+        and isinstance(pos[0], (int, float))
+        and isinstance(pos[1], (int, float))
+    ):
+        return (int(pos[0]), int(pos[1]))
+    return None
+
+
+def _resolve_start_point(owner: Any, start: tuple[int, int] | None) -> tuple[int, int]:
+    """Выбирает начало траектории: явный start, сохранённая позиция или (0, 0).
+
+    Args:
+        owner: Объект страницы, вкладки или драйвера с _stealth_mouse_pos.
+        start: Явно заданные начальные координаты.
+
+    Returns:
+        Начальные координаты для генератора траектории.
+    """
+    if start is not None:
+        return start
+    return _saved_mouse_pos(owner) or (0, 0)
+
+
 async def async_move_mouse(
     page: Any,
     x: int,
@@ -77,6 +112,7 @@ async def async_move_mouse(
     delay_between_steps: float = 0.01,
     algorithm: str = "bezier",
     *,
+    bounds: tuple[float, float, float, float] | None = None,
     timeout: float | None = None,
 ) -> None:
     """Имитирует плавное перемещение мыши Playwright или nodriver.
@@ -85,19 +121,22 @@ async def async_move_mouse(
         page: Объект страницы Playwright Page или вкладки nodriver Tab.
         x: Конечная координата X.
         y: Конечная координата Y.
-        start: Начальные координаты X, Y. Если не задано, используется (0, 0).
+        start: Начальные координаты X, Y. Если не задано, используется сохранённая
+            позиция _stealth_mouse_pos, а при её отсутствии — (0, 0).
         steps: Количество промежуточных шагов движения (для алгоритма 'bezier').
         delay_between_steps: Задержка между шагами в секундах (для алгоритма 'bezier').
         algorithm: Алгоритм генерации траектории ('bezier' или 'windmouse').
+        bounds: Границы целевого элемента (x_min, y_min, x_max, y_max). Не даёт
+            боковому дрейфу вынести курсор в соседний элемент.
         timeout: Максимальное время ожидания операции (в секундах).
     """
 
     async def _move() -> None:
-        start_pt = start or (0, 0)
+        start_pt = _resolve_start_point(page, start)
         algo = algorithm.lower().replace("_", "").replace("-", "")
         if algo == "windmouse":
             wind_gen = WindMouseGenerator()
-            points_with_delay = wind_gen.generate(start_pt, (x, y))
+            points_with_delay = wind_gen.generate(start_pt, (x, y), bounds=bounds)
 
             if _is_nodriver(page):
                 _ensure_nodriver()
@@ -136,7 +175,7 @@ async def async_move_mouse(
             from nodriver.cdp import input_ as cdp_input
 
             curve_gen = BezierCurveGenerator()
-            points = curve_gen.generate(start_pt, (x, y), steps=steps)
+            points = curve_gen.generate(start_pt, (x, y), steps=steps, bounds=bounds)
 
             for px, py in points:
                 await page.send(
@@ -152,7 +191,7 @@ async def async_move_mouse(
             _ensure_playwright()
 
             curve_gen = BezierCurveGenerator()
-            points = curve_gen.generate(start_pt, (x, y), steps=steps)
+            points = curve_gen.generate(start_pt, (x, y), steps=steps, bounds=bounds)
 
             for px, py in points:
                 await page.mouse.move(px, py)
@@ -393,6 +432,7 @@ def move_mouse(
     steps: int = 30,
     delay_between_steps: float = 0.01,
     algorithm: str = "bezier",
+    bounds: tuple[float, float, float, float] | None = None,
 ) -> None:
     """Имитирует плавное перемещение мыши Selenium.
 
@@ -400,20 +440,23 @@ def move_mouse(
         driver: Экземпляр Selenium WebDriver.
         x: Конечная координата X.
         y: Конечная координата Y.
-        start: Начальные координаты X, Y. Если не задано, используется (0, 0).
+        start: Начальные координаты X, Y. Если не задано, используется сохранённая
+            позиция _stealth_mouse_pos, а при её отсутствии — (0, 0).
         steps: Количество промежуточных шагов (для алгоритма 'bezier').
         delay_between_steps: Задержка между шагами в секундах (для алгоритма 'bezier').
         algorithm: Алгоритм генерации траектории ('bezier' или 'windmouse').
+        bounds: Границы целевого элемента (x_min, y_min, x_max, y_max). Не даёт
+            боковому дрейфу вынести курсор в соседний элемент.
     """
     _ensure_selenium()
     from selenium.webdriver.common.action_chains import ActionChains
 
-    start_pt = start or (0, 0)
+    start_pt = _resolve_start_point(driver, start)
     algo = algorithm.lower().replace("_", "").replace("-", "")
 
     if algo == "windmouse":
         wind_gen = WindMouseGenerator()
-        points = wind_gen.generate(start_pt, (x, y))
+        points = wind_gen.generate(start_pt, (x, y), bounds=bounds)
 
         prev_x, prev_y = start_pt
         for px, py, step_delay in points:
@@ -423,10 +466,14 @@ def move_mouse(
             prev_x, prev_y = px, py
             if step_delay > 0:
                 time.sleep(step_delay)
+        try:
+            setattr(driver, "_stealth_mouse_pos", (x, y))
+        except Exception:
+            pass
         return
 
     curve_gen = BezierCurveGenerator()
-    points_bezier = curve_gen.generate(start_pt, (x, y), steps=steps)
+    points_bezier = curve_gen.generate(start_pt, (x, y), steps=steps, bounds=bounds)
 
     prev_x, prev_y = start_pt
     for px, py in points_bezier:
@@ -436,6 +483,11 @@ def move_mouse(
         prev_x, prev_y = px, py
         if delay_between_steps > 0:
             time.sleep(delay_between_steps)
+
+    try:
+        setattr(driver, "_stealth_mouse_pos", (x, y))
+    except Exception:
+        pass
 
 
 def scroll_to(
@@ -619,6 +671,7 @@ async def async_click(
     button: str = "left",
     hold_time: tuple[float, float] = (0.06, 0.12),
     timeout: float | None = None,
+    bounds: tuple[float, float, float, float] | None = None,
 ) -> None:
     """Имитирует реалистичный клик мышью (с плавным наведением, микропаузами и удержанием кнопки).
 
@@ -632,6 +685,8 @@ async def async_click(
         button: Кнопка мыши ('left', 'right', 'middle').
         hold_time: Диапазон задержки удержания кнопки мыши (в секундах).
         timeout: Таймаут выполнения операции в секундах.
+        bounds: Границы целевого элемента (x_min, y_min, x_max, y_max). Не даёт
+            боковому дрейфу вынести курсор в соседний элемент.
     """
 
     async def _click() -> None:
@@ -645,7 +700,14 @@ async def async_click(
             target_x, target_y = await _resolve_async_element_coordinates(page, selector)
 
         # 1. Плавное перемещение к цели
-        await async_move_mouse(page, x=target_x, y=target_y, start=start, algorithm=algorithm)
+        await async_move_mouse(
+            page,
+            x=target_x,
+            y=target_y,
+            start=start,
+            algorithm=algorithm,
+            bounds=bounds,
+        )
 
         # 2. Пауза перед нажатием
         await asyncio.sleep(random.uniform(0.04, 0.12))

@@ -54,6 +54,7 @@ class WindMouseGenerator:
         max_step: float | None = None,
         target_area: float | None = None,
         *,
+        bounds: tuple[float, float, float, float] | None = None,
         with_delays: Literal[True] = ...,
     ) -> list[tuple[int, int, float]]: ...
 
@@ -69,6 +70,7 @@ class WindMouseGenerator:
         max_step: float | None = None,
         target_area: float | None = None,
         *,
+        bounds: tuple[float, float, float, float] | None = None,
         with_delays: Literal[False],
     ) -> list[tuple[int, int]]: ...
 
@@ -84,6 +86,7 @@ class WindMouseGenerator:
         max_step: float | None = None,
         target_area: float | None = None,
         *,
+        bounds: tuple[float, float, float, float] | None = None,
         with_delays: bool,
     ) -> list[tuple[int, int, float]] | list[tuple[int, int]]: ...
 
@@ -98,6 +101,7 @@ class WindMouseGenerator:
         max_step: float | None = None,
         target_area: float | None = None,
         *,
+        bounds: tuple[float, float, float, float] | None = None,
         with_delays: bool = True,
     ) -> list[tuple[int, int, float]] | list[tuple[int, int]]:
         """Генерирует последовательность точек от start к end.
@@ -111,6 +115,12 @@ class WindMouseGenerator:
             max_wait: Переопределение максимальной задержки шага.
             max_step: Переопределение максимального размера шага.
             target_area: Переопределение радиуса целевой зоны.
+            bounds: Границы целевого элемента (x_min, y_min, x_max, y_max).
+                Если заданы и старт лежит внутри bounds по оси, поперечный дрейф
+                ветра не выходит за эту ось — курсор не заносит в соседний
+                компактный пункт меню. По оси, где старт вне bounds, ограничение
+                не применяется, чтобы подвод извне не телепортировал курсор
+                внутрь элемента. По краям оставляется отступ в 1 px.
             with_delays: Если True, возвращает кортежи (x, y, delay). Если False, возвращает (x, y).
 
         Returns:
@@ -125,6 +135,14 @@ class WindMouseGenerator:
 
         start_x, start_y = start
         dest_x, dest_y = end
+
+        if bounds is not None:
+            bounds_left, bounds_top, bounds_right, bounds_bottom = bounds
+            if bounds_right <= bounds_left or bounds_bottom <= bounds_top:
+                raise ValueError(
+                    "bounds должен быть задан как (x_min, y_min, x_max, y_max) "
+                    f"с x_min < x_max и y_min < y_max, получено: {bounds}"
+                )
 
         if start_x == dest_x and start_y == dest_y:
             if with_delays:
@@ -207,6 +225,17 @@ class WindMouseGenerator:
             elif dest_y < start_y:
                 current_y = max(current_y, float(dest_y))
 
+            # Ограничиваем поперечный дрейф внутри целевого элемента
+            # (ISSUE-20261120-B7A1): при горизонтальном или почти
+            # горизонтальном движении ветер уводил курсор по Y в соседний
+            # пункт компактного меню. Ось, по которой старт вне bounds, не
+            # ограничивается — иначе подвод извне телепортировал бы курсор.
+            if bounds is not None:
+                if bounds_right - bounds_left > 2.0 and bounds_left <= start_x <= bounds_right:
+                    current_x = min(max(current_x, bounds_left + 1.0), bounds_right - 1.0)
+                if bounds_bottom - bounds_top > 2.0 and bounds_top <= start_y <= bounds_bottom:
+                    current_y = min(max(current_y, bounds_top + 1.0), bounds_bottom - 1.0)
+
             pt_x = round(current_x)
             pt_y = round(current_y)
 
@@ -241,6 +270,7 @@ class WindMouseGenerator:
         wind: float | None = None,
         max_step: float | None = None,
         target_area: float | None = None,
+        bounds: tuple[float, float, float, float] | None = None,
     ) -> list[tuple[int, int]]:
         """Генерирует последовательность координат (x, y) без задержек.
 
@@ -251,6 +281,7 @@ class WindMouseGenerator:
             wind: Переопределение силы ветра.
             max_step: Переопределение максимального размера шага.
             target_area: Переопределение радиуса целевой зоны.
+            bounds: Границы целевого элемента (x_min, y_min, x_max, y_max).
 
         Returns:
             Список координат (x, y).
@@ -262,6 +293,7 @@ class WindMouseGenerator:
             wind=wind,
             max_step=max_step,
             target_area=target_area,
+            bounds=bounds,
             with_delays=False,
         )
 
@@ -275,6 +307,7 @@ class BezierCurveGenerator:
         end: tuple[int, int],
         steps: int = 30,
         deviation: float = 0.2,
+        bounds: tuple[float, float, float, float] | None = None,
     ) -> list[tuple[int, int]]:
         """Генерирует сглаженную траекторию от start к end.
 
@@ -283,12 +316,24 @@ class BezierCurveGenerator:
             end: Конечная координата (x, y).
             steps: Количество шагов (точек) в траектории.
             deviation: Максимальное отклонение контрольных точек от прямой линии.
+            bounds: Границы целевого элемента (x_min, y_min, x_max, y_max).
+                Если заданы и старт лежит внутри bounds по оси, поперечный дрейф
+                контрольных точек не выходит за эту ось. По краям остаётся
+                отступ в 1 px, чтобы округление не попало на границу соседа.
 
         Returns:
             Список координат точек траектории движения.
         """
         if steps < 2:
             return [start, end]
+
+        if bounds is not None:
+            bounds_left, bounds_top, bounds_right, bounds_bottom = bounds
+            if bounds_right <= bounds_left or bounds_bottom <= bounds_top:
+                raise ValueError(
+                    "bounds должен быть задан как (x_min, y_min, x_max, y_max) "
+                    f"с x_min < x_max и y_min < y_max, получено: {bounds}"
+                )
 
         x0, y0 = start
         x3, y3 = end
@@ -347,6 +392,15 @@ class BezierCurveGenerator:
 
             x = int(mt3 * x0 + 3 * mt2 * t * x1 + 3 * mt * t2_val * x2 + t3 * x3)
             y = int(mt3 * y0 + 3 * mt2 * t * y1 + 3 * mt * t2_val * y2 + t3 * y3)
+
+            # Удерживаем поперечный дрейф внутри целевого элемента, чтобы
+            # контрольные точки Безье не уводили курсор в соседний пункт
+            # компактного меню (ISSUE-20261120-B7A1).
+            if bounds is not None:
+                if bounds_right - bounds_left > 2.0 and bounds_left <= x0 <= bounds_right:
+                    x = int(min(max(x, bounds_left + 1.0), bounds_right - 1.0))
+                if bounds_bottom - bounds_top > 2.0 and bounds_top <= y0 <= bounds_bottom:
+                    y = int(min(max(y, bounds_top + 1.0), bounds_bottom - 1.0))
 
             points.append((x, y))
 
