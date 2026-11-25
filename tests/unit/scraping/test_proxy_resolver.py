@@ -250,6 +250,44 @@ async def test_smart_proxy_resolver_check_health(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_smart_proxy_resolver_health_error_is_redacted(tmp_path: Path) -> None:
+    """Проверяет безопасное сообщение исключения при health check."""
+    resolver = SmartProxyResolver(cache_path=tmp_path / "proxy_cache.json")
+    secret = "resolver-secret"
+
+    with patch.object(
+        resolver,
+        "probe_proxy",
+        new=AsyncMock(side_effect=RuntimeError(f"token={secret}")),
+    ):
+        health = await resolver.check_health(f"http://user:{secret}@1.2.3.4:8080")
+
+    assert health.is_alive is False
+    assert health.error is not None
+    assert secret not in health.error
+    assert "token=[REDACTED]" in health.error
+
+
+@pytest.mark.asyncio
+async def test_smart_proxy_resolver_candidate_logging_fails_closed(tmp_path: Path) -> None:
+    """Проверяет, что сбой маскировки кандидата не публикует рабочий URL."""
+    resolver = SmartProxyResolver(cache_path=tmp_path / "proxy_cache.json")
+    secret = "resolver-secret"
+    raw = f"http://user:{secret}@1.2.3.4:8080"
+
+    with (
+        patch("browser_stealth.proxy.resolver.parse_proxy", side_effect=ValueError("bad")),
+        patch("browser_stealth.proxy.resolver.logger") as mock_logger,
+        patch.object(resolver, "probe_proxy", new=AsyncMock(return_value=True)),
+    ):
+        resolved = await resolver.resolve(raw, force=True)
+
+    assert resolved == raw
+    assert secret not in repr(mock_logger.mock_calls)
+    assert "***" in repr(mock_logger.debug.call_args_list)
+
+
+@pytest.mark.asyncio
 async def test_smart_proxy_resolver_resolve_config(tmp_path: Path) -> None:
     resolver = SmartProxyResolver(cache_path=tmp_path / "proxy_cache.json")
 

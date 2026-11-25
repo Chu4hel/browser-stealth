@@ -14,6 +14,7 @@ from typing import Literal
 from browser_stealth.logging import get_logger as setup_logger
 from browser_stealth.proxy.models import ProxyConfig, ProxyHealthResult
 from browser_stealth.proxy.parser import parse_proxy
+from browser_stealth.redaction import safe_message
 
 logger = setup_logger(__name__)
 
@@ -265,7 +266,7 @@ def check_proxy(
         return ProxyHealthResult(
             is_alive=False,
             latency_ms=round(latency, 2),
-            error=str(e),
+            error=safe_message(e),
         )
 
 

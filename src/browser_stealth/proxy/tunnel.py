@@ -7,6 +7,7 @@ from typing import Self
 from browser_stealth.logging import get_logger as setup_logger
 from browser_stealth.proxy.models import ProxyConfig
 from browser_stealth.proxy.parser import parse_proxy
+from browser_stealth.redaction import safe_message, safe_url
 
 logger = setup_logger(__name__)
 
@@ -96,7 +97,7 @@ class AsyncProxyTunnel:
             "Запущен локальный прокси-туннель на %s:%d -> %s",
             self.host,
             self.port,
-            self.proxy.masked_url,
+            safe_url(self.proxy.url),
         )
         return self
 
@@ -151,7 +152,7 @@ class AsyncProxyTunnel:
         except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
             pass
         except Exception as e:
-            logger.debug("Ошибка в клиентском соединении туннеля: %s", e)
+            logger.debug("Ошибка в клиентском соединении туннеля: %s", safe_message(e))
         finally:
             try:
                 client_writer.close()
@@ -173,8 +174,8 @@ class AsyncProxyTunnel:
         except Exception as e:
             logger.warning(
                 "Не удалось соединиться с удаленным прокси %s: %s",
-                self.proxy.masked_url,
-                e,
+                safe_url(self.proxy.url),
+                safe_message(e),
             )
             client_writer.write(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
             await client_writer.drain()
@@ -199,9 +200,9 @@ class AsyncProxyTunnel:
                     first_line = resp.split(b"\r\n", 1)[0].decode("iso-8859-1", errors="replace")
                     logger.warning(
                         "Удаленный прокси %s отклонил CONNECT-запрос к %s: %s",
-                        self.proxy.masked_url,
-                        target,
-                        first_line,
+                        safe_url(self.proxy.url),
+                        safe_message(target),
+                        safe_message(first_line),
                     )
                     client_writer.write(resp)
                     await client_writer.drain()
@@ -239,8 +240,8 @@ class AsyncProxyTunnel:
         except Exception as e:
             logger.warning(
                 "Не удалось соединиться с удаленным прокси %s: %s",
-                self.proxy.masked_url,
-                e,
+                safe_url(self.proxy.url),
+                safe_message(e),
             )
             client_writer.write(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
             await client_writer.drain()
@@ -412,14 +413,16 @@ async def setup_browser_proxy(
     if not proxy:
         return None
 
+    error: Exception | None = None
     try:
         cfg = parse_proxy(proxy)
+        display_proxy = safe_url(cfg.url)
         if callable(status_callback):
-            status_callback(f"🔍 Проверка доступности прокси {cfg.masked_url}...")
+            status_callback(f"🔍 Проверка доступности прокси {display_proxy}...")
         logger.info(
             "Проверка доступности целевого прокси перед запуском %s: %s...",
             purpose,
-            cfg.masked_url,
+            display_proxy,
         )
 
         from browser_stealth.proxy.pool import check_proxy_async
@@ -428,21 +431,20 @@ async def setup_browser_proxy(
         if health.is_alive:
             logger.info(
                 "Целевой прокси %s доступен (RTT: %.1f мс).",
-                cfg.masked_url,
+                display_proxy,
                 health.latency_ms,
             )
         else:
+            health_error = safe_message(health.error or "таймаут")
             warn_msg = (
-                f"⚠️ ВНИМАНИЕ: Прокси {cfg.masked_url} не отвечает ({health.error or 'таймаут'}). "
+                f"⚠️ ВНИМАНИЕ: Прокси {display_proxy} не отвечает ({health_error}). "
                 f"Возможна ошибка ERR_TUNNEL_CONNECTION_FAILED в браузере."
             )
             logger.warning(warn_msg)
             if callable(status_callback):
                 status_callback(warn_msg)
             if fail_on_dead:
-                raise ConnectionError(
-                    f"Прокси {cfg.masked_url} не отвечает ({health.error or 'таймаут соединения'})."
-                )
+                raise ConnectionError(f"Прокси {display_proxy} не отвечает ({health_error}).")
 
         if cfg.has_auth:
             factory = tunnel_cls or AsyncProxyTunnel
@@ -453,18 +455,24 @@ async def setup_browser_proxy(
                 "Поднят локальный туннель для %s: %s (целевой: %s)",
                 purpose,
                 proxy_tunnel.local_url,
-                cfg.masked_url,
+                display_proxy,
             )
             return proxy_tunnel
 
         browser_args.append(cfg.to_chrome_arg())
         return None
     except Exception as exc:
-        err_msg = f"Ошибка конфигурации прокси '{proxy}': {exc}"
+        err_msg = f"Ошибка конфигурации прокси: {safe_message(exc)}"
         logger.error(err_msg)
         if callable(status_callback):
             status_callback(f"❌ {err_msg}")
-        raise
+        error = (
+            ConnectionError(err_msg) if isinstance(exc, ConnectionError) else ValueError(err_msg)
+        )
+
+    if error is not None:
+        raise error
+    return None
 
 
 __all__ = ["AsyncProxyTunnel", "setup_browser_proxy"]

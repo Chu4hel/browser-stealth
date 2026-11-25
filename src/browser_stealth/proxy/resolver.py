@@ -10,9 +10,9 @@ import time
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
-from chutils import setup_logger
 from pydantic import BaseModel, Field
 
+from browser_stealth.logging import get_logger
 from browser_stealth.proxy.cache import (
     BaseCacheBackend,
     BoundedMemoryCacheBackend,
@@ -20,8 +20,9 @@ from browser_stealth.proxy.cache import (
 )
 from browser_stealth.proxy.models import ProxyConfig, ProxyHealthResult
 from browser_stealth.proxy.parser import parse_proxy
+from browser_stealth.redaction import safe_message
 
-logger = setup_logger(__name__)
+logger = get_logger(__name__)
 
 __all__ = [
     "BaseCacheBackend",
@@ -279,7 +280,7 @@ class SmartProxyResolver:
             return ProxyHealthResult(
                 is_alive=False,
                 latency_ms=round(latency, 2),
-                error=str(exc),
+                error=safe_message(exc),
             )
 
     async def _probe_http(
@@ -505,7 +506,7 @@ class SmartProxyResolver:
             try:
                 masked_cand = parse_proxy(cand).masked_url
             except Exception:
-                masked_cand = cand
+                masked_cand = "***"
             logger.debug("Проверка кандидата прокси: %s", masked_cand)
             if await self.probe_proxy(cand):
                 logger.info("Кандидат прокси успешно верифицирован: %s", masked_cand)
