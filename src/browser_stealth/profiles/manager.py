@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any
 
+from browser_stealth.crypto import KdfName
 from browser_stealth.logging import get_logger as setup_logger
 from browser_stealth.profiles.adapters.nodriver import (
     export_nodriver_profile,
@@ -19,7 +20,11 @@ from browser_stealth.profiles.adapters.selenium import (
 from browser_stealth.profiles.hygiene import clean_profile_cache, sanitize_profile
 from browser_stealth.profiles.models import BrowserProfile
 from browser_stealth.profiles.storage import (
+    ProfileCompatibilityReport,
+    ProfileMigrationResult,
+    check_profile_compatibility,
     load_profile_from_file,
+    migrate_profile_file,
     save_profile_to_file,
 )
 
@@ -149,18 +154,21 @@ class ProfileManager:
         profile: BrowserProfile,
         filepath: str | Path,
         password: str | None = None,
+        *,
+        kdf: KdfName = "scrypt",
     ) -> Path:
-        """Сохранить профиль в `.chprofile` файл с опциональным шифрованием.
+        """Атомарно сохранить профиль в `.chprofile` с опциональным шифрованием.
 
         Args:
             profile: Экземпляр BrowserProfile.
             filepath: Путь к сохраняемому файлу.
-            password: Пароль для шифрования.
+            password: Пароль для шифрования; пустая строка оставляет профиль открытым.
+            kdf: KDF для нового шифрования.
 
         Returns:
             Path к сохраненному файлу.
         """
-        return save_profile_to_file(profile, filepath, password=password)
+        return save_profile_to_file(profile, filepath, password=password, kdf=kdf)
 
     @staticmethod
     def load(
@@ -178,6 +186,41 @@ class ProfileManager:
         """
         return load_profile_from_file(filepath, password=password)
 
+    @staticmethod
+    def check_compatibility(
+        filepath: str | Path,
+        password: str | None = None,
+    ) -> ProfileCompatibilityReport:
+        """Проверить совместимость `.chprofile` без изменения файла.
+
+        Args:
+            filepath: Путь к файлу .chprofile.
+            password: Необязательный пароль для проверки.
+
+        Returns:
+            Отчёт о формате, читаемости и необходимости миграции.
+        """
+        return check_profile_compatibility(filepath, password=password)
+
+    @staticmethod
+    def migrate(
+        filepath: str | Path,
+        password: str | None = None,
+        *,
+        kdf: KdfName = "scrypt",
+    ) -> ProfileMigrationResult:
+        """Явно мигрировать legacy-профиль в текущий формат.
+
+        Args:
+            filepath: Путь к файлу .chprofile.
+            password: Пароль legacy-профиля.
+            kdf: KDF для нового шифрования.
+
+        Returns:
+            Результат миграции и итоговый отчёт.
+        """
+        return migrate_profile_file(filepath, password=password, kdf=kdf)
+
     @classmethod
     async def save_profile_after_warmup(
         cls,
@@ -186,6 +229,8 @@ class ProfileManager:
         password: str | None = None,
         metadata: dict[str, str] | None = None,
         driver_type: str | None = None,
+        *,
+        kdf: KdfName = "scrypt",
     ) -> BrowserProfile:
         """Экспортирует состояние сессии после прогрева и сохраняет в `.chprofile` файл.
 
@@ -197,6 +242,7 @@ class ProfileManager:
             password: Опциональный пароль для шифрования данных профиля.
             metadata: Дополнительные метаданные для сохранения в профиле.
             driver_type: Необязательный тип драйвера ('playwright', 'nodriver', 'selenium'). Если None, определяется автоматически.
+            kdf: KDF для нового шифрования.
 
         Returns:
             Экземпляр сохраненного BrowserProfile.
@@ -246,5 +292,5 @@ class ProfileManager:
         if metadata:
             profile.metadata.update(metadata)
 
-        cls.save(profile, filepath, password=password)
+        cls.save(profile, filepath, password=password, kdf=kdf)
         return profile

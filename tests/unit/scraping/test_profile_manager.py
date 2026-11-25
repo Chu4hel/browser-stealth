@@ -64,12 +64,16 @@ def test_profile_manager_save_and_load(tmp_path):
     )
 
     file_path = tmp_path / "pm_test.chprofile"
-    saved = ProfileManager.save(profile, file_path, password="pass")
+    saved = ProfileManager.save(profile, file_path, password="pass", kdf="pbkdf2")
     assert saved.exists()
 
     loaded = ProfileManager.load(saved, password="pass")
     assert loaded.engine_origin == "playwright"
     assert loaded.cookies[0].value == "v"
+    report = ProfileManager.check_compatibility(saved, password="pass")
+    assert report.status == "current"
+    assert report.kdf == "pbkdf2"
+    assert ProfileManager.migrate(saved, password="pass").migrated is False
 
 
 @pytest.mark.asyncio
@@ -100,8 +104,13 @@ async def test_save_profile_after_warmup(tmp_path):
 
     sel_path = tmp_path / "sel_warm.chprofile"
     saved_sel = await ProfileManager.save_profile_after_warmup(
-        driver_mock, sel_path, metadata={"tag": "warmed_selenium"}
+        driver_mock,
+        sel_path,
+        password="warm-password",
+        metadata={"tag": "warmed_selenium"},
+        kdf="pbkdf2",
     )
     assert saved_sel.metadata["warmed_up"] == "true"
     assert saved_sel.metadata["tag"] == "warmed_selenium"
     assert sel_path.exists()
+    assert ProfileManager.check_compatibility(sel_path, password="warm-password").kdf == "pbkdf2"
