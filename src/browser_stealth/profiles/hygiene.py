@@ -1,12 +1,156 @@
 """Утилиты для очистки профилей браузера и сброса флагов аварийного завершения (Profile Hygiene & Crash Flags)."""
 
 import json
-import logging  # chutils: ignore[ChutilsIntegrationRule]
-from pathlib import Path
+import os
+import stat
+from pathlib import Path, PureWindowsPath
 
-from browser_stealth.fs import atomic_write, remove_path
+from browser_stealth.fs import atomic_write
+from browser_stealth.logging import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
+
+_FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+
+
+def _validate_relative_path(value: str, *, allow_empty: bool = False) -> Path:
+    """Проверяет относительный путь до обращения к файловой системе."""
+    if "\x00" in value:
+        raise ValueError("Путь не может содержать NUL")
+    if not value:
+        if allow_empty:
+            return Path()
+        raise ValueError("Путь не может быть пустым")
+
+    windows_path = PureWindowsPath(value)
+    if windows_path.drive or windows_path.root:
+        raise ValueError("Путь должен быть относительным")
+
+    # Проверяем оба разделителя, чтобы traversal не зависел от текущей ОС.
+    parts = value.replace("\\", "/").split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValueError("Путь содержит недопустимый компонент")
+    if any(PureWindowsPath(part).drive or PureWindowsPath(part).root for part in parts):
+        raise ValueError("Компонент пути не может содержать drive или root")
+    return Path(*parts)
+
+
+def _resolve_contained(root: Path, relative: Path, *, allow_root: bool = False) -> Path:
+    """Проверяет containment через relative_to, а не через префикс строки."""
+    try:
+        resolved = (root / relative).resolve()
+        resolved.relative_to(root)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ValueError(f"Путь выходит за корень профиля: {relative}") from exc
+    if resolved == root and not allow_root:
+        raise ValueError("Путь не может указывать на корень профиля")
+    return resolved
+
+
+def _is_reparse_point(path: Path) -> bool:
+    """Отбраковывает symlink, junction и другие Windows reparse points."""
+    file_stat = path.lstat()
+    if path.is_symlink() or stat.S_ISLNK(file_stat.st_mode):
+        return True
+    attributes: int = getattr(file_stat, "st_file_attributes", 0)
+    return bool(attributes & _FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _is_safe_path(root: Path, path: Path, *, allow_root: bool = False) -> bool:
+    """Проверяет каждый компонент пути и не проходит через ссылки."""
+    try:
+        relative = path.relative_to(root)
+    except ValueError:
+        return False
+    if not relative.parts and not allow_root:
+        return False
+    if any(part in ("", ".", "..") for part in relative.parts):
+        return False
+    try:
+        _resolve_contained(root, relative, allow_root=allow_root)
+    except ValueError:
+        return False
+
+    current = root
+    for part in relative.parts:
+        current = current / part
+        try:
+            if _is_reparse_point(current):
+                return False
+        except FileNotFoundError:
+            break
+        except OSError:
+            return False
+    return True
+
+
+def _remove_contained_path(root: Path, target: Path) -> int:
+    """Удаляет путь снизу вверх без перехода по ссылкам и возвращает размер файлов."""
+    if not _is_safe_path(root, target):
+        logger.warning("Пропущен небезопасный путь при очистке: %s", target)
+        return 0
+
+    try:
+        if _is_reparse_point(target):
+            logger.warning("Пропущена ссылка или reparse point: %s", target)
+            return 0
+        target_stat = target.lstat()
+    except FileNotFoundError:
+        return 0
+    except OSError as exc:
+        logger.debug("Не удалось проверить элемент очистки %s: %s", target, exc)
+        return 0
+
+    if stat.S_ISREG(target_stat.st_mode):
+        size = target_stat.st_size
+        try:
+            if not _is_safe_path(root, target):
+                logger.warning("Пропущен небезопасный файл при очистке: %s", target)
+                return 0
+            target.unlink()
+        except FileNotFoundError:
+            return 0
+        except OSError as exc:
+            logger.debug("Не удалось удалить файл %s: %s", target, exc)
+            return 0
+        return size
+
+    if not stat.S_ISDIR(target_stat.st_mode):
+        logger.debug("Пропущен нерегулярный элемент очистки: %s", target)
+        return 0
+
+    freed_bytes = 0
+    try:
+        if not _is_safe_path(root, target):
+            logger.warning("Пропущен небезопасный каталог при очистке: %s", target)
+            return 0
+        # os.scandir только перечисляет детей; ссылки и типы проверяются отдельно.
+        with os.scandir(target) as entries:
+            children: list[Path] = []
+            for entry in entries:
+                if entry.is_symlink():
+                    logger.warning("Пропущена ссылка при сканировании: %s", entry.path)
+                    continue
+                children.append(Path(entry.path))
+    except FileNotFoundError:
+        return 0
+    except OSError as exc:
+        logger.debug("Не удалось просканировать каталог %s: %s", target, exc)
+        return 0
+
+    for child in children:
+        freed_bytes += _remove_contained_path(root, child)
+
+    try:
+        if not _is_safe_path(root, target):
+            logger.warning("Пропущен небезопасный каталог перед удалением: %s", target)
+            return freed_bytes
+        target.rmdir()
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        logger.debug("Не удалось удалить каталог %s: %s", target, exc)
+    return freed_bytes
 
 
 def sanitize_profile(
@@ -35,6 +179,12 @@ def sanitize_profile(
     Returns:
         True, если очистка выполнена успешно или директория валидна; False в случае ошибки.
     """
+    try:
+        profile_relative = _validate_relative_path(profile_dir_name, allow_empty=True)
+    except ValueError as exc:
+        logger.warning("Недопустимое имя каталога профиля %r: %s", profile_dir_name, exc)
+        return False
+
     root = Path(profile_path).resolve()
     if not root.exists():
         logger.debug("Каталог профиля не существует: %s", root)
@@ -43,15 +193,21 @@ def sanitize_profile(
     # 1. Поиск всех возможных файлов Preferences
     candidate_prefs: list[Path] = []
     for pref_candidate in (
-        root / profile_dir_name / "Preferences",
+        root / profile_relative / "Preferences",
         root / "Default" / "Preferences",
         root / "Preferences",
     ):
+        if not _is_safe_path(root, pref_candidate):
+            logger.warning("Пропущен небезопасный кандидат Preferences: %s", pref_candidate)
+            continue
         if pref_candidate.is_file() and pref_candidate not in candidate_prefs:
             candidate_prefs.append(pref_candidate)
 
     if reset_crash_flags:
         for prefs_file in candidate_prefs:
+            if not _is_safe_path(root, prefs_file):
+                logger.warning("Пропущен небезопасный Preferences: %s", prefs_file)
+                continue
             try:
                 data = json.loads(prefs_file.read_text(encoding="utf-8"))
                 modified = False
@@ -92,6 +248,11 @@ def sanitize_profile(
 
                 if modified:
                     json_str = json.dumps(data, ensure_ascii=False, indent=2)
+                    if not _is_safe_path(root, prefs_file):
+                        logger.warning(
+                            "Пропущена запись в небезопасный Preferences: %s", prefs_file
+                        )
+                        continue
                     atomic_write(prefs_file, json_str, mode="w", encoding="utf-8")
                     logger.debug("Флаги некорректного завершения сброшены в %s", prefs_file)
             except Exception as exc:
@@ -99,36 +260,51 @@ def sanitize_profile(
 
         # Сброс флагов падения в Local State (в корне user_data_dir)
         local_state_file = root / "Local State"
-        if local_state_file.is_file():
+        if not _is_safe_path(root, local_state_file):
+            logger.warning("Пропущен небезопасный Local State: %s", local_state_file)
+        elif local_state_file.is_file():
             try:
-                ls_data = json.loads(local_state_file.read_text(encoding="utf-8"))
-                ls_modified = False
-
-                # Проверка info_cache в profile
-                if isinstance(ls_data.get("profile"), dict):
-                    info_cache = ls_data["profile"].get("info_cache")
-                    if isinstance(info_cache, dict):
-                        for prof_entry in info_cache.values():
-                            if isinstance(prof_entry, dict):
-                                if prof_entry.get("exit_type") not in ("Normal", "none", None):
-                                    prof_entry["exit_type"] = "Normal"
-                                    ls_modified = True
-                                if prof_entry.get("exited_cleanly") is False:
-                                    prof_entry["exited_cleanly"] = True
-                                    ls_modified = True
-
-                if isinstance(ls_data.get("was"), dict) and ls_data["was"].get("restarted"):
-                    ls_data["was"]["restarted"] = False
-                    ls_modified = True
-
-                if ls_modified:
-                    atomic_write(
-                        local_state_file,
-                        json.dumps(ls_data, ensure_ascii=False, indent=2),
-                        mode="w",
-                        encoding="utf-8",
+                if not _is_safe_path(root, local_state_file):
+                    logger.warning(
+                        "Пропущено чтение небезопасного Local State: %s", local_state_file
                     )
-                    logger.debug("Флаги падений сброшены в Local State: %s", local_state_file)
+                else:
+                    ls_data = json.loads(local_state_file.read_text(encoding="utf-8"))
+                    ls_modified = False
+
+                    # Проверка info_cache в profile
+                    if isinstance(ls_data.get("profile"), dict):
+                        info_cache = ls_data["profile"].get("info_cache")
+                        if isinstance(info_cache, dict):
+                            for prof_entry in info_cache.values():
+                                if isinstance(prof_entry, dict):
+                                    if prof_entry.get("exit_type") not in ("Normal", "none", None):
+                                        prof_entry["exit_type"] = "Normal"
+                                        ls_modified = True
+                                    if prof_entry.get("exited_cleanly") is False:
+                                        prof_entry["exited_cleanly"] = True
+                                        ls_modified = True
+
+                    if isinstance(ls_data.get("was"), dict) and ls_data["was"].get("restarted"):
+                        ls_data["was"]["restarted"] = False
+                        ls_modified = True
+
+                    if ls_modified:
+                        ls_json = json.dumps(ls_data, ensure_ascii=False, indent=2)
+                        if not _is_safe_path(root, local_state_file):
+                            logger.warning(
+                                "Пропущена запись в небезопасный Local State: %s", local_state_file
+                            )
+                        else:
+                            atomic_write(
+                                local_state_file,
+                                ls_json,
+                                mode="w",
+                                encoding="utf-8",
+                            )
+                            logger.debug(
+                                "Флаги падений сброшены в Local State: %s", local_state_file
+                            )
             except Exception as exc:
                 logger.debug(
                     "Не удалось обновить Local State профиля %s: %s", local_state_file, exc
@@ -137,19 +313,34 @@ def sanitize_profile(
     # 2. Очистка артефактов сессий и вкладок
     if clear_sessions:
         session_dirs = [
-            root / profile_dir_name / "Sessions",
+            root / profile_relative / "Sessions",
             root / "Default" / "Sessions",
             root / "Sessions",
         ]
         seen_dirs: set[Path] = set()
 
         for s_dir in session_dirs:
+            if not _is_safe_path(root, s_dir):
+                logger.warning("Пропущен небезопасный каталог Sessions: %s", s_dir)
+                continue
             if s_dir.is_dir() and s_dir not in seen_dirs:
                 seen_dirs.add(s_dir)
                 try:
+                    if not _is_safe_path(root, s_dir):
+                        logger.warning("Пропущено сканирование небезопасного Sessions: %s", s_dir)
+                        continue
                     for file_path in s_dir.iterdir():
+                        if not _is_safe_path(root, file_path):
+                            logger.warning("Пропущен небезопасный файл сессии: %s", file_path)
+                            continue
                         if file_path.is_file():
                             try:
+                                if not _is_safe_path(root, file_path):
+                                    logger.warning(
+                                        "Пропущено удаление небезопасного файла сессии: %s",
+                                        file_path,
+                                    )
+                                    continue
                                 file_path.unlink(missing_ok=True)
                             except (PermissionError, OSError) as exc:
                                 logger.debug(
@@ -160,6 +351,9 @@ def sanitize_profile(
                             except Exception:
                                 pass
                     try:
+                        if not _is_safe_path(root, s_dir):
+                            logger.warning("Пропущено удаление небезопасного Sessions: %s", s_dir)
+                            continue
                         s_dir.rmdir()
                     except (PermissionError, OSError):
                         pass
@@ -168,9 +362,12 @@ def sanitize_profile(
                     logger.debug("Не удалось очистить каталог сессий %s: %s", s_dir, exc)
 
         # Очистка файлов Session_* и Tabs_* в корне профиля
-        target_parents = [root / profile_dir_name, root / "Default", root]
+        target_parents = [root / profile_relative, root / "Default", root]
         seen_parents: set[Path] = set()
         for parent_dir in target_parents:
+            if not _is_safe_path(root, parent_dir, allow_root=True):
+                logger.warning("Пропущен небезопасный каталог поиска сессий: %s", parent_dir)
+                continue
             if parent_dir.is_dir() and parent_dir not in seen_parents:
                 seen_parents.add(parent_dir)
                 for pattern in (
@@ -181,12 +378,23 @@ def sanitize_profile(
                     "Last Session",
                     "Last Tabs",
                 ):
+                    if not _is_safe_path(root, parent_dir, allow_root=True):
+                        logger.warning("Пропущен небезопасный поиск сессий: %s", parent_dir)
+                        continue
                     for target in parent_dir.glob(pattern):
+                        if not _is_safe_path(root, target):
+                            logger.warning("Пропущен небезопасный артефакт сессии: %s", target)
+                            continue
                         try:
                             if target.is_file():
+                                if not _is_safe_path(root, target):
+                                    logger.warning(
+                                        "Пропущено удаление небезопасного файла сессии: %s", target
+                                    )
+                                    continue
                                 target.unlink(missing_ok=True)
                             elif target.is_dir():
-                                remove_path(target)
+                                _remove_contained_path(root, target)
                             logger.debug("Удален артефакт сессии Chromium: %s", target)
                         except (PermissionError, OSError) as exc:
                             logger.debug(
@@ -215,56 +423,52 @@ def clean_profile_cache(
 
     Returns:
         Общее количество освобожденных байт.
+
+    Raises:
+        ValueError: Если дополнительный путь небезопасен или выходит за корень профиля.
     """
+    extra_paths: list[Path] = []
+    for extra_subdir in extra_subdirs or []:
+        try:
+            extra_paths.append(_validate_relative_path(extra_subdir))
+        except ValueError as exc:
+            raise ValueError(
+                f"Недопустимый дополнительный каталог кэша {extra_subdir!r}: {exc}"
+            ) from exc
+
     root = Path(profile_dir).resolve()
+    # Все пользовательские пути проверяются до удаления хотя бы одного встроенного кэша.
+    for extra_path in extra_paths:
+        try:
+            _resolve_contained(root, extra_path)
+        except ValueError as exc:
+            raise ValueError(f"Дополнительный каталог кэша {extra_path} небезопасен") from exc
+        if not _is_safe_path(root, root / extra_path):
+            raise ValueError(f"Дополнительный каталог кэша {extra_path} проходит через ссылку")
+
     if not root.exists():
         return 0
 
     cache_targets = [
-        "Cache",
-        "Code Cache",
-        "GPUCache",
-        "DawnGraphiteCache",
-        "DawnWebGPUCache",
-        "Crashpad",
-        "Default/Cache",
-        "Default/Code Cache",
-        "Default/GPUCache",
-        "Default/DawnGraphiteCache",
-        "Default/DawnWebGPUCache",
-        "Default/Service Worker/CacheStorage",
-        "Default/Service Worker/ScriptCache",
+        Path("Cache"),
+        Path("Code Cache"),
+        Path("GPUCache"),
+        Path("DawnGraphiteCache"),
+        Path("DawnWebGPUCache"),
+        Path("Crashpad"),
+        Path("Default/Cache"),
+        Path("Default/Code Cache"),
+        Path("Default/GPUCache"),
+        Path("Default/DawnGraphiteCache"),
+        Path("Default/DawnWebGPUCache"),
+        Path("Default/Service Worker/CacheStorage"),
+        Path("Default/Service Worker/ScriptCache"),
     ]
-    if extra_subdirs:
-        cache_targets.extend(extra_subdirs)
+    cache_targets.extend(extra_paths)
 
     freed_bytes = 0
-
     for rel_target in cache_targets:
-        target_path = root / rel_target
-        if not target_path.exists():
-            continue
-
-        if target_path.is_file():
-            try:
-                size = target_path.stat().st_size
-                target_path.unlink()
-                freed_bytes += size
-            except Exception as exc:
-                logger.debug("Не удалось удалить файл кэша %s: %s", target_path, exc)
-        elif target_path.is_dir():
-            for child in list(target_path.rglob("*")):
-                if child.is_file():
-                    try:
-                        size = child.stat().st_size
-                        child.unlink()
-                        freed_bytes += size
-                    except Exception as exc:
-                        logger.debug("Не удалось удалить элемент кэша %s: %s", child, exc)
-            try:
-                remove_path(target_path)
-            except Exception as exc:
-                logger.debug("Не удалось удалить директорию кэша %s: %s", target_path, exc)
+        freed_bytes += _remove_contained_path(root, root / rel_target)
 
     return freed_bytes
 
