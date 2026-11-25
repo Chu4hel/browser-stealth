@@ -22,6 +22,26 @@ print(config.port)  # 8080
 print(config.url)  # "http://myuser:mypass@1.2.3.4:8080"
 ```
 
+Ошибки парсинга не содержат исходную строку прокси или её фрагментов.
+Диагностические URL и сообщения следует формировать через общие helpers:
+
+```python
+from browser_stealth import safe_message, safe_url
+
+safe_url(config.url)  # без userinfo, fragment и чувствительных query-значений
+safe_message(exc)  # best-effort маскирование известных секретов
+```
+
+Операционные `ProxyConfig.url`, `basic_auth_header`, `to_playwright()`, raw-значения
+keyring, результаты resolver и cache намеренно сохраняют credentials — иначе
+прокси перестанет работать. Маскирование применяется к диагностике и метаданным,
+а не к соединению. Ошибки keyring в логах содержат только тип исключения, а сбой
+маскирования возвращает `***`.
+
+`RedactionPolicy`, `safe_url()` и `safe_message()` также доступны из
+`browser_stealth.redaction`. Произвольный текст нельзя очистить от секретов со
+стопроцентной гарантией: не включайте исходные credentials в сообщения.
+
 ---
 
 ## 2. Умный резолвер и зондирование (`SmartProxyResolver`)

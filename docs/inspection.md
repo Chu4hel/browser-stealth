@@ -67,6 +67,41 @@ page = await inspect.snapshot(
 * `box` — `[x, y, width, height]` в координатах viewport.
 * `visible`, `enabled` — видимость и доступность элемента.
 
+### Безопасность значений полей
+
+`snapshot()` и `find()` по умолчанию редактируют секреты. Живые значения
+`input`, `textarea`, выбранные опции `select` и `contenteditable`, а также
+`attrs.value` заменяются на `[HIDDEN]`. URL очищаются от userinfo и fragment,
+чувствительные query-параметры маскируются. Режим задаётся через
+`redaction_policy`:
+
+```python
+from browser_stealth import RedactionPolicy, inspect
+
+safe = await inspect.snapshot(tab)  # все значения полей скрыты
+visible = await inspect.snapshot(
+    tab,
+    redaction_policy=RedactionPolicy(field_mode="redacted"),
+)
+```
+
+* `hidden` — безопасный режим по умолчанию: значения всех полей скрыты.
+* `redacted` — явный opt-in: обычные значения видны, а password/token/cookie/
+  authorization/API-key и другие распознанные секреты маскируются.
+* `all` — явный небезопасный opt-in: значения полей раскрыты. URL и остальные
+  тексты по-прежнему редактируются.
+
+`find()` сначала ищет по исходным значениям и только затем редактирует результат,
+поэтому поиск скрытого значения продолжает работать. `RedactionPolicy(enabled=False)`
+полностью отключает редактирование и должен использоваться только осознанно.
+`frames()`, `collect_page_failure_context()`, скриншоты и MHTML не редактируются
+этой политикой.
+
+Это защита от известных каналов утечки, а не стопроцентная гарантия для
+произвольного текста. Секрет может оказаться в path, `id`, `name`, `selector`,
+нестандартном атрибуте или тексте страницы. Для LLM, логов и артефактов не
+включайте исходные секреты в данные: постфактум их нельзя надёжно распознать.
+
 В снимок попадают ссылки, кнопки, поля ввода, `select`, `textarea`, `summary`,
 `label`, элементы с `role`/`onclick`/`contenteditable`, заголовки `h1`–`h6` и
 `iframe[src]`.
