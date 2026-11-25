@@ -57,10 +57,11 @@ async def test_async_type_text_post_typing_delay_and_jitter() -> None:
     tab._stealth_mouse_pos = (100, 200)
 
     with (
-        patch("browser_stealth.humanize.actions._is_nodriver", return_value=True),
-        patch("browser_stealth.humanize.actions._is_playwright", return_value=False),
+        patch("browser_stealth.humanize._typing_actions._is_nodriver", return_value=True),
+        patch("browser_stealth.humanize._typing_actions._is_playwright", return_value=False),
         patch(
-            "browser_stealth.humanize.actions._async_type_nodriver", new_callable=AsyncMock
+            "browser_stealth.humanize._typing_actions._async_type_nodriver",
+            new_callable=AsyncMock,
         ) as mock_type,
         patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep,
     ):
@@ -92,9 +93,12 @@ async def test_async_type_text_no_jitter_when_disabled() -> None:
     tab.send = AsyncMock()
 
     with (
-        patch("browser_stealth.humanize.actions._is_nodriver", return_value=True),
-        patch("browser_stealth.humanize.actions._is_playwright", return_value=False),
-        patch("browser_stealth.humanize.actions._async_type_nodriver", new_callable=AsyncMock),
+        patch("browser_stealth.humanize._typing_actions._is_nodriver", return_value=True),
+        patch("browser_stealth.humanize._typing_actions._is_playwright", return_value=False),
+        patch(
+            "browser_stealth.humanize._typing_actions._async_type_nodriver",
+            new_callable=AsyncMock,
+        ),
         patch("asyncio.sleep", new_callable=AsyncMock),
     ):
         await async_type_text(
@@ -116,7 +120,7 @@ def test_type_text_selenium_post_typing_delay_and_jitter() -> None:
     driver.find_element.return_value = elem
 
     with (
-        patch("browser_stealth.humanize.actions._ensure_selenium"),
+        patch("browser_stealth.humanize._typing_actions._ensure_selenium"),
         patch("time.sleep") as mock_sleep,
         patch("selenium.webdriver.common.action_chains.ActionChains") as mock_actions_cls,
     ):
