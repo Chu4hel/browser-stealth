@@ -58,7 +58,13 @@ from .connection import (
     is_ws_closed,
     ping_browser_tab,
 )
-from .crypto import decrypt_portable, encrypt_portable
+from .crypto import (
+    KdfName,
+    PortableEnvelopeInfo,
+    decrypt_portable,
+    encrypt_portable,
+    inspect_portable_envelope,
+)
 from .env import LOCAL_NO_PROXY_HOSTS, ensure_local_no_proxy
 from .exceptions import (
     BrowserStealthError,
@@ -140,8 +146,10 @@ __all__ = [
     "FormQuestion",
     "InspectionError",
     "JitterDelayGenerator",
+    "KdfName",
     "KeyboardTypoGenerator",
     "OptionalDependencyError",
+    "PortableEnvelopeInfo",
     "ProfileManager",
     "ProfileWarmer",
     "ProxyConfig",
@@ -204,6 +212,7 @@ __all__ = [
     "human_sleep",
     "humanize",
     "inspect",
+    "inspect_portable_envelope",
     "is_browser_connection_error",
     "is_cf_turnstile_solved",
     "is_ws_closed",
