@@ -6,6 +6,8 @@ from typing import Any
 
 from browser_stealth.inspect._collect import collect
 from browser_stealth.inspect._nodes import normalize_snapshot
+from browser_stealth.inspect._redact import redact_snapshot
+from browser_stealth.redaction import RedactionPolicy
 
 DEFAULT_MAX_NODES = 200
 """Максимальное число узлов в снимке по умолчанию."""
@@ -18,6 +20,7 @@ async def snapshot(
     include_hidden: bool = False,
     text_limit: int = 120,
     timeout: float = 10.0,
+    redaction_policy: RedactionPolicy | None = None,
 ) -> dict[str, Any]:
     """Возвращает компактное описание страницы: URL, заголовок и элементы.
 
@@ -33,6 +36,8 @@ async def snapshot(
         include_hidden: Включать ли невидимые элементы.
         text_limit: Максимальная длина текста узла в символах.
         timeout: Таймаут чтения DOM в секундах.
+        redaction_policy: Политика безопасности данных; по умолчанию значения
+            полей скрыты, а URL и распознанные секреты редактируются.
 
     Returns:
         Словарь с ключами ``url``, ``title``, ``viewport`` (``width``,
@@ -55,7 +60,7 @@ async def snapshot(
         text_limit=text_limit,
         timeout=timeout,
     )
-    return normalize_snapshot(payload)
+    return redact_snapshot(normalize_snapshot(payload), policy=redaction_policy)
 
 
 __all__ = ["DEFAULT_MAX_NODES", "snapshot"]

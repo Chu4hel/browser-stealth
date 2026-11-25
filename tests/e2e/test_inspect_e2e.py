@@ -8,15 +8,17 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
 # Локальный тестовый сервер не должен уходить в системный прокси
 os.environ["NO_PROXY"] = "127.0.0.1,localhost"
 
-from browser_stealth import inspect
+from browser_stealth import RedactionPolicy, inspect
 from browser_stealth.antidetect.config import AntidetectConfig
 from browser_stealth.launchers.nodriver import nodriver_session, safe_get_or_open_tab
 from browser_stealth.testing.server import LocalTestServer
@@ -126,3 +128,89 @@ async def test_inspect_snapshot_find_frames_screenshot_e2e(
             assert archive_path.exists()
             assert archive_path.stat().st_size > 0
             assert "multipart/related" in archive_path.read_text(encoding="utf-8")
+
+
+_LOGIN_HTML = """
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><title>Login redaction E2E</title></head>
+<body>
+  <label for="password">Пароль</label>
+  <input id="password" name="password" type="password" value="e2e-password-secret">
+  <label for="token">Токен</label>
+  <input id="token" name="token" value="e2e-token-secret">
+  <label for="query">Поиск</label>
+  <input id="query" name="query" value="ordinary-value">
+</body>
+</html>
+"""
+
+
+@pytest.mark.e2e
+@pytest.mark.asyncio
+async def test_inspect_field_redaction_modes_e2e(
+    e2e_proxy: str | None,
+    e2e_browser_args: list[str],
+) -> None:
+    """Проверяет скрытие, opt-in режимы и поиск живых значений в браузере."""
+    password_secret = "e2e-password-secret"
+    token_secret = "e2e-token-secret"
+    query_secret = "e2e-query-secret"
+    with LocalTestServer() as server:
+        login_url = server.serve_html("/login", _LOGIN_HTML)
+        page_url = f"{login_url}?token={query_secret}&safe=1"
+        config = AntidetectConfig.preset_stealth_nodriver()
+        async with nodriver_session(
+            config=config,
+            headless=True,
+            proxy=e2e_proxy,
+            browser_args=e2e_browser_args,
+        ) as browser:
+            tab = await safe_get_or_open_tab(browser, page_url, timeout=10.0)
+            await config.apply_to_nodriver(tab)
+
+            for _ in range(20):
+                if await inspect.find(tab, selector="#password"):
+                    break
+                await asyncio.sleep(0.25)
+            else:
+                pytest.fail("Login-страница не загрузилась")
+
+            hidden = await inspect.snapshot(tab)
+            hidden_json = json.dumps(hidden)
+            assert hidden["url"].startswith(login_url)
+            assert query_secret not in hidden["url"]
+            for secret in (password_secret, token_secret, query_secret, "ordinary-value"):
+                assert secret not in hidden_json
+            hidden_password = next(
+                node for node in hidden["nodes"] if node["selector"] == "#password"
+            )
+            assert hidden_password["text"] == "[HIDDEN]"
+            assert hidden_password["attrs"]["value"] == "[HIDDEN]"
+
+            redacted = await inspect.snapshot(
+                tab, redaction_policy=RedactionPolicy(field_mode="redacted")
+            )
+            redacted_json = json.dumps(redacted)
+            assert password_secret not in redacted_json
+            assert token_secret not in redacted_json
+            assert query_secret not in redacted_json
+            assert "ordinary-value" in redacted_json
+
+            exposed = await inspect.snapshot(
+                tab, redaction_policy=RedactionPolicy(field_mode="all")
+            )
+            exposed_json = json.dumps(exposed)
+            assert password_secret in exposed_json
+            assert token_secret in exposed_json
+            assert query_secret not in exposed_json
+
+            found = await inspect.find(tab, text=password_secret)
+            assert len(found) == 1
+            assert found[0]["selector"] == "#password"
+            assert found[0]["text"] == "[HIDDEN]"
+            assert password_secret not in json.dumps(found)
+
+            parsed = urlsplit(hidden["url"])
+            assert "token=" in parsed.query
+            assert query_secret not in parsed.query

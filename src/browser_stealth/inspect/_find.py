@@ -6,6 +6,8 @@ from typing import Any
 
 from browser_stealth.inspect._collect import collect
 from browser_stealth.inspect._nodes import normalize_node
+from browser_stealth.inspect._redact import redact_node
+from browser_stealth.redaction import RedactionPolicy
 
 DEFAULT_LIMIT = 10
 """Максимальное число совпадений по умолчанию."""
@@ -60,6 +62,7 @@ async def find(
     include_hidden: bool = False,
     max_nodes: int = 200,
     timeout: float = 10.0,
+    redaction_policy: RedactionPolicy | None = None,
 ) -> list[dict[str, Any]]:
     """Ищет элементы страницы и возвращает их описания с CSS-селекторами.
 
@@ -77,6 +80,8 @@ async def find(
         include_hidden: Включать ли невидимые элементы.
         max_nodes: Максимальное число просматриваемых узлов.
         timeout: Таймаут чтения DOM в секундах.
+        redaction_policy: Политика безопасности данных; по умолчанию значения
+            полей скрыты, а URL и распознанные секреты редактируются.
 
     Returns:
         Список описаний подходящих элементов (может быть пустым).
@@ -113,7 +118,7 @@ async def find(
             node = normalize_node(raw)
             if node is None or not _matches(node, text=text, exact=exact, role=role):
                 continue
-            matches.append(node)
+            matches.append(redact_node(node, policy=redaction_policy))
             if len(matches) >= limit:
                 break
     return matches
