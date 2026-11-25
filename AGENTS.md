@@ -21,8 +21,8 @@ nodriver и Selenium: маскировка фингерпринта, эмуля�
 ```bash
 uv sync                                   # установить зависимости разработки
 uv run pytest tests/unit -q               # быстрые юнит-тесты
-uv run ruff check src tests               # линтер и форматирование
-uv run ruff format --check src tests
+uv run ruff check .                       # линтер и форматирование
+uv run ruff format --check .
 uv run mypy src/browser_stealth           # типы (strict)
 uv run chutils dev ai-lint --soft-mode    # аудит AI-готовности
 uv run chutils dev sync-env               # синхронизировать .env с .env.example
