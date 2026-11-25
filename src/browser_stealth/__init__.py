@@ -79,6 +79,7 @@ from .humanize.actions import (
     async_touch_tap,
     async_type_text,
     click,
+    estimate_typing_duration,
     human_sleep,
     move_mouse,
     safe_dom_insert_text,
@@ -121,7 +122,7 @@ from .proxy.models import ProxyConfig, ProxyHealthResult
 from .proxy.parser import parse_proxy
 from .proxy.pool import ProxyPool
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "ANTIDETECT_JS_SCRIPT",
@@ -190,6 +191,7 @@ __all__ = [
     "encrypt_portable",
     "ensure_local_no_proxy",
     "env",
+    "estimate_typing_duration",
     "extract_cdp_endpoint",
     "extract_form_questions",
     "fill_form",

@@ -1,12 +1,13 @@
 [project]
 name = "browser-stealth"
-version = "0.4.0"
+version = "0.5.0"
 description = "Next-generation browser antidetect, human-like behavior emulation (WindMouse), and profile warmer for Playwright, nodriver, and Selenium."
 readme = "README.md"
 authors = [
     { name = "Chu4hel", email = "106600877+Chu4hel@users.noreply.github.com" }
 ]
 license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 keywords = [
     "playwright-stealth",
