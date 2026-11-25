@@ -127,6 +127,7 @@ from .profiles.models import BrowserProfile
 from .proxy.models import ProxyConfig, ProxyHealthResult
 from .proxy.parser import parse_proxy
 from .proxy.pool import ProxyPool
+from .redaction import RedactionPolicy, redact, safe_message, safe_url
 
 __version__ = "0.5.0"
 
@@ -155,6 +156,7 @@ __all__ = [
     "ProxyConfig",
     "ProxyHealthResult",
     "ProxyPool",
+    "RedactionPolicy",
     "SyncProfileWarmer",
     "TouchGestureGenerator",
     "TouchPoint",
@@ -227,8 +229,11 @@ __all__ = [
     "profiles",
     "proxy",
     "raise_for_unsupported_flags",
+    "redact",
     "resolve_profile_dir",
     "safe_dom_insert_text",
+    "safe_message",
+    "safe_url",
     "sanitize_browser_args",
     "save_captcha_snapshot",
     "scroll_to",
