@@ -31,7 +31,15 @@ for x, y, delay in trajectory:
     # x, y - экранные координаты
     # delay - микропауза перед следующим шагом (в секундах)
     pass
+
+# bounds удерживает боковой дрейф внутри прямоугольника
+# (x_min, y_min, x_max, y_max) — курсор не уходит в соседний элемент
+trajectory = generator.generate(start, end, bounds=(100, 95, 800, 105))
 ```
+
+Параметр `bounds` пробрасывают `async_move_mouse`, `async_click`,
+Selenium `move_mouse` и `click`, поэтому защита работает и на уровне готовых
+действий.
 
 ---
 
@@ -60,13 +68,24 @@ from browser_stealth.humanize.actions import async_type_text
 
 # Асинхронный набор текста в Playwright / nodriver
 await async_type_text(
-    target=page,
-    selector="input[name='q']",
-    text="Купить авиабилеты онлайн",
-    with_typos=True,
-    typo_chance=0.08,
+    page,
+    "input[name='q']",
+    "Купить авиабилеты онлайн",
+    error_rate=0.08,
 )
 ```
+
+Заранее оценить время ввода позволяет `estimate_typing_duration()` — её удобно
+использовать для расчёта внешних таймаутов:
+
+```python
+from browser_stealth import estimate_typing_duration
+
+timeout = estimate_typing_duration("Купить авиабилеты онлайн") * 1.5
+```
+
+Если `paste_threshold=None` и расчётное время посимвольного набора превышает
+60 секунд, библиотека пишет информационное сообщение в лог.
 
 ---
 
@@ -88,9 +107,7 @@ await async_touch_swipe(page, start=(250, 700), end=(250, 200), steps=25)
 # Тап/свайп внутри компактного элемента: bounds не даёт
 # микросдвигу и изгибу траектории выйти в соседний пункт меню
 await async_touch_tap(page, x=200, y=163, bounds=(100, 135, 300, 165))
-await async_touch_swipe(
-    page, start=(110, 150), end=(290, 150), bounds=(100, 135, 300, 165)
-)
+await async_touch_swipe(page, start=(110, 150), end=(290, 150), bounds=(100, 135, 300, 165))
 ```
 
 ---

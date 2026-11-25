@@ -41,10 +41,10 @@ async def main():
         page = await browser.get("https://bot.sannysoft.com")
 
         # Эмуляция естественного клика
-        await async_click(page, "#some-button", use_windmouse=True)
+        await async_click(page, "#some-button", algorithm="windmouse")
 
         # Биомеханический ввод текста с опечатками
-        await async_type_text(page, "#input-field", "Hello world!", with_typos=True)
+        await async_type_text(page, "#input-field", "Hello world!", error_rate=0.08)
 
         await asyncio.sleep(5)
 
@@ -105,8 +105,8 @@ apply_antidetect_selenium(driver, config)
 driver.get("https://bot.sannysoft.com")
 
 # Синхронные человекоподобные действия
-click(driver, "#submit-btn", use_windmouse=True)
-type_text(driver, "#search-query", "Синхронный поиск", with_typos=True)
+click(driver, "#submit-btn", algorithm="windmouse")
+type_text(driver, "#search-query", "Синхронный поиск", error_rate=0.08)
 
 driver.quit()
 ```
