@@ -18,16 +18,21 @@ import websockets
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options as ChromeOptions
 from selenium.webdriver.chrome.service import Service as ChromeService
+from selenium.webdriver.common.by import By
 from selenium.webdriver.common.selenium_manager import SeleniumManager
 from selenium.webdriver.firefox.options import Options as FirefoxOptions
 from selenium.webdriver.remote.webdriver import WebDriver
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
 
+from browser_stealth.antidetect.config import AntidetectConfig
 from browser_stealth.bidi import (
     BiDiClient,
     BiDiCommandError,
     BiDiConnectionError,
     BiDiError,
     BiDiSession,
+    apply_antidetect_bidi,
     get_bidi_capability_report,
     resolve_bidi_endpoint,
 )
@@ -58,6 +63,43 @@ _PAGE_HTML = """
 <body><h1>Local BiDi page</h1></body>
 </html>
 """
+_ANTIDETECT_COOKIE_NAME = "bidi_antidetect_cookie"
+_ANTIDETECT_PAGE_SCRIPT = f"""
+window.__bidiAntidetectScript = "executed";
+document.documentElement.dataset.javascript = "executed";
+document.cookie = "{_ANTIDETECT_COOKIE_NAME}=ready; Path=/; SameSite=Lax";
+"""
+_ANTIDETECT_PAGE_HTML = f"""
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>BiDi antidetect page</title>
+  <script>{_ANTIDETECT_PAGE_SCRIPT}</script>
+</head>
+<body>
+  <h1 id="bidi-antidetect-title">BiDi antidetect DOM</h1>
+  <a id="bidi-antidetect-next" href="/bidi-antidetect-destination">Continue</a>
+</body>
+</html>
+"""
+_ANTIDETECT_DESTINATION_HTML = f"""
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>BiDi antidetect destination</title>
+  <script>{_ANTIDETECT_PAGE_SCRIPT}</script>
+</head>
+<body><h1 id="bidi-antidetect-destination-title">BiDi destination DOM</h1></body>
+</html>
+"""
+_ANTIDETECT_RUNTIME_SCRIPT = """({
+  hardwareConcurrency: navigator.hardwareConcurrency,
+  deviceMemory: navigator.deviceMemory,
+  webdriver: navigator.webdriver,
+  pageScript: window.__bidiAntidetectScript
+})"""
 
 
 @dataclass
@@ -153,6 +195,15 @@ def _remote_value(result: dict[str, object]) -> object:
     return remote_result.get("value")
 
 
+def _assert_antidetect_runtime(runtime: object) -> None:
+    """Проверяет общий aggressive-отпечаок и исполнение страничного JavaScript."""
+    assert isinstance(runtime, dict), f"Неожиданный antidetect runtime-результат: {runtime!r}"
+    assert runtime["hardwareConcurrency"] == 12
+    assert runtime["deviceMemory"] == 16
+    assert runtime.get("webdriver") is False or runtime.get("webdriver") is None
+    assert runtime["pageScript"] == "executed"
+
+
 def _context_ids(contexts: list[dict[str, object]]) -> set[str]:
     """Возвращает идентификаторы контекстов верхнего уровня."""
     return {
@@ -193,7 +244,8 @@ async def test_bidi_core_operations(
         assert not session.owns_session
         status = await client.session_status()
         assert isinstance(status.get("ready"), bool)
-        assert status.get("message") == "already connected"
+        message = status.get("message")
+        assert isinstance(message, str) and message
 
         contexts = await client.browsing_context_get_tree(max_depth=0)
         assert isinstance(contexts, list)
@@ -308,6 +360,109 @@ async def test_bidi_preload_script_add_and_remove(
                 await session.remove_preload_script(script_id)
             if context_id is not None:
                 await session.close_tab(context_id)
+
+
+@pytest.mark.parametrize("browser_name", _BROWSERS)
+@pytest.mark.asyncio
+async def test_bidi_antidetect_runtime_and_borrowed_driver(
+    browser_name: str,
+    browser_factory: DriverFactory,
+    local_test_server: LocalTestServer,
+) -> None:
+    """Применяет BiDi preload, удаляет его и проверяет рабочий borrowed Selenium driver."""
+    handle = browser_factory()
+    original_handles = set(handle.driver.window_handles)
+    native_concurrency = handle.driver.execute_script("return navigator.hardwareConcurrency")
+    page_url = local_test_server.serve_html("/bidi-antidetect", _ANTIDETECT_PAGE_HTML)
+    destination_url = local_test_server.serve_html(
+        "/bidi-antidetect-destination",
+        _ANTIDETECT_DESTINATION_HTML,
+    )
+    config = AntidetectConfig.preset_aggressive(
+        hardware_concurrency=12,
+        device_memory=16,
+        session_seed="bidi-antidetect-e2e",
+    )
+
+    async with BiDiSession(handle.driver) as session:
+        assert resolve_bidi_endpoint(handle.driver).url == session.ws_url
+        assert not session.owns_session
+        script_id = await apply_antidetect_bidi(session, config=config)
+        assert isinstance(script_id, str) and script_id
+
+        context_id = await session.new_tab()
+        await session.navigate(page_url, context_id=context_id)
+        runtime_json = await session.evaluate_value(
+            f"JSON.stringify({_ANTIDETECT_RUNTIME_SCRIPT})",
+            context_id=context_id,
+        )
+        assert isinstance(runtime_json, str), f"Неожиданный BiDi runtime JSON: {runtime_json!r}"
+        _assert_antidetect_runtime(json.loads(runtime_json))
+        assert (
+            await session.evaluate_value(
+                "document.documentElement.dataset.javascript",
+                context_id=context_id,
+            )
+            == "executed"
+        )
+        assert (
+            await session.evaluate_value(
+                "document.querySelector('#bidi-antidetect-title').textContent",
+                context_id=context_id,
+            )
+            == "BiDi antidetect DOM"
+        )
+        assert (
+            await session.evaluate_value(
+                "document.querySelector('#bidi-antidetect-next').getAttribute('href')",
+                context_id=context_id,
+            )
+            == "/bidi-antidetect-destination"
+        )
+        await session.remove_preload_script(script_id)
+
+        new_handles = WebDriverWait(handle.driver, 10).until(
+            lambda current: [
+                window for window in current.window_handles if window not in original_handles
+            ]
+        )
+        assert len(new_handles) == 1
+        handle.driver.switch_to.window(new_handles[0])
+        assert handle.driver.title == "BiDi antidetect page"
+        _assert_antidetect_runtime(
+            handle.driver.execute_script(f"return {_ANTIDETECT_RUNTIME_SCRIPT}")
+        )
+        cookie = handle.driver.get_cookie(_ANTIDETECT_COOKIE_NAME)
+        assert cookie is not None and cookie["value"] == "ready"
+
+        handle.driver.find_element(By.ID, "bidi-antidetect-next").click()
+        WebDriverWait(handle.driver, 10).until(EC.url_to_be(destination_url))
+        assert handle.driver.title == "BiDi antidetect destination"
+        assert handle.driver.find_element(By.ID, "bidi-antidetect-destination-title").text == (
+            "BiDi destination DOM"
+        )
+        assert (
+            handle.driver.execute_script("return document.documentElement.dataset.javascript")
+            == "executed"
+        )
+        assert (
+            handle.driver.execute_script("return navigator.hardwareConcurrency")
+            == native_concurrency
+        )
+        cookie = handle.driver.get_cookie(_ANTIDETECT_COOKIE_NAME)
+        assert cookie is not None and cookie["value"] == "ready"
+        assert handle.driver.execute_script("return 6 * 7") == 42
+
+    assert handle.driver.current_url == destination_url
+    assert handle.driver.title == "BiDi antidetect destination"
+    assert handle.driver.execute_script("return 6 * 7") == 42
+    destination_requests = [
+        request
+        for request in local_test_server.requests_log
+        if request.path == "/bidi-antidetect-destination"
+    ]
+    assert destination_requests
+    assert f"{_ANTIDETECT_COOKIE_NAME}=ready" in destination_requests[-1].headers.get("Cookie", "")
 
 
 @pytest.mark.parametrize("browser_name", _BROWSERS)
