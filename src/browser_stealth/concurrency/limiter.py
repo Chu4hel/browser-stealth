@@ -26,6 +26,12 @@ class DomainRateLimiter:
             domain_rules: Кастомные задержки по маскам хостов (напр., {"*.wikipedia.org": 2.0}).
             max_domain_concurrency: Максимальное количество одновременных подключений к домену.
         """
+        if default_delay < 0:
+            raise ValueError("default_delay не может быть отрицательным")
+        if any(delay < 0 for delay in (domain_rules or {}).values()):
+            raise ValueError("Задержка правил домена не может быть отрицательной")
+        if any(limit < 1 for limit in (max_domain_concurrency or {}).values()):
+            raise ValueError("Лимит конкуренции домена должен быть положительным")
         self.default_delay = default_delay
         self.domain_rules = domain_rules or {}
         self.max_domain_concurrency = max_domain_concurrency or {}
@@ -89,19 +95,26 @@ class DomainRateLimiter:
                 )
             sem = self._semaphores.get(rule_key)
 
-        if sem is not None:
-            await sem.acquire()
+        sem_acquired = False
+        try:
+            if sem is not None:
+                await sem.acquire()
+                sem_acquired = True
 
-        async with domain_lock:
-            last_time = self._last_request_time.get(rule_key, 0.0)
-            now = time.monotonic()
-            elapsed = now - last_time
+            async with domain_lock:
+                last_time = self._last_request_time.get(rule_key, 0.0)
+                now = time.monotonic()
+                elapsed = now - last_time
 
-            if elapsed < delay:
-                await asyncio.sleep(delay - elapsed)
+                if elapsed < delay:
+                    await asyncio.sleep(delay - elapsed)
 
-            self._last_request_time[rule_key] = time.monotonic()
-            self._active_connections[rule_key] = self._active_connections.get(rule_key, 0) + 1
+                self._last_request_time[rule_key] = time.monotonic()
+                self._active_connections[rule_key] = self._active_connections.get(rule_key, 0) + 1
+        except BaseException:
+            if sem_acquired and sem is not None:
+                sem.release()
+            raise
 
     def release(self, url: str) -> None:
         """Освобождает слот подключения после завершения запроса.
@@ -112,7 +125,12 @@ class DomainRateLimiter:
         domain = self.get_domain(url)
         rule_key, _ = self.get_rule_key_and_delay(domain)
 
-        if rule_key in self._active_connections:
-            self._active_connections[rule_key] = max(0, self._active_connections[rule_key] - 1)
+        active = self._active_connections.get(rule_key, 0)
+        if active <= 0:
+            return
+        if active == 1:
+            self._active_connections.pop(rule_key, None)
+        else:
+            self._active_connections[rule_key] = active - 1
         if rule_key in self._semaphores:
             self._semaphores[rule_key].release()
