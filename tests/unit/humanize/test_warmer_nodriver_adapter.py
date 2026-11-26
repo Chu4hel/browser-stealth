@@ -2,8 +2,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from browser_stealth.humanize.search import unwrap_redirect_url
-from browser_stealth.humanize.warmer import ProfileWarmer
+from browser_stealth.humanize.warming.search import unwrap_redirect_url
+from browser_stealth.humanize.warming.warmer import ProfileWarmer
 
 
 def test_unwrap_redirect_url() -> None:

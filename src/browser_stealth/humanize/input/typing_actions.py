@@ -9,7 +9,7 @@ from typing import Any
 
 from browser_stealth.logging import get_logger as setup_logger
 
-from ._actions_helpers import (
+from .._actions_helpers import (
     _async_type_nodriver,
     _async_type_playwright,
     _build_selenium_key_map,
@@ -20,7 +20,7 @@ from ._actions_helpers import (
     _is_playwright,
     _run_with_timeout,
 )
-from .math_utils import JitterDelayGenerator, KeyboardTypoGenerator
+from ..math_utils import JitterDelayGenerator, KeyboardTypoGenerator
 
 logger = setup_logger(__name__)
 

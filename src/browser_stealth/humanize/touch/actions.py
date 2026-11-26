@@ -8,13 +8,13 @@ import random
 from dataclasses import dataclass
 from typing import Any
 
-from ._actions_helpers import (
+from .._actions_helpers import (
     _ensure_nodriver,
     _is_nodriver,
     _is_playwright,
     _run_with_timeout,
 )
-from .math_utils import BezierCurveGenerator
+from ..math_utils import BezierCurveGenerator
 
 __all__ = [
     "TouchGestureGenerator",

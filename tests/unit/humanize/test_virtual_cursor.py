@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 
 from browser_stealth.humanize import VirtualCursor
-from browser_stealth.humanize._scripts_virtual_cursor import build_virtual_cursor_script
+from browser_stealth.humanize.pointer.scripts import build_virtual_cursor_script
 
 
 class FakePlaywrightPage:

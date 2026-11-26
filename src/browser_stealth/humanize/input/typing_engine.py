@@ -10,7 +10,7 @@ from typing import Any
 
 from browser_stealth.logging import get_logger as setup_logger
 
-from ._deps import _ensure_nodriver, _ensure_playwright
+from .._deps import _ensure_nodriver, _ensure_playwright
 
 logger = setup_logger(__name__)
 

@@ -7,8 +7,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .actions import async_click, async_type_text, click, type_text
+from .input.typing_actions import async_type_text, type_text
 from .math_utils import KeyboardTypoGenerator, WindMouseGenerator
+from .pointer.actions import async_click, click
 
 
 class BehavioralProfile(BaseModel):

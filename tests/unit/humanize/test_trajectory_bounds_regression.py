@@ -130,8 +130,8 @@ async def test_async_move_mouse_bezier_bounds_confines_path(
     page: Any = MagicMock()
     page.mouse = MagicMock()
     page.mouse.move = AsyncMock()
-    monkeypatch.setattr("browser_stealth.humanize.actions._is_playwright", lambda p: True)
-    monkeypatch.setattr("browser_stealth.humanize.actions.asyncio.sleep", AsyncMock())
+    monkeypatch.setattr("browser_stealth.humanize.pointer.actions._is_playwright", lambda p: True)
+    monkeypatch.setattr("browser_stealth.humanize.pointer.actions.asyncio.sleep", AsyncMock())
     random.seed(0)
 
     await async_move_mouse(
@@ -246,8 +246,8 @@ async def test_async_touch_swipe_passes_bounds(monkeypatch: pytest.MonkeyPatch) 
     page.mouse.move = AsyncMock()
     page.mouse.down = AsyncMock()
     page.mouse.up = AsyncMock()
-    monkeypatch.setattr("browser_stealth.humanize.touch._is_playwright", lambda p: True)
-    monkeypatch.setattr("browser_stealth.humanize.touch.asyncio.sleep", AsyncMock())
+    monkeypatch.setattr("browser_stealth.humanize.touch.actions._is_playwright", lambda p: True)
+    monkeypatch.setattr("browser_stealth.humanize.touch.actions.asyncio.sleep", AsyncMock())
     random.seed(0)
 
     await async_touch_swipe(page, (110, 150), (490, 150), bounds=WIDE_ROW.bounds)

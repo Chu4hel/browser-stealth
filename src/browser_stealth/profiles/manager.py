@@ -249,7 +249,7 @@ class ProfileManager:
         """
         import datetime
 
-        from browser_stealth.humanize.actions import _is_nodriver
+        from browser_stealth.humanize._deps import _is_nodriver
 
         if driver_type == "selenium":
             profile = cls.export_from_selenium(browser_obj)

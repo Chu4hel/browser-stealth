@@ -1,7 +1,6 @@
-"""Реэкспорт скриптов антидетекта из browser_stealth.antidetect.scripts."""
+"""Совместимый фасад JavaScript-скриптов антидетекта."""
 
-from browser_stealth.antidetect.scripts import *
-from browser_stealth.antidetect.scripts import (
+from .page.scripts import (
     DEFAULT_DEVICE_MEMORY,
     DEFAULT_HARDWARE_CONCURRENCY,
     DEFAULT_WEBGL_RENDERER,

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from browser_stealth.humanize.turnstile import (
+from browser_stealth.humanize.page.turnstile import (
     detect_cf_turnstile,
     is_cf_turnstile_solved,
     solve_cf_turnstile,
@@ -67,7 +67,7 @@ async def test_is_cf_turnstile_solved_by_cookie() -> None:
     mock_tab.evaluate = AsyncMock(return_value=None)
 
     with patch(
-        "browser_stealth.humanize.turnstile.extract_clearance_cookies",
+        "browser_stealth.humanize.page.turnstile.extract_clearance_cookies",
         return_value={"cookies": {"cf_clearance": "valid_token_xyz"}},
     ):
         solved = await is_cf_turnstile_solved(mock_tab)
@@ -80,7 +80,7 @@ async def test_solve_cf_turnstile_already_solved() -> None:
     mock_tab = MagicMock()
     mock_tab.evaluate = AsyncMock(return_value={"found": True, "solved": True, "token": "0.token"})
 
-    with patch("browser_stealth.humanize.turnstile.async_click") as mock_click:
+    with patch("browser_stealth.humanize.page.turnstile.async_click") as mock_click:
         result = await solve_cf_turnstile(mock_tab, timeout=2.0)
         assert result is True
         assert not mock_click.called
@@ -115,11 +115,11 @@ async def test_solve_cf_turnstile_success() -> None:
 
     with (
         patch(
-            "browser_stealth.humanize.turnstile.async_click",
+            "browser_stealth.humanize.page.turnstile.async_click",
             side_effect=mock_click,
         ) as click_spy,
         patch(
-            "browser_stealth.humanize.turnstile.async_human_sleep",
+            "browser_stealth.humanize.page.turnstile.async_human_sleep",
             AsyncMock(),
         ),
     ):
@@ -144,7 +144,7 @@ async def test_solve_cf_turnstile_timeout_return_false() -> None:
     mock_tab.evaluate = AsyncMock(return_value=None)
 
     with patch(
-        "browser_stealth.humanize.turnstile.extract_clearance_cookies",
+        "browser_stealth.humanize.page.turnstile.extract_clearance_cookies",
         return_value={"cookies": {}},
     ):
         result = await solve_cf_turnstile(
@@ -164,7 +164,7 @@ async def test_solve_cf_turnstile_timeout_raise_error() -> None:
 
     with (
         patch(
-            "browser_stealth.humanize.turnstile.extract_clearance_cookies",
+            "browser_stealth.humanize.page.turnstile.extract_clearance_cookies",
             return_value={"cookies": {}},
         ),
         pytest.raises(RuntimeError, match="Не удалось решить Cloudflare Turnstile"),
@@ -179,7 +179,7 @@ async def test_solve_cf_turnstile_timeout_raise_error() -> None:
 
 def test_turnstile_inspect_js_script_structure() -> None:
     """Проверка структуры JavaScript-инспектора Turnstile: Shadow DOM, viewport и scrollIntoView."""
-    from browser_stealth.humanize.turnstile import TURNSTILE_INSPECT_JS
+    from browser_stealth.humanize.page.turnstile import TURNSTILE_INSPECT_JS
 
     # 1. Не должно быть scrollX или scrollY, так как CDP клики используют Client Viewport
     assert "window.scrollX" not in TURNSTILE_INSPECT_JS
@@ -243,8 +243,8 @@ async def test_solve_cf_turnstile_waits_for_interactive() -> None:
         interactions["clicks"] += 1
 
     with (
-        patch("browser_stealth.humanize.turnstile.async_click", side_effect=mock_click),
-        patch("browser_stealth.humanize.turnstile.async_human_sleep", AsyncMock()),
+        patch("browser_stealth.humanize.page.turnstile.async_click", side_effect=mock_click),
+        patch("browser_stealth.humanize.page.turnstile.async_human_sleep", AsyncMock()),
     ):
         result = await solve_cf_turnstile(
             mock_tab,
@@ -293,8 +293,8 @@ async def test_solve_cf_turnstile_box_model_fallback() -> None:
         )
 
     with (
-        patch("browser_stealth.humanize.turnstile.async_click", side_effect=mock_click),
-        patch("browser_stealth.humanize.turnstile.async_human_sleep", AsyncMock()),
+        patch("browser_stealth.humanize.page.turnstile.async_click", side_effect=mock_click),
+        patch("browser_stealth.humanize.page.turnstile.async_human_sleep", AsyncMock()),
     ):
         result = await solve_cf_turnstile(
             mock_tab,
@@ -335,8 +335,8 @@ async def test_solve_cf_turnstile_custom_click_offset() -> None:
         )
 
     with (
-        patch("browser_stealth.humanize.turnstile.async_click", side_effect=mock_click),
-        patch("browser_stealth.humanize.turnstile.async_human_sleep", AsyncMock()),
+        patch("browser_stealth.humanize.page.turnstile.async_click", side_effect=mock_click),
+        patch("browser_stealth.humanize.page.turnstile.async_human_sleep", AsyncMock()),
     ):
         result = await solve_cf_turnstile(
             mock_tab,
@@ -380,8 +380,8 @@ async def test_solve_cf_turnstile_compact_widget() -> None:
         )
 
     with (
-        patch("browser_stealth.humanize.turnstile.async_click", side_effect=mock_click),
-        patch("browser_stealth.humanize.turnstile.async_human_sleep", AsyncMock()),
+        patch("browser_stealth.humanize.page.turnstile.async_click", side_effect=mock_click),
+        patch("browser_stealth.humanize.page.turnstile.async_human_sleep", AsyncMock()),
     ):
         result = await solve_cf_turnstile(
             mock_tab,
@@ -440,8 +440,8 @@ async def test_solve_cf_turnstile_retry_on_expired() -> None:
         step["clicks"] += 1
 
     with (
-        patch("browser_stealth.humanize.turnstile.async_click", side_effect=mock_click),
-        patch("browser_stealth.humanize.turnstile.async_human_sleep", AsyncMock()),
+        patch("browser_stealth.humanize.page.turnstile.async_click", side_effect=mock_click),
+        patch("browser_stealth.humanize.page.turnstile.async_human_sleep", AsyncMock()),
     ):
         result = await solve_cf_turnstile(
             mock_tab,
@@ -502,7 +502,7 @@ async def test_solve_cf_turnstile_hard_challenge_raises() -> None:
 
     with (
         patch(
-            "browser_stealth.humanize.turnstile.extract_clearance_cookies",
+            "browser_stealth.humanize.page.turnstile.extract_clearance_cookies",
             return_value={"cookies": {}},
         ),
         pytest.raises(RuntimeError, match="Hard Challenge"),

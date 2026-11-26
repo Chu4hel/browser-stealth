@@ -4,7 +4,7 @@ from typing import Any
 
 from browser_stealth.logging import get_logger as setup_logger
 
-from .actions import (
+from ..pointer.actions import (
     async_human_sleep,
     human_sleep,
 )
@@ -92,7 +92,7 @@ async def _handle_consent_dialog(browser_or_tab: Any) -> bool:
         return False
 
     try:
-        from .actions import async_click
+        from ..pointer.actions import async_click
 
         info = await browser_or_tab.evaluate(FIND_CONSENT_BTN_JS)
         if isinstance(info, dict) and info.get("found"):
@@ -128,7 +128,7 @@ def _handle_consent_dialog_sync(driver: Any) -> bool:
         return False
 
     try:
-        from .actions import click
+        from ..pointer.actions import click
 
         info = driver.execute_script(f"return {FIND_CONSENT_BTN_JS};")
         if isinstance(info, dict) and info.get("found"):

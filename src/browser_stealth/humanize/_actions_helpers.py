@@ -18,7 +18,7 @@ from ._deps import (
     _is_nodriver,
     _is_playwright,
 )
-from ._typing_engine import (
+from .input.typing_engine import (
     JS_DOM_HEAL_SCRIPT,
     JS_DOM_PASTE_SCRIPT,
     _async_type_nodriver,
@@ -335,7 +335,7 @@ def click(
     from selenium.webdriver.common.action_chains import ActionChains
     from selenium.webdriver.common.by import By
 
-    from .actions import move_mouse
+    from .pointer.actions import move_mouse
 
     target_x = x
     target_y = y

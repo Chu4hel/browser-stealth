@@ -51,7 +51,7 @@ def mock_find_specs(mocker: MockerFixture) -> None:
 
 
 def get_warmers():
-    import browser_stealth.humanize.warmer as warmer_mod
+    import browser_stealth.humanize.warming.warmer as warmer_mod
 
     return warmer_mod.ProfileWarmer, warmer_mod.SyncProfileWarmer
 
@@ -74,9 +74,9 @@ async def test_profile_warmer_playwright() -> None:
 
     # Патчим функции мыши, скролла и выбор действия, чтобы избежать реальных задержек и сделать тест детерминированным
     with (
-        patch("browser_stealth.humanize.warmer.async_move_mouse", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_scroll_to", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_human_sleep", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_move_mouse", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_scroll_to", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_human_sleep", AsyncMock()),
         patch("random.choice", return_value="click_link"),
     ):
         ProfileWarmer, _ = get_warmers()
@@ -106,9 +106,9 @@ async def test_profile_warmer_nodriver() -> None:
     )
 
     with (
-        patch("browser_stealth.humanize.warmer.async_move_mouse", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_scroll_to", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_human_sleep", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_move_mouse", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_scroll_to", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_human_sleep", AsyncMock()),
         patch("random.choice", return_value="click_link"),
     ):
         ProfileWarmer, _ = get_warmers()
@@ -135,9 +135,9 @@ def test_profile_warmer_selenium() -> None:
     )
 
     with (
-        patch("browser_stealth.humanize.warmer.move_mouse", MagicMock()),
-        patch("browser_stealth.humanize.warmer.scroll_to", MagicMock()),
-        patch("browser_stealth.humanize.warmer.human_sleep", MagicMock()),
+        patch("browser_stealth.humanize.warming.warmer.move_mouse", MagicMock()),
+        patch("browser_stealth.humanize.warming.warmer.scroll_to", MagicMock()),
+        patch("browser_stealth.humanize.warming.warmer.human_sleep", MagicMock()),
         patch("random.choice", return_value="click_link"),
     ):
         _, SyncProfileWarmer = get_warmers()
@@ -154,7 +154,7 @@ def test_profile_warmer_selenium() -> None:
 
 def test_default_search_queries_and_helper() -> None:
     """Тестирует банк поисковых запросов и конфигурацию поисковых систем."""
-    from browser_stealth.humanize.warmer import (
+    from browser_stealth.humanize.warming.warmer import (
         DEFAULT_SEARCH_QUERIES,
         get_random_search_queries,
         get_search_engine_config,
@@ -192,7 +192,7 @@ def test_default_search_queries_and_helper() -> None:
         get_search_engine_config("unknown_engine")
 
     # 6. Проверка фильтрации органических ссылок
-    from browser_stealth.humanize.warmer import is_organic_url
+    from browser_stealth.humanize.warming.warmer import is_organic_url
 
     # Валидные органические ссылки
     assert is_organic_url("https://en.wikipedia.org/wiki/Python", "google")
@@ -229,10 +229,10 @@ async def test_profile_warmer_playwright_warm_up_search() -> None:
     )
 
     with (
-        patch("browser_stealth.humanize.warmer.async_type_text", AsyncMock()) as mock_type,
-        patch("browser_stealth.humanize.warmer.async_move_mouse", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_scroll_to", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_human_sleep", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_type_text", AsyncMock()) as mock_type,
+        patch("browser_stealth.humanize.warming.warmer.async_move_mouse", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_scroll_to", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_human_sleep", AsyncMock()),
     ):
         ProfileWarmer, _ = get_warmers()
         warmer = ProfileWarmer(page)
@@ -263,10 +263,10 @@ async def test_profile_warmer_nodriver_warm_up_search() -> None:
     )
 
     with (
-        patch("browser_stealth.humanize.warmer.async_type_text", AsyncMock()) as mock_type,
-        patch("browser_stealth.humanize.warmer.async_move_mouse", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_scroll_to", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_human_sleep", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_type_text", AsyncMock()) as mock_type,
+        patch("browser_stealth.humanize.warming.warmer.async_move_mouse", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_scroll_to", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_human_sleep", AsyncMock()),
     ):
         ProfileWarmer, _ = get_warmers()
         warmer = ProfileWarmer(tab)
@@ -295,10 +295,10 @@ def test_profile_warmer_selenium_warm_up_search() -> None:
     )
 
     with (
-        patch("browser_stealth.humanize.warmer.type_text", MagicMock()) as mock_type,
-        patch("browser_stealth.humanize.warmer.move_mouse", MagicMock()),
-        patch("browser_stealth.humanize.warmer.scroll_to", MagicMock()),
-        patch("browser_stealth.humanize.warmer.human_sleep", MagicMock()),
+        patch("browser_stealth.humanize.warming.warmer.type_text", MagicMock()) as mock_type,
+        patch("browser_stealth.humanize.warming.warmer.move_mouse", MagicMock()),
+        patch("browser_stealth.humanize.warming.warmer.scroll_to", MagicMock()),
+        patch("browser_stealth.humanize.warming.warmer.human_sleep", MagicMock()),
     ):
         _, SyncProfileWarmer = get_warmers()
         warmer = SyncProfileWarmer(driver)
@@ -323,8 +323,8 @@ async def test_warm_up_search_captcha_handling() -> None:
     page.evaluate = AsyncMock(return_value="recaptcha")
 
     with (
-        patch("browser_stealth.humanize.warmer.async_type_text", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_human_sleep", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_type_text", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_human_sleep", AsyncMock()),
     ):
         ProfileWarmer, _ = get_warmers()
         warmer = ProfileWarmer(page)
@@ -416,9 +416,9 @@ async def test_profile_warmer_nodriver_target_url() -> None:
     tab.evaluate = AsyncMock(side_effect=lambda js, *args: (["/page2", "/page3"]))
 
     with (
-        patch("browser_stealth.humanize.warmer.async_move_mouse", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_scroll_to", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_human_sleep", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_move_mouse", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_scroll_to", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_human_sleep", AsyncMock()),
         patch("random.choice", side_effect=["click_link", "/page2"]),
     ):
         ProfileWarmer, _ = get_warmers()
@@ -453,10 +453,10 @@ async def test_iife_syntax_in_evaluates() -> None:
     tab.evaluate = AsyncMock(side_effect=mock_evaluate)
 
     with (
-        patch("browser_stealth.humanize.warmer.async_type_text", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_move_mouse", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_scroll_to", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_human_sleep", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_type_text", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_move_mouse", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_scroll_to", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_human_sleep", AsyncMock()),
     ):
         ProfileWarmer, _ = get_warmers()
         warmer = ProfileWarmer(tab)
@@ -478,12 +478,14 @@ async def test_iife_syntax_in_evaluates() -> None:
 @pytest.mark.asyncio
 async def test_handle_consent_dialog_async() -> None:
     """Тестирует функцию _handle_consent_dialog при успешном и неуспешном нажатии."""
-    from browser_stealth.humanize.consent import _handle_consent_dialog
+    from browser_stealth.humanize.page.consent import _handle_consent_dialog
 
     # 1. Объект с evaluate, возвращающим True
     tab_success = AsyncMock()
     tab_success.evaluate = AsyncMock(return_value=True)
-    with patch("browser_stealth.humanize.consent.async_human_sleep", AsyncMock()) as mock_sleep:
+    with patch(
+        "browser_stealth.humanize.page.consent.async_human_sleep", AsyncMock()
+    ) as mock_sleep:
         res = await _handle_consent_dialog(tab_success)
         assert res is True
         mock_sleep.assert_awaited_once()
@@ -500,11 +502,11 @@ async def test_handle_consent_dialog_async() -> None:
 
 def test_handle_consent_dialog_sync() -> None:
     """Тестирует синхронную функцию _handle_consent_dialog_sync."""
-    from browser_stealth.humanize.consent import _handle_consent_dialog_sync
+    from browser_stealth.humanize.page.consent import _handle_consent_dialog_sync
 
     driver = MagicMock()
     driver.execute_script.return_value = True
-    with patch("browser_stealth.humanize.consent.human_sleep", MagicMock()) as mock_sleep:
+    with patch("browser_stealth.humanize.page.consent.human_sleep", MagicMock()) as mock_sleep:
         res = _handle_consent_dialog_sync(driver)
         assert res is True
         mock_sleep.assert_called_once()
@@ -524,10 +526,10 @@ async def test_warm_up_search_non_list_evaluate() -> None:
     tab.evaluate = AsyncMock(return_value=None)
 
     with (
-        patch("browser_stealth.humanize.warmer.async_type_text", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_move_mouse", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_scroll_to", AsyncMock()),
-        patch("browser_stealth.humanize.warmer.async_human_sleep", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_type_text", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_move_mouse", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_scroll_to", AsyncMock()),
+        patch("browser_stealth.humanize.warming.warmer.async_human_sleep", AsyncMock()),
     ):
         ProfileWarmer, _ = get_warmers()
         warmer = ProfileWarmer(tab)
