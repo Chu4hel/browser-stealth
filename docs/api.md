@@ -131,13 +131,16 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 | Имя | Описание |
 |---|---|
-| `ScrapingTask` | Dataclass задачи: URL, приоритет, payload, попытки, `dedup_key` |
-| `BaseTaskQueue` | Абстрактный интерфейс очереди (`push`/`pop`/`complete`/`fail`) |
-| `InMemoryTaskQueue` | Приоритетная очередь в памяти с дедупликацией |
-| `PersistentTaskQueue` | Очередь с хранением состояния в SQLite |
-| `RedisTaskQueue` | Распределённая очередь на Redis ZSET (extra `redis`) |
-| `WorkerPool` | Пул воркеров с sync/async-обработчиком и backoff-повторами |
-| `BrowserProcessPool` | Супервизор браузерных процессов с LRU и scale-to-zero |
+| `ScrapingTask` | Dataclass legacy-задачи: URL, приоритет, payload, попытки, `dedup_key` |
+| `Job`, `Lease`, `ClaimedJob`, `DeadLetter` | Generic-модели durable-очереди с lease и fencing-токеном |
+| `JobQueue` | Атомарный контракт `enqueue`/`claim`/`heartbeat`/`ack`/`nack`/`release` с гарантией at-least-once |
+| `QueueFullError` | Исключение при достижении `max_pending` |
+| `BaseTaskQueue` | Legacy-интерфейс очереди (`push`/`pop`/`complete`/`fail`) |
+| `InMemoryTaskQueue` | Приоритетная очередь в памяти с lease/recovery и TTL dedup |
+| `PersistentTaskQueue` | Durable-очередь SQLite с атомарным claim/CAS и миграцией |
+| `RedisTaskQueue` | Распределённая durable-очередь на Redis Lua/HASH/ZSET (extra `redis`) |
+| `WorkerPool` | Пул воркеров с heartbeat, sync/async-обработчиком, backoff и fencing |
+| `BrowserProcessPool` | Супервизор браузерных процессов с LRU, scale-to-zero и bounded backpressure |
 | `SessionTabPool`, `TabSession` | Пул сессионных вкладок с TTL и LRU |
 | `DomainRateLimiter` | Лимит частоты и параллельности по домену |
 | `IdleReaper`, `IdleBrowserReaper` | Фоновое закрытие простаивающих воркеров |
