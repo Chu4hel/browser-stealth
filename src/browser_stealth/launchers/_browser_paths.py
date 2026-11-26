@@ -29,6 +29,7 @@ def resolve_profile_dir(
     user_data_dir: str | Path,
     *,
     local_base: Path | None = None,
+    create: bool = True,
 ) -> Path:
     """Разрешает путь профиля, перенаправляя UNC-пути Windows на локальный диск.
 
@@ -40,6 +41,7 @@ def resolve_profile_dir(
         user_data_dir: Исходный каталог профиля.
         local_base: Базовый локальный каталог для UNC-профилей. По умолчанию
             используется ``%LOCALAPPDATA%/browser-stealth``.
+        create: Создавать ли каталог после разрешения пути.
 
     Returns:
         Абсолютный локальный путь к каталогу профиля.
@@ -55,7 +57,8 @@ def resolve_profile_dir(
             base = Path(local_appdata) / "browser-stealth"
         relative = str(raw_path).lstrip("\\/").replace(":", "")
         profile_dir = (base / relative).resolve()
-        ensure_dir(profile_dir)
+        if create:
+            ensure_dir(profile_dir)
         logger.info("Сетевой UNC-профиль перенаправлен на локальный диск: %s", profile_dir)
         return profile_dir
 

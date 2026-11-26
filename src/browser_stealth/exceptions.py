@@ -79,3 +79,36 @@ class OptionalDependencyError(BrowserStealthError, ImportError):
             if hint:
                 message += f" {hint}"
         super().__init__(message)
+
+
+class BrowserSessionError(BrowserStealthError):
+    """Базовое исключение управляемой браузерной сессии."""
+
+
+class BrowserSessionConfigurationError(BrowserSessionError):
+    """Некорректная конфигурация BrowserSession."""
+
+
+class BrowserSessionClosedError(BrowserSessionError):
+    """Операция недоступна после завершения жизненного цикла сессии."""
+
+
+class UnsupportedProviderCapabilityError(BrowserSessionError):
+    """Провайдер не поддерживает запрошенный режим или возможность."""
+
+
+class NavigationDeniedError(BrowserSessionError):
+    """Навигация запрещена route guard."""
+
+
+__all__ = [
+    "BrowserSessionClosedError",
+    "BrowserSessionConfigurationError",
+    "BrowserSessionError",
+    "BrowserStealthError",
+    "InspectionError",
+    "NavigationDeniedError",
+    "OptionalDependencyError",
+    "UnsupportedBrowserFlagError",
+    "UnsupportedProviderCapabilityError",
+]

@@ -19,6 +19,7 @@ from . import (
     launchers,
     profiles,
     proxy,
+    session,
     testing,
 )
 from .antidetect.config import AntidetectConfig
@@ -73,10 +74,15 @@ from .crypto import (
 )
 from .env import LOCAL_NO_PROXY_HOSTS, ensure_local_no_proxy
 from .exceptions import (
+    BrowserSessionClosedError,
+    BrowserSessionConfigurationError,
+    BrowserSessionError,
     BrowserStealthError,
     InspectionError,
+    NavigationDeniedError,
     OptionalDependencyError,
     UnsupportedBrowserFlagError,
+    UnsupportedProviderCapabilityError,
 )
 from .forms import FormQuestion, extract_form_questions, fill_form
 from .humanize.actions import (
@@ -119,6 +125,7 @@ from .inspect import (
     collect_page_failure_context,
 )
 from .launchers import camoufox, nodriver
+from .launchers._cdp_discovery import verify_cdp_endpoint
 from .launchers.camoufox import launch_camoufox
 from .launchers.nodriver import (
     cleanup_duplicate_empty_tabs,
@@ -135,6 +142,31 @@ from .proxy.models import ProxyConfig, ProxyHealthResult
 from .proxy.parser import parse_proxy
 from .proxy.pool import ProxyPool
 from .redaction import RedactionPolicy, redact, safe_message, safe_url
+from .session import (
+    BrowserMode,
+    BrowserProvider,
+    BrowserSession,
+    BrowserSessionConfig,
+    BrowserSessionEvent,
+    BrowserSessionState,
+    BrowserSessionStatus,
+    CleanupContext,
+    CleanupHook,
+    HookToken,
+    NavigationRequest,
+    NavigationResult,
+    Observer,
+    ProviderCapabilities,
+    ProxySource,
+    ProxyStatus,
+    ProxySummary,
+    ResourceOwnership,
+    RouteDecision,
+    RouteGuard,
+    RouteInterception,
+    WaitUntil,
+)
+from .session.models import CDPEndpoint
 
 __version__ = "0.5.0"
 
@@ -151,30 +183,58 @@ __all__ = [
     "BiDiProtocolError",
     "BiDiSession",
     "BiDiSessionError",
+    "BrowserMode",
     "BrowserProfile",
+    "BrowserProvider",
+    "BrowserSession",
+    "BrowserSessionClosedError",
+    "BrowserSessionConfig",
+    "BrowserSessionConfigurationError",
+    "BrowserSessionError",
+    "BrowserSessionEvent",
+    "BrowserSessionState",
+    "BrowserSessionStatus",
     "BrowserStealthError",
+    "CDPEndpoint",
     "CaptchaSnapshot",
+    "CleanupContext",
+    "CleanupHook",
     "FlagPolicy",
     "FormQuestion",
+    "HookToken",
     "InspectionError",
     "JitterDelayGenerator",
     "KdfName",
     "KeyboardTypoGenerator",
+    "NavigationDeniedError",
+    "NavigationRequest",
+    "NavigationResult",
+    "Observer",
     "OptionalDependencyError",
     "PortableEnvelopeInfo",
     "ProfileManager",
     "ProfileWarmer",
+    "ProviderCapabilities",
     "ProxyConfig",
     "ProxyHealthResult",
     "ProxyPool",
+    "ProxySource",
+    "ProxyStatus",
+    "ProxySummary",
     "RedactionPolicy",
+    "ResourceOwnership",
+    "RouteDecision",
+    "RouteGuard",
+    "RouteInterception",
     "SyncProfileWarmer",
     "TouchGestureGenerator",
     "TouchPoint",
     "UnsupportedBrowserFlagError",
     "UnsupportedFlag",
     "UnsupportedFlagRule",
+    "UnsupportedProviderCapabilityError",
     "VirtualCursor",
+    "WaitUntil",
     "WindMouseGenerator",
     "antidetect",
     "apply_antidetect_nodriver",
@@ -250,8 +310,10 @@ __all__ = [
     "sanitize_browser_args",
     "save_captcha_snapshot",
     "scroll_to",
+    "session",
     "solve_cf_turnstile",
     "testing",
     "type_text",
+    "verify_cdp_endpoint",
     "wait_for_manual_captcha_resolution",
 ]

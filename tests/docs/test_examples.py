@@ -88,6 +88,7 @@ ILLUSTRATIVE_EXAMPLES = frozenset(
         "profile_launch.py",
         "profile_warmer.py",
         "proxy_resolver.py",
+        "quickstart_browser_session.py",
         "quickstart_nodriver.py",
         "quickstart_playwright.py",
         "quickstart_selenium.py",

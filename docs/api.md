@@ -74,6 +74,12 @@
 | `resolve_profile_dir` | Разрешение профиля и перенаправление UNC-путей на локальный диск |
 | `close_tab` | Безопасное закрытие вкладки nodriver с таймаутом |
 | `launch_camoufox` | Запуск антидетект-браузера Camoufox (Firefox) |
+| `BrowserSession` | Управляемая сессия с `launch / attach / auto`, ownership-safe close и rollback |
+| `BrowserSessionConfig` | Валидированная конфигурация провайдера, режима, профиля, proxy и таймаутов |
+| `BrowserSessionStatus` | Снимок состояния, ownership, endpoint, proxy и capabilities |
+| `NavigationResult` | Нормализованный результат `goto()` с final URL и wait semantics |
+| `RouteDecision` | Разрешение или запрет навигации из route guard |
+| `verify_cdp_endpoint` | Проверка CDP через `/json/version` |
 
 ---
 

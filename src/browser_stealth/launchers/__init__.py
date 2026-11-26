@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ._browser_paths import discover_browser_executable, resolve_profile_dir
+from ._cdp_discovery import verify_cdp_endpoint
 from .camoufox import launch_camoufox
 from .nodriver import (
     ChromiumProcessManager,
@@ -29,4 +30,5 @@ __all__ = [
     "safe_extract_dict",
     "safe_get_or_open_tab",
     "unpack_cdp_value",
+    "verify_cdp_endpoint",
 ]

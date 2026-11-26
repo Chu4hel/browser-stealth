@@ -75,6 +75,8 @@ async def _configure_browser(
     apply_config_to_tab: bool,
     patch_tab_find: bool,
     reattached: bool,
+    register_lifecycle_cleanup: bool = True,
+    cleanup_duplicate_tabs: bool = True,
 ) -> None:
     """Регистрирует очистку и применяет настройки антидетекта к вкладке.
 
@@ -84,28 +86,33 @@ async def _configure_browser(
         apply_config_to_tab: Применять ли конфигурацию к основной вкладке.
         patch_tab_find: Устанавливать ли безопасную обёртку ``Tab.find``.
         reattached: True, если браузер уже был запущен и не принадлежит сессии.
+        register_lifecycle_cleanup: Регистрировать ли процесс-wide cleanup.
+        cleanup_duplicate_tabs: Закрывать ли лишние пустые вкладки.
     """
 
-    def _cleanup_browser() -> Any:
-        try:
-            if getattr(browser, BROWSER_DETACHED_ATTR, False) is True:
-                return None
-            if reattached:
-                close_method = getattr(browser, "aclose", None)
-                if callable(close_method):
-                    return close_method()
-                return None
+    if register_lifecycle_cleanup:
 
-            stop_method = getattr(browser, "stop", None)
-            if callable(stop_method):
-                return stop_method()
-        except Exception:
-            pass
-        return None
+        def _cleanup_browser() -> Any:
+            try:
+                if getattr(browser, BROWSER_DETACHED_ATTR, False) is True:
+                    return None
+                if reattached:
+                    close_method = getattr(browser, "aclose", None)
+                    if callable(close_method):
+                        return close_method()
+                    return None
 
-    register_cleanup(_cleanup_browser)
+                stop_method = getattr(browser, "stop", None)
+                if callable(stop_method):
+                    return stop_method()
+            except Exception:
+                pass
+            return None
 
-    await cleanup_duplicate_empty_tabs(browser)
+        register_cleanup(_cleanup_browser)
+
+    if cleanup_duplicate_tabs:
+        await cleanup_duplicate_empty_tabs(browser)
     tab = _pick_primary_tab(browser)
     if tab is None and (apply_config_to_tab or patch_tab_find):
         tab = getattr(browser, "main_tab", None)
@@ -231,6 +238,7 @@ async def launch_nodriver(
     auto_reattach: bool = True,
     patch_tab_find: bool = True,
     sandbox: bool | None = None,
+    register_lifecycle_cleanup: bool = True,
     **kwargs: Any,
 ) -> Any:
     """Запускает браузер nodriver с рекомендуемыми стелс-аргументами и AntidetectConfig.
@@ -360,13 +368,19 @@ async def launch_nodriver(
         )
         browser = await await_cdp_ready(uc, pending, timeout=STARTUP_TIMEOUT)
 
-    await _configure_browser(
-        browser,
-        config,
-        apply_config_to_tab=apply_config_to_tab,
-        patch_tab_find=patch_tab_find,
-        reattached=False,
-    )
+    try:
+        await _configure_browser(
+            browser,
+            config,
+            apply_config_to_tab=apply_config_to_tab,
+            patch_tab_find=patch_tab_find,
+            reattached=False,
+            register_lifecycle_cleanup=register_lifecycle_cleanup,
+        )
+    except BaseException:
+        if not register_lifecycle_cleanup:
+            await _close_browser(browser, timeout=5.0)
+        raise
 
     return browser
 
