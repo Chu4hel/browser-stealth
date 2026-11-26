@@ -15,7 +15,7 @@
 | Группа | Примеры имён корневого фасада |
 |---|---|
 | Антидетект | `AntidetectConfig`, `apply_antidetect_playwright`, `apply_antidetect_nodriver`, `apply_antidetect_selenium`, `FlagPolicy`, `UnsupportedBrowserFlagError` |
-| Поведение | `WindMouseGenerator`, `BezierCurveGenerator`, `click`, `async_type_text`, `estimate_typing_duration`, `ProfileWarmer` |
+| Поведение | `WindMouseGenerator`, `BezierCurveGenerator`, `VirtualCursor`, `click`, `async_type_text`, `estimate_typing_duration`, `ProfileWarmer` |
 | Запуск | `launch_nodriver`, `nodriver_session`, `resolve_profile_dir`, `discover_active_cdp_endpoint` |
 | Профили и прокси | `BrowserProfile`, `ProfileManager`, `ProxyConfig`, `ProxyPool`, `parse_proxy` |
 | Инспекция и ошибки | `async_find_cascade`, `audit_selectors`, `collect_page_failure_context`, `InspectionError` |
@@ -47,6 +47,7 @@
 |---|---|
 | `WindMouseGenerator` | Физическая модель перемещения курсора (гравитация, шум ветра, замедление) |
 | `BezierCurveGenerator` | Генератор кубических кривых Безье |
+| `VirtualCursor` | Пассивная SVG-стрелка и след внутри страницы для Playwright Page и nodriver Tab |
 | `JitterDelayGenerator` | Генератор случайных задержек по Гауссову распределению |
 | `KeyboardTypoGenerator` | Генератор клавиатурных опечаток и промахов по соседним клавишам |
 | `BehavioralProfile` | Поведенческий профиль (скорость реакции, темп набора, агрессивность) |

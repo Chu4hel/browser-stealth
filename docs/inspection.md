@@ -84,6 +84,11 @@
 `label`, элементы с `role`/`onclick`/`contenteditable`, заголовки `h1`–`h6` и
 `iframe[src]`.
 
+Служебный overlay [`VirtualCursor`](humanize.md#7-virtualcursor)
+исключается из `snapshot()` и `find()` по маркеру `data-bs-overlay="virtual-cursor"`,
+в том числе при `include_hidden=True` и пользовательском selector. Скриншоты
+остаются визуальными и содержат курсор, если он не скрыт.
+
 ## `find`
 
 Поиск по тексту, роли или CSS-селектору. Текст сравнивается без учёта регистра

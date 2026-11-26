@@ -78,3 +78,16 @@ BiDi включается в опциях Selenium через `options.enable_bi
 После прохождения Cloudflare Turnstile в браузере извлеките cookies и User-Agent и передайте их в TLS-клиент, например `TLSAsyncClient` из `chutils.http`. Не логируйте извлечённые credentials.
 
 --8<-- "examples/antidetect_clearance.py"
+
+---
+
+## 4. Программный курсор не является маскировкой
+
+[`VirtualCursor`](humanize.md#7-virtualcursor)
+рисует обычный DOM/SVG overlay внутри страницы. Маркер
+`data-bs-overlay="virtual-cursor"`, созданные узлы, стили и mutation доступны
+скриптам страницы, поэтому overlay может быть обнаружен или удалён. Следующий
+вызов API восстановит его, но скрыть присутствие курсора от страницы нельзя.
+Не используйте `VirtualCursor` как средство антидетекта или доказательства
+«человеческого» ввода: он не перемещает системный указатель и не создаёт trusted
+mouse-события.

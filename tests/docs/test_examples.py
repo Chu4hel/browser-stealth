@@ -72,6 +72,8 @@ ILLUSTRATIVE_EXAMPLES = frozenset(
         "humanize_touch.py",
         "humanize_turnstile.py",
         "humanize_typing.py",
+        "humanize_virtual_cursor_nodriver.py",
+        "humanize_virtual_cursor_playwright.py",
         "inspection_artifacts.py",
         "inspection_audit_selectors.py",
         "inspection_captcha.py",
