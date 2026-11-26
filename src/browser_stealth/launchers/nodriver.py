@@ -64,7 +64,7 @@ def _get_nodriver_module() -> Any:
     except ImportError as err:
         raise ImportError(
             "Для использования nodriver необходимо установить библиотеку: "
-            "pip install nodriver или pip install chutils[scraping]"
+            'pip install "browser-stealth[nodriver]"'
         ) from err
 
 

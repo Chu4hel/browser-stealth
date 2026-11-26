@@ -57,6 +57,8 @@ async def test_launch_camoufox_missing_dependency() -> None:
         with pytest.raises(OptionalDependencyError) as exc_info:
             await launch_camoufox(headless=True)
         assert "camoufox" in str(exc_info.value)
+        assert 'pip install "browser-stealth[camoufox]"' in str(exc_info.value)
+        assert exc_info.value.hint == 'Выполните pip install "browser-stealth[camoufox]"'
 
 
 @pytest.mark.asyncio

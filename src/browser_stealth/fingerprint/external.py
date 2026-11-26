@@ -35,7 +35,7 @@ def _ensure_browserforge() -> None:
             "Модуль 'browserforge' не установлен. Для использования байесовской генерации "
             'установите extra: pip install "browser-stealth[fingerprint]".',
             dependency="browserforge",
-            hint="Выполните pip install browserforge",
+            hint='Выполните pip install "browser-stealth[fingerprint]"',
         )
 
 

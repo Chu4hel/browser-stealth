@@ -34,7 +34,7 @@ fingerprint = ["browserforge>=1.2.0"]
 redis = ["redis>=5.0.0"]
 testing = ["pytest>=8.0", "httpx>=0.27.0"]
 all = [
-    "browser-stealth[playwright,nodriver,selenium,camoufox,bidi,crypto]",
+    "browser-stealth[playwright,nodriver,selenium,camoufox,bidi,crypto,fingerprint,redis,testing]",
 ]
 
 [project.entry-points."chutils.plugins.stealth"]
@@ -51,6 +51,7 @@ dev = [
     "playwright>=1.62.0",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
+    "pytest-cov>=6.0.0",
     "pytest-mock>=3.16.0",
     "httpx>=0.27.0",
     "ruff>=0.16.9",
@@ -73,6 +74,13 @@ markers = [
     "heavy: Slow live network tests against external anti-bot detection suites (CreepJS, Sannysoft, Turnstile)",
     "redis_integration: Интеграционные тесты RedisTaskQueue с явно указанным --redis-url",
 ]
+
+[tool.coverage.run]
+source = ["browser_stealth"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
 
 [tool.ruff]
 target-version = "py311"

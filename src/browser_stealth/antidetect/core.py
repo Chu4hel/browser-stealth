@@ -79,9 +79,9 @@ def _ensure_playwright() -> None:
     except (ImportError, ValueError):
         raise OptionalDependencyError(
             "Для использования Playwright-функций требуется библиотека 'playwright'.\n"
-            "Установите её: pip install chutils[scraping]",
+            'Установите её: pip install "browser-stealth[playwright]"',
             dependency="playwright",
-            hint="Выполните pip install chutils[scraping]",
+            hint='Выполните pip install "browser-stealth[playwright]"',
         )
 
 
@@ -94,9 +94,9 @@ def _ensure_selenium() -> None:
     except (ImportError, ValueError):
         raise OptionalDependencyError(
             "Для использования Selenium-функций требуется библиотека 'selenium'.\n"
-            "Установите её: pip install chutils[scraping]",
+            'Установите её: pip install "browser-stealth[selenium]"',
             dependency="selenium",
-            hint="Выполните pip install chutils[scraping]",
+            hint='Выполните pip install "browser-stealth[selenium]"',
         )
 
 
@@ -109,9 +109,9 @@ def _ensure_nodriver() -> None:
     except (ImportError, ValueError):
         raise OptionalDependencyError(
             "Для использования nodriver-функций требуется библиотека 'nodriver'.\n"
-            "Установите её: pip install nodriver",
+            'Установите её: pip install "browser-stealth[nodriver]"',
             dependency="nodriver",
-            hint="Выполните pip install nodriver",
+            hint='Выполните pip install "browser-stealth[nodriver]"',
         )
 
 

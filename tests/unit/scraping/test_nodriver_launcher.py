@@ -22,7 +22,8 @@ def test_get_nodriver_module_not_installed() -> None:
         with patch("builtins.__import__", side_effect=ImportError("No module named 'nodriver'")):
             with pytest.raises(
                 ImportError,
-                match="Для использования nodriver необходимо установить библиотеку",
+                match="Для использования nodriver необходимо установить библиотеку: "
+                'pip install "browser-stealth\\[nodriver\\]"',
             ):
                 _get_nodriver_module()
 

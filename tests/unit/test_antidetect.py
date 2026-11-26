@@ -1,5 +1,40 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
+from browser_stealth.exceptions import OptionalDependencyError
+
+
+@pytest.mark.parametrize(
+    ("ensure_name", "dependency", "extra"),
+    [
+        ("_ensure_playwright", "playwright", "playwright"),
+        ("_ensure_selenium", "selenium", "selenium"),
+        ("_ensure_nodriver", "nodriver", "nodriver"),
+    ],
+)
+def test_missing_browser_dependency_uses_package_extra(
+    ensure_name: str,
+    dependency: str,
+    extra: str,
+) -> None:
+    """Подсказка отсутствующего браузерного пакета ведет на extra browser-stealth."""
+    from browser_stealth.antidetect import core
+
+    ensure = getattr(core, ensure_name)
+    with (
+        patch("browser_stealth.antidetect.core.sys.modules", {}),
+        patch("browser_stealth.antidetect.core.importlib.util.find_spec", return_value=None),
+        pytest.raises(OptionalDependencyError) as exc_info,
+    ):
+        ensure()
+
+    expected_hint = f'pip install "browser-stealth[{extra}]"'
+    assert exc_info.value.dependency == dependency
+    assert exc_info.value.hint == f"Выполните {expected_hint}"
+    assert expected_hint in str(exc_info.value)
+    assert "chutils" not in str(exc_info.value)
+
 
 # Создаем фиктивный playwright-контекст и selenium-драйвер для тестов
 # Потребуется mock_ensure, чтобы исключить ошибки импорта библиотек
