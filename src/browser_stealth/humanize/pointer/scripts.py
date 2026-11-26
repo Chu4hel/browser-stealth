@@ -177,4 +177,57 @@ def build_virtual_cursor_script(
     return f"({_JS_VIRTUAL_CURSOR})({payload})"
 
 
-__all__ = ["build_virtual_cursor_script"]
+_JS_HIT_TEST = r"""
+(function(cfg) {
+  var target = null;
+  try {
+    target = document.querySelector(cfg.selector);
+  } catch (error) {
+    return {status: 'target_not_found', reason: 'invalid_selector', top_element: null};
+  }
+  if (!target) {
+    return {status: 'target_not_found', reason: 'missing_target', top_element: null};
+  }
+
+  var x = Number(cfg.x);
+  var y = Number(cfg.y);
+  var viewportWidth = window.innerWidth || document.documentElement.clientWidth;
+  var viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+  if (x < 0 || y < 0 || x >= viewportWidth || y >= viewportHeight) {
+    return {status: 'outside_viewport', reason: 'outside_viewport', top_element: null};
+  }
+
+  var hit = document.elementFromPoint(x, y);
+  if (!hit) {
+    return {status: 'intercepted', reason: 'no_hit', top_element: null};
+  }
+
+  function describe(element) {
+    var tag = String(element.tagName || element.nodeName || 'unknown').toLowerCase();
+    var id = element.id ? '#' + String(element.id).slice(0, 80) : '';
+    var classes = String(element.getAttribute('class') || '')
+      .trim().split(/\s+/).filter(Boolean).slice(0, 3)
+      .map(function(value) { return '.' + value.slice(0, 40); }).join('');
+    return (tag + id + classes).slice(0, 200);
+  }
+
+  var topElement = describe(hit);
+  if (hit === target) {
+    return {status: 'clicked', reason: 'target', top_element: topElement};
+  }
+  if (target.contains(hit)) {
+    return {status: 'clicked', reason: 'descendant', top_element: topElement};
+  }
+  return {status: 'intercepted', reason: 'overlay', top_element: topElement};
+})
+"""
+
+
+def build_hit_test_script(*, selector: str, x: int, y: int) -> str:
+    """Собирает JavaScript-проверку верхнего элемента в точке клика."""
+    config = {"selector": selector, "x": x, "y": y}
+    payload = json.dumps(config, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+    return f"({_JS_HIT_TEST})({payload})"
+
+
+__all__ = ["build_hit_test_script", "build_virtual_cursor_script"]

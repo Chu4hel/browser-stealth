@@ -78,6 +78,7 @@ from .exceptions import (
     BrowserSessionConfigurationError,
     BrowserSessionError,
     BrowserStealthError,
+    ClickInterceptedError,
     InspectionError,
     NavigationDeniedError,
     OptionalDependencyError,
@@ -86,6 +87,8 @@ from .exceptions import (
 )
 from .forms import FormQuestion, extract_form_questions, fill_form
 from .humanize.actions import (
+    ClickResult,
+    ClickStatus,
     TouchGestureGenerator,
     TouchPoint,
     async_click,
@@ -199,6 +202,9 @@ __all__ = [
     "CaptchaSnapshot",
     "CleanupContext",
     "CleanupHook",
+    "ClickInterceptedError",
+    "ClickResult",
+    "ClickStatus",
     "FlagPolicy",
     "FormQuestion",
     "HookToken",

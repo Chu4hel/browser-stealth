@@ -1,4 +1,6 @@
 from .actions import (
+    ClickResult,
+    ClickStatus,
     TouchGestureGenerator,
     TouchPoint,
     async_click,
@@ -59,6 +61,8 @@ __all__ = [
     "AntidetectConfig",
     "BehavioralProfile",
     "BezierCurveGenerator",
+    "ClickResult",
+    "ClickStatus",
     "JitterDelayGenerator",
     "KeyboardTypoGenerator",
     "ProfileWarmer",

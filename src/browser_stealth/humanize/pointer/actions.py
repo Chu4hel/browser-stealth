@@ -1,8 +1,11 @@
 import asyncio
+import json
 import random
 import time
-from typing import Any
+from typing import Any, Literal, cast
 
+from ..._click_types import ClickResult, ClickStatus
+from ...exceptions import BrowserStealthError, ClickInterceptedError
 from .._actions_helpers import (
     _build_selenium_key_map,
     _ensure_nodriver,
@@ -28,8 +31,11 @@ from ..touch.actions import (
     async_touch_swipe,
     async_touch_tap,
 )
+from .scripts import build_hit_test_script
 
 __all__ = [
+    "ClickResult",
+    "ClickStatus",
     "TouchGestureGenerator",
     "TouchPoint",
     "_build_selenium_key_map",
@@ -56,6 +62,43 @@ __all__ = [
     "scroll_to",
     "type_text",
 ]
+
+_HIT_TEST_RESPONSES: dict[ClickStatus, frozenset[str]] = {
+    "clicked": frozenset({"target", "descendant"}),
+    "intercepted": frozenset({"overlay", "no_hit"}),
+    "target_not_found": frozenset({"missing_target", "invalid_selector"}),
+    "outside_viewport": frozenset({"outside_viewport"}),
+}
+
+
+def _parse_hit_test_response(raw: Any, *, x: int, y: int, selector: str) -> ClickResult:
+    """Проверяет и нормализует ответ JavaScript hit-test."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            raise BrowserStealthError("Hit-test вернул некорректный JSON.") from None
+    if not isinstance(raw, dict):
+        raise BrowserStealthError("Hit-test вернул неожиданный формат ответа.")
+
+    status = raw.get("status")
+    reason = raw.get("reason")
+    top_element = raw.get("top_element")
+    if not isinstance(status, str) or status not in _HIT_TEST_RESPONSES:
+        raise BrowserStealthError("Hit-test вернул неизвестный статус.")
+    if not isinstance(reason, str) or reason not in _HIT_TEST_RESPONSES[status]:
+        raise BrowserStealthError("Hit-test вернул неизвестную причину результата.")
+    if top_element is not None and not isinstance(top_element, str):
+        raise BrowserStealthError("Hit-test вернул некорректное описание верхнего элемента.")
+
+    return ClickResult(
+        status=status,
+        x=x,
+        y=y,
+        selector=selector,
+        reason=reason,
+        top_element=top_element,
+    )
 
 
 def _saved_mouse_pos(owner: Any) -> tuple[int, int] | None:
@@ -373,12 +416,16 @@ async def async_click(
     hold_time: tuple[float, float] = (0.06, 0.12),
     timeout: float | None = None,
     bounds: tuple[float, float, float, float] | None = None,
-) -> None:
+    *,
+    hit_test: bool = False,
+    on_intercept: Literal["raise", "return"] = "raise",
+) -> ClickResult | None:
     """Имитирует реалистичный клик мышью (с плавным наведением, микропаузами и удержанием кнопки).
 
     Args:
         page: Объект страницы Playwright Page или вкладки nodriver Tab.
-        selector: Селектор целевого элемента (если x, y не заданы).
+        selector: Селектор целевого элемента. Обязателен при hit_test=True,
+            даже если заданы x и y.
         x: Конечная координата X.
         y: Конечная координата Y.
         start: Начальные координаты курсора.
@@ -388,11 +435,22 @@ async def async_click(
         timeout: Таймаут выполнения операции в секундах.
         bounds: Границы целевого элемента (x_min, y_min, x_max, y_max). Не даёт
             боковому дрейфу вынести курсор в соседний элемент.
+        hit_test: Проверить elementFromPoint непосредственно перед нажатием.
+        on_intercept: Режим отказа hit-test: исключение или возврат результата.
+
+    Returns:
+        ClickResult при включённом hit-test, иначе None.
     """
 
-    async def _click() -> None:
+    async def _click() -> ClickResult | None:
         target_x = x
         target_y = y
+        expected_selector = selector or ""
+
+        if on_intercept not in ("raise", "return"):
+            raise ValueError("on_intercept должен быть 'raise' или 'return'.")
+        if hit_test and not expected_selector.strip():
+            raise ValueError("Для hit_test=True необходимо указать CSS-селектор selector.")
 
         if target_x is None or target_y is None:
             if selector is None:
@@ -412,6 +470,27 @@ async def async_click(
 
         # 2. Пауза перед нажатием
         await asyncio.sleep(random.uniform(0.04, 0.12))
+
+        hit_result: ClickResult | None = None
+        if hit_test:
+            script = build_hit_test_script(
+                selector=expected_selector,
+                x=target_x,
+                y=target_y,
+            )
+            if _is_nodriver(page):
+                script = f"JSON.stringify({script})"
+            raw = await page.evaluate(script)
+            hit_result = _parse_hit_test_response(
+                raw,
+                x=target_x,
+                y=target_y,
+                selector=expected_selector,
+            )
+            if not hit_result.clicked:
+                if on_intercept == "raise":
+                    raise ClickInterceptedError(hit_result)
+                return hit_result
 
         # 3. Нажатие, удержание и отпускание кнопки
         hold_delay = (
@@ -451,5 +530,9 @@ async def async_click(
 
         # 4. Пауза после клика
         await asyncio.sleep(random.uniform(0.03, 0.08))
+        return hit_result
 
-    await _run_with_timeout(_click(), timeout)
+    result = await _run_with_timeout(_click(), timeout)
+    if hit_test and result is None:
+        raise BrowserStealthError("Не удалось подтвердить результат клика после hit-test.")
+    return cast(ClickResult | None, result)

@@ -4,9 +4,24 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from browser_stealth._click_types import ClickResult
+
 
 class BrowserStealthError(Exception):
     """Базовое исключение для всех ошибок browser-stealth."""
+
+
+class ClickInterceptedError(BrowserStealthError):
+    """Физический клик заблокирован результатом hit-test."""
+
+    def __init__(self, result: ClickResult) -> None:
+        """Создаёт ошибку с безопасным диагностическим результатом."""
+        self.result = result
+        reason = f", reason={result.reason}" if result.reason else ""
+        super().__init__(
+            f"Клик заблокирован hit-test: status={result.status}{reason}, "
+            f"координаты=({result.x}, {result.y})."
+        )
 
 
 class UnsupportedBrowserFlagError(BrowserStealthError):
@@ -106,6 +121,7 @@ __all__ = [
     "BrowserSessionConfigurationError",
     "BrowserSessionError",
     "BrowserStealthError",
+    "ClickInterceptedError",
     "InspectionError",
     "NavigationDeniedError",
     "OptionalDependencyError",

@@ -52,6 +52,8 @@
 | `KeyboardTypoGenerator` | Генератор клавиатурных опечаток и промахов по соседним клавишам |
 | `BehavioralProfile` | Поведенческий профиль (скорость реакции, темп набора, агрессивность) |
 | `click`, `async_click` | Клик по элементу или координатам с предварительным наведением |
+| `ClickResult`, `ClickStatus` | Результат opt-in hit-test перед физическим `async_click` |
+| `ClickInterceptedError` | Отказ hit-test с координатами и безопасной диагностикой в `.result` |
 | `type_text`, `async_type_text` | Печать текста с симуляцией опечаток и стиранием через Backspace |
 | `estimate_typing_duration` | Оценка времени ввода в секундах для настройки внешних таймаутов |
 | `scroll_to`, `async_scroll_to` | Плавная прокрутка страницы с переменной скоростью |

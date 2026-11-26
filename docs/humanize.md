@@ -18,6 +18,33 @@
 Selenium `move_mouse` и `click`, поэтому защита работает и на уровне готовых
 действий.
 
+### Проверка перекрытия перед кликом
+
+`async_click` поддерживает opt-in hit-test через `document.elementFromPoint`.
+Проверка выполняется после перемещения курсора и паузы, непосредственно перед
+физическим нажатием. Цель считается доступной, если верхний элемент — это
+`selector` или его потомок.
+
+```python
+from browser_stealth import async_click
+
+result = await async_click(
+    page,
+    selector="#submit",
+    hit_test=True,
+    on_intercept="return",
+)
+if not result.clicked:
+    print(result.status, result.reason, result.top_element)
+```
+
+При `on_intercept="raise"` отказ поднимает `ClickInterceptedError`, а результат
+доступен в `exc.result`. Статусы отказа: `intercepted`, `target_not_found` и
+`outside_viewport`. При включённом hit-test selector обязателен даже вместе с
+явными `x/y`. Курсор к моменту отказа уже может быть перемещён, но mouse-события
+нажатия не отправляются. Ошибки `evaluate` не подавляются; retry, прокрутка и
+закрытие overlay остаются на стороне вызывающего кода.
+
 ---
 
 ## 2. Кубические кривые Безье (`BezierCurveGenerator`)

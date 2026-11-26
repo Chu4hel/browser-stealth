@@ -49,7 +49,8 @@
   подпись кнопки или текст ссылки.
 * `selector` — CSS-путь: `#id`, если он безопасен, иначе цепочка тегов с
   `:nth-child` до 4 уровней. Его можно сразу передать в `tab.select` или
-  `humanize.async_click(tab, selector=...)`.
+  `humanize.async_click(tab, selector=...)`; для проверки перекрытия перед
+  физическим кликом добавьте `hit_test=True`.
 * `box` — `[x, y, width, height]` в координатах viewport.
 * `visible`, `enabled` — видимость и доступность элемента.
 

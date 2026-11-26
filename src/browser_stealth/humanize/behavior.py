@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import random
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .._click_types import ClickResult
 from .input.typing_actions import async_type_text, type_text
 from .math_utils import KeyboardTypoGenerator, WindMouseGenerator
 from .pointer.actions import async_click, click
@@ -257,18 +258,26 @@ class BehavioralProfile(BaseModel):
         y: int | None = None,
         start: tuple[int, int] | None = None,
         button: str = "left",
-    ) -> None:
+        *,
+        hit_test: bool = False,
+        on_intercept: Literal["raise", "return"] = "raise",
+    ) -> ClickResult | None:
         """Выполняет клик по элементу или координатам с биометрией удержания кнопки мыши.
 
         Args:
             page: Объект страницы Playwright Page или вкладки nodriver Tab.
-            selector: Селектор целевого элемента (опционально).
+            selector: Селектор целевого элемента. Обязателен при hit_test=True.
             x: Конечная координата X клика.
             y: Конечная координата Y клика.
             start: Начальные координаты курсора.
             button: Кнопка мыши ('left', 'right', 'middle').
+            hit_test: Проверить elementFromPoint непосредственно перед нажатием.
+            on_intercept: Режим отказа hit-test: исключение или возврат результата.
+
+        Returns:
+            ClickResult при включённом hit-test, иначе None.
         """
-        await async_click(
+        return await async_click(
             page=page,
             selector=selector,
             x=x,
@@ -276,6 +285,8 @@ class BehavioralProfile(BaseModel):
             start=start,
             button=button,
             hold_time=self.click_hold_time,
+            hit_test=hit_test,
+            on_intercept=on_intercept,
         )
 
     def type_text(
