@@ -39,7 +39,13 @@ from .antidetect.flags import (
     raise_for_unsupported_flags,
     sanitize_browser_args,
 )
+from .bidi.capabilities import (
+    BiDiCapabilityReport,
+    BiDiOperationReport,
+    get_bidi_capability_report,
+)
 from .bidi.client import BiDiClient
+from .bidi.exceptions import BiDiProtocolError, BiDiSessionError
 from .bidi.session import BiDiSession, bidi_session
 from .captcha import (
     CaptchaSnapshot,
@@ -138,8 +144,12 @@ __all__ = [
     "AntidetectConfig",
     "BehavioralProfile",
     "BezierCurveGenerator",
+    "BiDiCapabilityReport",
     "BiDiClient",
+    "BiDiOperationReport",
+    "BiDiProtocolError",
     "BiDiSession",
+    "BiDiSessionError",
     "BrowserProfile",
     "BrowserStealthError",
     "CaptchaSnapshot",
@@ -208,6 +218,7 @@ __all__ = [
     "find_unsupported_flags",
     "fingerprint",
     "forms",
+    "get_bidi_capability_report",
     "get_browser_launch_args",
     "get_browser_main_tab",
     "get_client_hints",
