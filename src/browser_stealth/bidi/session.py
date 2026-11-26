@@ -2,77 +2,41 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from typing import Self
 
 from browser_stealth.bidi.client import BiDiClient
-from browser_stealth.bidi.exceptions import BiDiError
+from browser_stealth.bidi.endpoint import BiDiEndpoint, resolve_bidi_endpoint
+from browser_stealth.bidi.exceptions import BiDiError, BiDiProtocolError, BiDiSessionError
 from browser_stealth.logging import get_logger as setup_logger
 
 logger = setup_logger(__name__)
 
 
 def extract_bidi_url(target: str | object) -> str:
-    """Извлекает WebSocket URL для WebDriver BiDi из строки или объекта браузерного драйвера.
-
-    Поддерживает:
-    - Прямую строку WebSocket URL ('ws://...' или 'wss://...').
-    - Экземпляр Selenium WebDriver со свойством capabilities['webSocketUrl'].
-    - Объект соединения driver.bidi_connection.
+    """Извлекает и проверяет WebDriver BiDi WebSocket URL.
 
     Args:
-        target: URL в виде строки или объект драйвера Selenium/WebDriver.
+        target: URL ``ws://``/``wss://`` либо Selenium WebDriver с BiDi capability.
 
     Returns:
-        WebSocket URL для подключения.
+        Стандартный BiDi WebSocket URL.
 
     Raises:
-        ValueError: Если URL не удалось извлечь или он имеет неверный формат.
+        ValueError: Если BiDi endpoint отсутствует или некорректен.
     """
-    if isinstance(target, str):
-        url = target.strip()
-        if not url.startswith(("ws://", "wss://")):
-            raise ValueError(
-                f"Недопустимый протокол WebSocket URL: {target}. Ожидалось ws:// или wss://"
-            )
-        return url
-
-    # Проверка Selenium 4 driver.bidi_connection
-    if hasattr(target, "bidi_connection"):
-        conn = getattr(target, "bidi_connection")
-        if isinstance(conn, str) and conn.startswith(("ws://", "wss://")):
-            return conn
-        url_attr = getattr(conn, "url", None) or getattr(conn, "ws_url", None)
-        if isinstance(url_attr, str) and url_attr.startswith(("ws://", "wss://")):
-            return url_attr
-
-    # Проверка driver.capabilities
-    if hasattr(target, "capabilities") and isinstance(target.capabilities, dict):
-        caps = target.capabilities
-        # Стандарт W3C BiDi
-        ws_url = caps.get("webSocketUrl")
-        if isinstance(ws_url, str) and ws_url:
-            return ws_url
-
-        # Chrome DevTools / BiDi address
-        chrome_opts = caps.get("goog:chromeOptions")
-        if isinstance(chrome_opts, dict):
-            dbg_addr = chrome_opts.get("debuggerAddress")
-            if isinstance(dbg_addr, str) and dbg_addr:
-                return f"ws://{dbg_addr}/devtools/browser"
-
-    raise ValueError(
-        f"Не удалось извлечь WebDriver BiDi WebSocket URL из объекта {type(target).__name__}. "
-        "Убедитесь, что драйвер запущен с опцией webSocketUrl: True или передан валидный URL ws://."
-    )
+    return resolve_bidi_endpoint(target).url
 
 
 class BiDiSession:
-    """Высокоуровневая сессия для управления браузером через WebDriver BiDi.
+    """Высокоуровневая сессия управления браузером через WebDriver BiDi.
 
-    Обеспечивает управление контекстами (вкладками), навигацию, выполнение
-    JavaScript-скриптов и внедрение скриптов предзагрузки для антидетекта.
+    Поддерживает borrowed-сессию, созданную браузером или Selenium WebDriver,
+    и owned BiDi-only сессию. Метод ``close()`` всегда закрывает принадлежащий
+    объекту WebSocket, но отправляет ``session.end`` только для owned-сессии.
+    После закрытия объект терминален и не может быть запущен повторно.
     """
 
     def __init__(
@@ -81,21 +45,57 @@ class BiDiSession:
         *,
         auto_create_session: bool = False,
     ) -> None:
-        """Инициализирует сессию BiDi.
+        """Инициализирует ещё не подключённую сессию.
 
         Args:
-            endpoint_or_driver: WebSocket URL либо экземпляр Selenium WebDriver.
-            auto_create_session: Вызывать ли session.new при подключении (нужно при прямом
-                подключении к браузеру без предшествующего классического WebDriver).
+            endpoint_or_driver: BiDi URL либо Selenium WebDriver с BiDi capability.
+            auto_create_session: Создать owned BiDi-only сессию через ``session.new``;
+                доступно только для непривязанного URL ``/session``.
+
+        Raises:
+            ValueError: Если endpoint некорректен.
+            BiDiSessionError: Если режим создания сессии не соответствует endpoint.
         """
-        self.ws_url = extract_bidi_url(endpoint_or_driver)
-        self.client = BiDiClient(self.ws_url)
+        self.endpoint: BiDiEndpoint = resolve_bidi_endpoint(endpoint_or_driver)
+        if auto_create_session and not isinstance(endpoint_or_driver, str):
+            raise BiDiSessionError(
+                "Selenium WebDriver предоставляет borrowed-сессию; "
+                "auto_create_session=True можно использовать только с URL /session"
+            )
+        self.ws_url = self.endpoint.url
         self.auto_create_session = auto_create_session
-        self.session_id: str | None = None
+        if auto_create_session and self.endpoint.is_pre_associated:
+            raise BiDiSessionError(
+                "auto_create_session=True нельзя использовать с pre-associated /session/{sessionId}"
+            )
+        if not auto_create_session and not self.endpoint.is_pre_associated:
+            raise BiDiSessionError(
+                "Endpoint /session не привязан к сессии; укажите auto_create_session=True"
+            )
+
+        self.client = BiDiClient(self.ws_url)
+        self.session_id: str | None = self.endpoint.session_id
         self.active_context_id: str | None = None
+        self.declared_capabilities: dict[str, object] = {}
+        self._owns_session = auto_create_session
+        self._closed = False
+        self._started = False
+        self._lifecycle_lock = asyncio.Lock()
+
+        capabilities = getattr(endpoint_or_driver, "capabilities", None)
+        if isinstance(capabilities, Mapping):
+            self.declared_capabilities = dict(capabilities)
+
+    @property
+    def owns_session(self) -> bool:
+        """Проверяет, что объект владеет сессией и должен завершить её через ``session.end``."""
+        return self._owns_session
 
     async def __aenter__(self) -> Self:
-        """Асинхронно подключается к браузеру и инициализирует сессию."""
+        """Подключается к браузеру и инициализирует сессию.
+
+        Вызывает ``start()``; при ошибке запуска ресурсы очищаются внутри него.
+        """
         await self.start()
         return self
 
@@ -105,67 +105,155 @@ class BiDiSession:
         exc_val: BaseException | None,
         exc_tb: object,
     ) -> None:
-        """Закрывает соединение с браузером."""
+        """Всегда закрывает соединение, в том числе при исключении в контексте.
+
+        Owned-сессия завершается через ``session.end``; borrowed-сессия остаётся
+        неудалённой, а закрывается только принадлежащий объекту WebSocket.
+        """
         await self.close()
 
     async def start(self) -> None:
-        """Устанавливает соединение и определяет текущий активный контекст."""
-        await self.client.connect()
+        """Подключается, подтверждает привязку и получает начальное дерево контекстов.
 
-        if self.auto_create_session:
-            res = await self.client.session_new()
-            raw_sid = res.get("sessionId")
-            if isinstance(raw_sid, str):
-                self.session_id = raw_sid
+        Для owned-сессии создаёт её через ``session.new`` и выбирает первый контекст
+        верхнего уровня как активный. Повторный вызов после успешного старта ничего
+        не делает; параллельные вызовы сериализуются. Команды ``session.new`` и
+        ``browsingContext.getTree`` используют отдельные таймауты 30 секунд.
 
-        # Получаем первичное дерево контекстов
-        try:
-            contexts = await self.client.browsing_context_get_tree(max_depth=0)
-            if contexts:
-                first_ctx = contexts[0].get("context")
-                if isinstance(first_ctx, str):
-                    self.active_context_id = first_ctx
-        except Exception as exc:
-            logger.debug("Не удалось получить начальное дерево контекстов: %s", exc)
+        При ошибке или отмене выполняет очистку: при необходимости завершает
+        owned-сессию, закрывает WebSocket и делает объект терминальным. Исходное
+        исключение пробрасывается без маскировки ошибками очистки.
+
+        Raises:
+            BiDiConnectionError: Если не удалось установить или сохранить соединение.
+            BiDiSessionError: Если объект уже закрыт или сессия несовместима с endpoint.
+            BiDiTimeoutError: Если истёк таймаут команды запуска.
+            BiDiCommandError: Если браузер вернул ошибку команды запуска.
+            BiDiProtocolError: Если ответ запуска имеет некорректную структуру.
+            ImportError: Если пакет websockets не установлен.
+        """
+        async with self._lifecycle_lock:
+            if self._closed:
+                raise BiDiSessionError("Закрытую BiDiSession нельзя запустить повторно")
+            if self._started:
+                return
+
+            try:
+                await self.client.connect()
+                if self.auto_create_session:
+                    result = await self.client.session_new()
+                    capabilities = result.get("capabilities")
+                    if isinstance(capabilities, dict):
+                        self.declared_capabilities = capabilities
+                self.session_id = self.client.session_id
+                contexts = await self.client.browsing_context_get_tree(max_depth=0)
+                self.active_context_id = self._first_context(contexts)
+                self._started = True
+            except BaseException:
+                try:
+                    await self._close_locked()
+                except BaseException as cleanup_error:
+                    logger.debug(
+                        "Ошибка очистки BiDiSession после неуспешного старта: %s",
+                        self.client._safe_message(cleanup_error),
+                    )
+                raise
 
     async def close(self) -> None:
-        """Завершает сессию и закрывает WebSocket клиент."""
-        await self.client.close()
+        """Идемпотентно завершает owned-сессию и всегда закрывает свой WebSocket.
+
+        Для owned-сессии отправляет ``session.end`` с таймаутом 5 секунд. Ошибка
+        этой команды логируется и не мешает закрытию WebSocket. Borrowed-сессия
+        не завершается: закрывается только принадлежащий объекту WebSocket.
+        После очистки идентификатор сессии и активного контекста сброшены, а
+        повторный ``start()`` запрещён. Параллельные вызовы сериализуются.
+        """
+        async with self._lifecycle_lock:
+            await self._close_locked()
+
+    async def _close_locked(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            if self._owns_session and self.client.session_bound and self.client.is_connected:
+                try:
+                    await self.client.session_end()
+                except Exception as exc:
+                    logger.debug(
+                        "Не удалось завершить owned BiDi-сессию: %s",
+                        self.client._safe_message(exc),
+                    )
+        finally:
+            try:
+                await self.client.close()
+            finally:
+                self.session_id = None
+                self.active_context_id = None
+                self._started = False
 
     async def get_contexts(self) -> list[dict[str, object]]:
-        """Возвращает список всех активных контекстов верхнего уровня.
+        """Возвращает активные контексты верхнего уровня.
+
+        Использует таймаут команды 30 секунд.
 
         Returns:
-            Список контекстов браузера.
+            Список контекстов, полученных с ``maxDepth=0``.
+
+        Raises:
+            BiDiConnectionError: Если WebSocket не подключён или разорван.
+            BiDiSessionError: Если WebSocket не привязан к сессии.
+            BiDiTimeoutError: Если истёк таймаут ожидания ответа.
+            BiDiCommandError: Если браузер вернул ошибку команды.
+            BiDiProtocolError: Если ответ имеет некорректную структуру.
         """
         return await self.client.browsing_context_get_tree(max_depth=0)
 
     async def new_tab(self) -> str:
-        """Создает новую вкладку и переключает на нее active_context_id.
+        """Создаёт вкладку и делает её активной.
 
         Returns:
-            Идентификатор созданного контекста (вкладки).
+            Идентификатор созданного контекста.
+
+        Raises:
+            BiDiConnectionError: Если WebSocket не подключён или разорван.
+            BiDiSessionError: Если WebSocket не привязан к сессии.
+            BiDiTimeoutError: Если истёк таймаут ожидания ответа.
+            BiDiCommandError: Если браузер вернул ошибку команды.
+            BiDiProtocolError: Если ответ не содержит идентификатор контекста.
         """
-        res = await self.client.browsing_context_create(type="tab")
-        context_id = str(res.get("context", ""))
-        if context_id:
-            self.active_context_id = context_id
+        result = await self.client.browsing_context_create(type="tab")
+        context_id = result.get("context")
+        if not isinstance(context_id, str) or not context_id:
+            raise BiDiProtocolError("browsingContext.create response не содержит context")
+        self.active_context_id = context_id
         return context_id
 
     async def close_tab(self, context_id: str | None = None) -> None:
-        """Закрывает вкладку браузера.
+        """Закрывает вкладку и при необходимости выбирает новый активный контекст.
+
+        Если закрыт активный контекст, первый контекст верхнего уровня становится
+        новым активным; при отсутствии других контекстов активный контекст очищается.
 
         Args:
-            context_id: Идентификатор контекста. Если None, закрывается active_context_id.
+            context_id: Идентификатор закрываемой вкладки; при ``None`` используется
+                текущий активный контекст.
+
+        Raises:
+            BiDiError: Если не указан идентификатор контекста для закрытия.
+            BiDiConnectionError: Если WebSocket не подключён или разорван.
+            BiDiSessionError: Если WebSocket не привязан к сессии.
+            BiDiTimeoutError: Если истёк таймаут ожидания ответа.
+            BiDiCommandError: Если браузер вернул ошибку команды.
+            BiDiProtocolError: Если ответ имеет некорректную структуру.
         """
         target = context_id or self.active_context_id
         if not target:
             raise BiDiError("Не указан идентификатор контекста для закрытия")
-
         await self.client.browsing_context_close(target)
         if target == self.active_context_id:
             contexts = await self.get_contexts()
-            self.active_context_id = str(contexts[0].get("context", "")) if contexts else None
+            self.active_context_id = self._first_context(contexts)
 
     async def navigate(
         self,
@@ -173,26 +261,35 @@ class BiDiSession:
         context_id: str | None = None,
         wait: str = "complete",
     ) -> dict[str, object]:
-        """Осуществляет переход по адресу URL.
+        """Осуществляет переход по URL.
+
+        Если активный контекст не выбран, используется первый контекст верхнего
+        уровня; при его отсутствии создаётся новая вкладка. Каждая команда
+        использует стандартный таймаут 30 секунд.
 
         Args:
-            url: Целевой адрес.
-            context_id: Опциональный идентификатор контекста.
-            wait: Стратегия ожидания ('none', 'interactive', 'complete').
+            url: Целевой URL.
+            context_id: Идентификатор контекста; при ``None`` используется активный
+                контекст или контекст, выбранный автоматически.
+            wait: Режим ожидания навигации, например ``complete`` или ``interactive``.
 
         Returns:
-            Словарь с данными навигации.
+            Результат ``browsingContext.navigate``.
+
+        Raises:
+            BiDiConnectionError: Если WebSocket не подключён или разорван.
+            BiDiSessionError: Если WebSocket не привязан к сессии.
+            BiDiTimeoutError: Если истёк таймаут ожидания ответа.
+            BiDiCommandError: Если браузер вернул ошибку команды.
+            BiDiProtocolError: Если ответ имеет некорректную структуру.
         """
         target = context_id or self.active_context_id
         if not target:
-            # Если активный контекст неизвестен, пробуем получить его
             contexts = await self.get_contexts()
-            if contexts:
-                target = str(contexts[0].get("context", ""))
-                self.active_context_id = target
-            else:
+            target = self._first_context(contexts)
+            self.active_context_id = target
+            if not target:
                 target = await self.new_tab()
-
         return await self.client.browsing_context_navigate(context=target, url=url, wait=wait)
 
     async def evaluate(
@@ -201,15 +298,23 @@ class BiDiSession:
         context_id: str | None = None,
         await_promise: bool = True,
     ) -> dict[str, object]:
-        """Выполняет JavaScript выражение в контексте страницы.
+        """Выполняет JavaScript в контексте страницы.
 
         Args:
-            expression: Строка JavaScript кода.
-            context_id: Опциональный контекст (по умолчанию активный).
-            await_promise: Ожидать ли промис.
+            expression: Выражение JavaScript для вычисления.
+            context_id: Идентификатор контекста; при ``None`` используется активный.
+            await_promise: Ожидать ли Promise и возвращать его результат.
 
         Returns:
-            Полный ответ script.evaluate.
+            Результат ``script.evaluate`` с удалённым значением и метаданными.
+
+        Raises:
+            BiDiError: Если нет активного контекста для выполнения JavaScript.
+            BiDiConnectionError: Если WebSocket не подключён или разорван.
+            BiDiSessionError: Если WebSocket не привязан к сессии.
+            BiDiTimeoutError: Если истёк таймаут ожидания ответа.
+            BiDiCommandError: Если браузер вернул ошибку команды.
+            BiDiProtocolError: Если ответ имеет некорректную структуру.
         """
         target = context_id or self.active_context_id
         if not target:
@@ -225,19 +330,28 @@ class BiDiSession:
         expression: str,
         context_id: str | None = None,
     ) -> object:
-        """Вычисляет выражение и извлекает распакованное примитивное значение.
+        """Вычисляет выражение с ожиданием Promise и извлекает значение результата.
 
         Args:
-            expression: JavaScript выражение.
-            context_id: Идентификатор контекста.
+            expression: Выражение JavaScript для вычисления.
+            context_id: Идентификатор контекста; при ``None`` используется активный.
 
         Returns:
-            Значение из поля 'value' дескриптора результата BiDi, либо None.
+            Значение поля ``result.value`` либо ``None``, если вложенный результат
+            не является объектом или не содержит значение.
+
+        Raises:
+            BiDiError: Если нет активного контекста для выполнения JavaScript.
+            BiDiConnectionError: Если WebSocket не подключён или разорван.
+            BiDiSessionError: Если WebSocket не привязан к сессии.
+            BiDiTimeoutError: Если истёк таймаут ожидания ответа.
+            BiDiCommandError: Если браузер вернул ошибку команды.
+            BiDiProtocolError: Если ответ команды имеет некорректную структуру.
         """
-        res = await self.evaluate(expression, context_id=context_id)
-        result_payload = res.get("result")
-        if isinstance(result_payload, dict):
-            return result_payload.get("value")
+        result = await self.evaluate(expression, context_id=context_id)
+        payload = result.get("result")
+        if isinstance(payload, dict):
+            return payload.get("value")
         return None
 
     async def add_preload_script(
@@ -247,16 +361,27 @@ class BiDiSession:
         contexts: list[str] | None = None,
         sandbox: str | None = None,
     ) -> str:
-        """Добавляет скрипт предзагрузки для всей сессии или выбранных контекстов.
+        """Добавляет preload script для сессии или выбранных контекстов.
+
+        Команда использует стандартный таймаут 30 секунд.
 
         Args:
-            function_declaration: Тело функции скрипта.
-            arguments: Аргументы.
-            contexts: Опциональный фильтр контекстов.
-            sandbox: Песочница.
+            function_declaration: Объявление JavaScript-функции preload script.
+            arguments: Аргументы функции в формате BiDi Value; при ``None``
+                параметр не передаётся.
+            contexts: Идентификаторы контекстов; при ``None`` параметр не передаётся.
+            sandbox: Идентификатор песочницы; при ``None`` параметр не передаётся.
 
         Returns:
-            Идентификатор зарегистрированного скрипта (script id).
+            Идентификатор добавленного preload script.
+
+        Raises:
+            BiDiConnectionError: Если WebSocket не подключён или разорван.
+            BiDiSessionError: Если WebSocket не привязан к сессии.
+            BiDiTimeoutError: Если истёк таймаут ожидания ответа.
+            BiDiCommandError: Если браузер вернул ошибку команды.
+            BiDiProtocolError: Если ответ имеет некорректную структуру или не содержит
+                идентификатор ``script``.
         """
         return await self.client.script_add_preload_script(
             function_declaration=function_declaration,
@@ -266,15 +391,31 @@ class BiDiSession:
         )
 
     async def remove_preload_script(self, script_id: str) -> dict[str, object]:
-        """Удаляет скрипт предзагрузки по идентификатору.
+        """Удаляет preload script.
+
+        Команда использует стандартный таймаут 30 секунд.
 
         Args:
-            script_id: Идентификатор скрипта.
+            script_id: Идентификатор удаляемого preload script.
 
         Returns:
-            Результат удаления.
+            Результат ``script.removePreloadScript``; обычно возвращается ``{}``.
+
+        Raises:
+            BiDiConnectionError: Если WebSocket не подключён или разорван.
+            BiDiSessionError: Если WebSocket не привязан к сессии.
+            BiDiTimeoutError: Если истёк таймаут ожидания ответа.
+            BiDiCommandError: Если браузер вернул ошибку команды.
+            BiDiProtocolError: Если ответ имеет некорректную структуру.
         """
         return await self.client.script_remove_preload_script(script_id)
+
+    @staticmethod
+    def _first_context(contexts: list[dict[str, object]]) -> str | None:
+        if not contexts:
+            return None
+        context = contexts[0].get("context")
+        return context if isinstance(context, str) and context else None
 
 
 @asynccontextmanager
@@ -283,22 +424,27 @@ async def bidi_session(
     *,
     auto_create_session: bool = False,
 ) -> AsyncIterator[BiDiSession]:
-    """Асинхронный контекстный менеджер для работы с сессией WebDriver BiDi.
+    """Асинхронный контекстный менеджер WebDriver BiDi.
 
-    Example:
-        ```python
-        async with bidi_session("ws://localhost:9222/session/123") as session:
-            await session.navigate("https://example.com")
-            title = await session.evaluate_value("document.title")
-        ```
+    При входе вызывает ``start()`` и выдаёт инициализированную сессию. При выходе
+    всегда вызывает ``close()``, в том числе при исключении в контексте: owned-сессия
+    завершается через ``session.end``, а borrowed-сессия остаётся неудалённой.
 
     Args:
-        endpoint_or_driver: WebSocket URL или Selenium WebDriver.
-        auto_create_session: Создавать ли новую сессию BiDi.
+        endpoint_or_driver: BiDi URL или Selenium WebDriver.
+        auto_create_session: Создавать ли owned BiDi-only сессию.
 
     Yields:
         Инициализированная сессия BiDiSession.
+
+    Raises:
+        ValueError: Если BiDi endpoint отсутствует или некорректен.
+        BiDiError: Если не удалось подключиться, создать или инициализировать сессию.
+        ImportError: Если пакет websockets не установлен.
     """
     session = BiDiSession(endpoint_or_driver, auto_create_session=auto_create_session)
     async with session:
         yield session
+
+
+__all__ = ["BiDiSession", "bidi_session", "extract_bidi_url"]

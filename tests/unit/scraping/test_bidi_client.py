@@ -1,227 +1,460 @@
-"""Unit-тесты для клиента протокола WebDriver BiDi и сессий."""
+"""Unit-тесты строгой семантики клиента WebDriver BiDi."""
 
 from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import suppress
 from typing import Any
 
 import pytest
 import websockets
+from _bidi_server import (
+    CONTEXT_ID,
+    SESSION_ID,
+    default_response,
+    start_mock_bidi_server,
+    success_response,
+)
 
 from browser_stealth.bidi.client import BiDiClient
+from browser_stealth.bidi.endpoint import parse_bidi_url, redact_bidi_url
 from browser_stealth.bidi.exceptions import (
     BiDiCommandError,
     BiDiConnectionError,
+    BiDiError,
+    BiDiProtocolError,
+    BiDiSessionError,
     BiDiTimeoutError,
 )
-from browser_stealth.bidi.session import bidi_session, extract_bidi_url
 
 
-@asynccontextmanager
-async def start_mock_bidi_server() -> AsyncIterator[dict[str, Any]]:
-    """Запускает изолированный фиктивный WebSocket сервер WebDriver BiDi для теста."""
-    received_commands: list[dict[str, Any]] = []
-    connected_clients: list[Any] = []
+@pytest.mark.parametrize(
+    ("url", "session_id", "pre_associated"),
+    [
+        ("ws://localhost:9222/session", None, False),
+        ("wss://browser.example/session", None, False),
+        (f"ws://localhost:9222/session/{SESSION_ID}", SESSION_ID, True),
+        (
+            f"ws://localhost:9222/session/{SESSION_ID.replace('-', '')}",
+            SESSION_ID.replace("-", ""),
+            True,
+        ),
+        (
+            f"wss://browser.example/session/{SESSION_ID.upper()}",
+            SESSION_ID.upper(),
+            True,
+        ),
+    ],
+)
+def test_parse_bidi_url_accepts_only_standard_session_paths(
+    url: str,
+    session_id: str | None,
+    pre_associated: bool,
+) -> None:
+    """Разрешает только /session и /session/{sessionId}."""
+    endpoint = parse_bidi_url(url)
 
-    async def handler(websocket: Any) -> None:
-        connected_clients.append(websocket)
-        try:
-            async for message in websocket:
-                data = json.loads(message)
-                received_commands.append(data)
-                cmd_id = data.get("id")
-                method = data.get("method")
-                params = data.get("params", {})
+    assert endpoint.url == url
+    assert endpoint.session_id == session_id
+    assert endpoint.is_pre_associated is pre_associated
 
-                if method == "session.new":
-                    resp = {
-                        "id": cmd_id,
-                        "type": "success",
-                        "result": {"sessionId": "test-session-123", "capabilities": {}},
-                    }
-                elif method == "browsingContext.getTree":
-                    resp = {
-                        "id": cmd_id,
-                        "type": "success",
-                        "result": {
-                            "contexts": [
-                                {
-                                    "context": "ctx-top-1",
-                                    "url": "https://example.com",
-                                    "children": [],
-                                }
-                            ]
-                        },
-                    }
-                elif method == "browsingContext.navigate":
-                    resp = {
-                        "id": cmd_id,
-                        "type": "success",
-                        "result": {"navigation": "nav-456", "url": params.get("url")},
-                    }
-                elif method == "browsingContext.create":
-                    resp = {
-                        "id": cmd_id,
-                        "type": "success",
-                        "result": {"context": "ctx-new-tab"},
-                    }
-                elif method == "browsingContext.close":
-                    resp = {"id": cmd_id, "type": "success", "result": {}}
-                elif method == "script.evaluate":
-                    resp = {
-                        "id": cmd_id,
-                        "type": "success",
-                        "result": {
-                            "type": "success",
-                            "result": {"type": "string", "value": "eval_result_123"},
-                        },
-                    }
-                elif method == "script.callFunction":
-                    resp = {
-                        "id": cmd_id,
-                        "type": "success",
-                        "result": {
-                            "type": "success",
-                            "result": {"type": "number", "value": 42},
-                        },
-                    }
-                elif method == "script.addPreloadScript":
-                    resp = {
-                        "id": cmd_id,
-                        "type": "success",
-                        "result": {"script": "preload-script-uuid-999"},
-                    }
-                elif method == "script.removePreloadScript":
-                    resp = {"id": cmd_id, "type": "success", "result": {}}
-                elif method == "error.command":
-                    resp = {
-                        "id": cmd_id,
-                        "type": "error",
-                        "error": "invalid argument",
-                        "message": "Custom test error message",
-                    }
-                elif method == "slow.command":
-                    await asyncio.sleep(0.4)
-                    resp = {"id": cmd_id, "type": "success", "result": {"status": "ok"}}
-                else:
-                    resp = {"id": cmd_id, "type": "success", "result": {}}
 
-                await websocket.send(json.dumps(resp))
-        except websockets.exceptions.ConnectionClosed:
-            pass
+@pytest.mark.parametrize(
+    "url",
+    [
+        "ws://localhost:9222",
+        "ws://localhost:9222/",
+        "ws://localhost:9222/bidi",
+        "ws://localhost:9222/session/",
+        "ws://localhost:9222/session/not.a.uuid",
+        f"ws://localhost:9222/session/{{{SESSION_ID}}}",
+        f"ws://localhost:9222/session/{SESSION_ID}/extra",
+        "ws://localhost:9222/session\\{SESSION_ID}",
+        "ws://localhost:9222:/session",
+        "ws://localhost:9222/session\x7f",
+        "http://localhost:9222/session",
+        "ws://localhost:9222/session#fragment",
+        "ws://localhost:9222/session with-space",
+        "ws://localhost:invalid/session",
+        "ws:///session",
+        "",
+    ],
+)
+def test_parse_bidi_url_rejects_non_standard_endpoints(url: str) -> None:
+    """Отклоняет нестандартные пути, протоколы и некорректные URL."""
+    with pytest.raises(ValueError):
+        parse_bidi_url(url)
 
-    server = await websockets.serve(handler, "127.0.0.1", 0)
-    port = server.sockets[0].getsockname()[1]
-    url = f"ws://127.0.0.1:{port}"
 
-    try:
-        yield {
-            "url": url,
-            "server": server,
-            "commands": received_commands,
-            "clients": connected_clients,
-        }
-    finally:
-        server.close()
-        await server.wait_closed()
+@pytest.mark.parametrize(
+    "url",
+    [
+        "ws://localhost:9222/devtools/browser/browser-id",
+        "ws://localhost:9222/devtools/page/page-id",
+    ],
+)
+def test_parse_bidi_url_rejects_cdp_with_actionable_error(url: str) -> None:
+    """CDP endpoint не выдаётся за BiDi и подсказывает webSocketUrl."""
+    with pytest.raises(ValueError, match="CDP endpoint.*webSocketUrl"):
+        parse_bidi_url(url)
+
+
+def test_redact_bidi_url_hides_credentials_query_and_session_id() -> None:
+    """Диагностический URL не раскрывает секреты и идентификатор сессии."""
+    redacted = redact_bidi_url(
+        f"wss://user:password@browser.example/session/{SESSION_ID}?token=secret"
+    )
+
+    assert redacted == "wss://browser.example/session/[REDACTED]"
+    assert "password" not in redacted
+    assert "token" not in redacted
+    assert SESSION_ID not in redacted
 
 
 @pytest.mark.asyncio
-async def test_bidi_client_connect_and_close() -> None:
-    """Проверяет подключение и корректное закрытие клиента BiDiClient."""
-    async with start_mock_bidi_server() as mock_bidi_server:
-        client = BiDiClient(mock_bidi_server["url"])
+async def test_bidi_client_connect_and_close_are_idempotent() -> None:
+    """Повторные connect/close не создают лишних соединений и не скрывают ошибки."""
+    async with start_mock_bidi_server() as server:
+        client = BiDiClient(server.url)
         assert not client.is_connected
 
-        await client.connect()
+        await asyncio.gather(*(client.connect() for _ in range(5)))
         assert client.is_connected
+        assert len(server.clients) == 1
 
-        await client.close()
+        await asyncio.gather(*(client.close() for _ in range(5)))
         assert not client.is_connected
+        assert not client.session_bound
+
+        with pytest.raises(BiDiSessionError, match="повторно"):
+            await client.connect()
 
 
 @pytest.mark.asyncio
-async def test_bidi_client_connection_error() -> None:
-    """Проверяет возникновение BiDiConnectionError при недоступном сервере."""
-    client = BiDiClient("ws://127.0.0.1:59999")
-    with pytest.raises(BiDiConnectionError):
+async def test_bidi_client_concurrent_connect_and_close_finish_closed() -> None:
+    """Конкурентные connect/close сериализуются и оставляют клиент закрытым."""
+    async with start_mock_bidi_server() as server:
+        client = BiDiClient(server.url)
+        await client.connect()
+
+        results = await asyncio.wait_for(
+            asyncio.gather(
+                *(client.connect() for _ in range(4)),
+                *(client.close() for _ in range(4)),
+                return_exceptions=True,
+            ),
+            timeout=2,
+        )
+
+        assert results == [None] * 8
+        assert len(server.clients) == 1
+        assert not client.is_connected
+        assert not client.session_bound
+
+
+@pytest.mark.asyncio
+async def test_close_during_connect_waits_for_handshake_and_finishes_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """close во время handshake сериализуется с connect и не оставляет сокет."""
+    async with start_mock_bidi_server() as server:
+        original_connect = websockets.connect
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def gated_connect(*args: Any, **kwargs: Any) -> Any:
+            entered.set()
+            await release.wait()
+            return await original_connect(*args, **kwargs)
+
+        monkeypatch.setattr(websockets, "connect", gated_connect)
+        client = BiDiClient(server.url)
+        connecting = asyncio.create_task(client.connect())
+        await entered.wait()
+        closing = asyncio.create_task(client.close())
+        release.set()
+
+        assert await asyncio.wait_for(
+            asyncio.gather(connecting, closing),
+            timeout=2,
+        ) == [None, None]
+        assert len(server.clients) == 1
+        assert not client.is_connected
+        assert not client.session_bound
+
+
+@pytest.mark.asyncio
+async def test_bidi_client_connection_error_is_terminal() -> None:
+    """Ошибка подключения превращается в BiDiConnectionError без retry."""
+    client = BiDiClient("ws://127.0.0.1:59999/session")
+
+    with pytest.raises(BiDiConnectionError, match="Не удалось подключиться"):
+        await client.connect()
+    with pytest.raises(BiDiSessionError, match="повторно"):
         await client.connect()
 
 
 @pytest.mark.asyncio
 async def test_bidi_client_send_command_unconnected() -> None:
-    """Проверяет ошибку отправки команды на неподключенном клиенте."""
-    client = BiDiClient("ws://127.0.0.1:59999")
-    with pytest.raises(BiDiConnectionError, match="BiDiClient не подключен"):
-        await client.send_command("session.new")
+    """Команда до подключения завершается ошибкой соединения."""
+    client = BiDiClient("ws://127.0.0.1:59999/session")
+
+    with pytest.raises(BiDiConnectionError, match="не подключён"):
+        await client.send_command("session.status")
 
 
 @pytest.mark.asyncio
-async def test_bidi_client_methods() -> None:
-    """Проверяет вызовы высокоуровневых методов BiDi протокола."""
-    async with start_mock_bidi_server() as mock_bidi_server:
-        client = BiDiClient(mock_bidi_server["url"])
+async def test_unbound_client_allows_only_status_and_new() -> None:
+    """До session.new разрешены только session.status и session.new."""
+    async with start_mock_bidi_server() as server:
+        client = BiDiClient(server.url)
         await client.connect()
-
         try:
-            # session.new
-            res_session = await client.session_new()
-            assert res_session.get("sessionId") == "test-session-123"
+            status = await client.session_status()
+            assert status["ready"] is True
+            assert not client.session_bound
+            assert client.session_id is None
 
-            # browsingContext.getTree
-            contexts = await client.browsing_context_get_tree()
-            assert len(contexts) == 1
-            assert contexts[0]["context"] == "ctx-top-1"
+            with pytest.raises(BiDiSessionError, match="привязанной"):
+                await client.session_end()
 
-            # browsingContext.navigate
-            nav_res = await client.browsing_context_navigate(
-                context="ctx-top-1", url="https://example.com/page"
-            )
-            assert nav_res.get("url") == "https://example.com/page"
+            for method in (
+                "session.subscribe",
+                "session.unsubscribe",
+                "browsingContext.getTree",
+                "browsingContext.navigate",
+                "browsingContext.create",
+                "browsingContext.close",
+                "script.evaluate",
+                "script.callFunction",
+                "script.addPreloadScript",
+                "script.removePreloadScript",
+            ):
+                with pytest.raises(BiDiSessionError, match="не привязан"):
+                    await client.send_command(method)
 
-            # browsingContext.create
-            ctx_new = await client.browsing_context_create(type="tab")
-            assert ctx_new.get("context") == "ctx-new-tab"
-
-            # browsingContext.close
-            close_res = await client.browsing_context_close(context="ctx-new-tab")
-            assert isinstance(close_res, dict)
-
-            # script.evaluate
-            eval_res = await client.script_evaluate(
-                expression="2 + 2", target={"context": "ctx-top-1"}
-            )
-            assert eval_res.get("result", {}).get("value") == "eval_result_123"
-
-            # script.callFunction
-            call_res = await client.script_call_function(
-                function_declaration="() => 42", target={"context": "ctx-top-1"}
-            )
-            assert call_res.get("result", {}).get("value") == 42
-
-            # script.addPreloadScript & removePreloadScript
-            script_id = await client.script_add_preload_script(
-                function_declaration="() => console.log('preload')"
-            )
-            assert script_id == "preload-script-uuid-999"
-
-            rem_res = await client.script_remove_preload_script(script_id)
-            assert isinstance(rem_res, dict)
-
+            assert [command["method"] for command in server.commands] == ["session.status"]
         finally:
             await client.close()
 
 
 @pytest.mark.asyncio
-async def test_bidi_client_command_error() -> None:
-    """Проверяет преобразование ошибки BiDi в BiDiCommandError."""
-    async with start_mock_bidi_server() as mock_bidi_server:
-        client = BiDiClient(mock_bidi_server["url"])
+async def test_pre_associated_client_is_ready_without_status_or_new() -> None:
+    """Pre-associated endpoint сразу готов, но не считается созданным клиентом."""
+    async with start_mock_bidi_server() as server:
+        client = BiDiClient(server.session_url())
         await client.connect()
+        try:
+            assert client.is_connected
+            assert client.session_bound
+            assert not client.session_created
+            assert client.session_id == SESSION_ID
+            assert (await client.browsing_context_get_tree())[0]["context"] == CONTEXT_ID
 
+            with pytest.raises(BiDiSessionError, match="уже привязан"):
+                await client.session_new()
+            assert [command["method"] for command in server.commands] == ["browsingContext.getTree"]
+        finally:
+            await client.close()
+
+
+@pytest.mark.asyncio
+async def test_session_new_binds_client_and_prevents_second_transition() -> None:
+    """session.new подтверждает привязку и запрещает повторное создание сессии."""
+    release = asyncio.Event()
+
+    async def responder(command: dict[str, Any], _websocket: Any) -> dict[str, Any] | None:
+        if command["method"] == "session.new":
+            await release.wait()
+        return default_response(command)
+
+    async with start_mock_bidi_server(responder=responder) as server:
+        client = BiDiClient(server.url)
+        await client.connect()
+        try:
+            first = asyncio.create_task(client.session_new())
+            await server.wait_for_command("session.new")
+
+            with pytest.raises(BiDiSessionError, match="уже выполняется"):
+                await client.session_new()
+
+            release.set()
+            result = await asyncio.wait_for(first, timeout=2)
+            assert result["sessionId"] == SESSION_ID
+            assert client.session_id == SESSION_ID
+            assert client.session_bound
+            assert client.session_created
+
+            with pytest.raises(BiDiSessionError, match="уже привязан"):
+                await client.session_new()
+            assert len(server.commands_for("session.new")) == 1
+        finally:
+            release.set()
+            await client.close()
+
+
+@pytest.mark.asyncio
+async def test_invalid_session_new_response_does_not_bind_and_allows_retry() -> None:
+    """Ответ без sessionId не создаёт ложную привязку и не блокирует retry."""
+    new_calls = 0
+
+    def responder(command: dict[str, Any], _websocket: Any) -> dict[str, Any]:
+        nonlocal new_calls
+        if command["method"] == "session.new":
+            new_calls += 1
+            if new_calls == 1:
+                return success_response(command, {"capabilities": {}})
+        return default_response(command)
+
+    async with start_mock_bidi_server(responder=responder) as server:
+        client = BiDiClient(server.url)
+        await client.connect()
+        try:
+            with pytest.raises(BiDiProtocolError, match="sessionId"):
+                await client.session_new()
+            assert not client.session_bound
+            assert client.session_id is None
+            assert not client.session_created
+
+            result = await client.session_new()
+            assert result["sessionId"] == SESSION_ID
+            assert client.session_bound
+        finally:
+            await client.close()
+
+
+@pytest.mark.asyncio
+async def test_bidi_client_methods_and_payload_do_not_include_session_id() -> None:
+    """Проверяет высокоуровневые методы и отсутствие sessionId в payload."""
+    async with start_mock_bidi_server() as server:
+        client = BiDiClient(server.url)
+        await client.connect()
+        try:
+            assert (await client.session_new())["sessionId"] == SESSION_ID
+            assert (await client.browsing_context_get_tree())[0]["context"] == CONTEXT_ID
+            assert (await client.browsing_context_navigate(CONTEXT_ID, "https://example.com"))[
+                "url"
+            ] == "https://example.com"
+            assert (await client.browsing_context_create(type="tab"))["context"] == "ctx-new-tab"
+            assert await client.browsing_context_close("ctx-new-tab") == {}
+
+            evaluated = await client.script_evaluate("2 + 2", {"context": CONTEXT_ID})
+            assert evaluated["result"]["value"] == "eval_result_123"
+            called = await client.script_call_function("() => 42", {"context": CONTEXT_ID})
+            assert called["result"]["value"] == 42
+
+            script_id = await client.script_add_preload_script("() => console.log('preload')")
+            assert script_id == "preload-script-uuid-999"
+            assert await client.script_remove_preload_script(script_id) == {}
+
+            for command in server.commands:
+                assert set(command) == {"id", "method", "params"}
+                assert "sessionId" not in command
+                assert "sessionId" not in command["params"]
+        finally:
+            await client.close()
+
+
+@pytest.mark.asyncio
+async def test_session_end_unbinds_client_and_prevents_reuse() -> None:
+    """Успешный session.end снимает привязку и делает клиент terminal."""
+    async with start_mock_bidi_server() as server:
+        client = BiDiClient(server.url)
+        await client.connect()
+        await client.session_new()
+        server.commands.clear()
+
+        assert await client.session_end() == {}
+        assert client.session_id is None
+        assert not client.session_bound
+        assert not client.is_connected
+        with pytest.raises(BiDiError):
+            await client.session_end()
+        assert [command["method"] for command in server.commands] == ["session.end"]
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_session_lifecycle_transition_is_rejected() -> None:
+    """Пока session.new ожидает ответ, session.end не начинает второй transition."""
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def responder(command: dict[str, Any], _websocket: Any) -> dict[str, Any]:
+        if command["method"] == "session.new":
+            entered.set()
+            await release.wait()
+        return default_response(command)
+
+    async with start_mock_bidi_server(responder=responder) as server:
+        client = BiDiClient(server.url)
+        await client.connect()
+        creating = asyncio.create_task(client.session_new())
+        try:
+            await entered.wait()
+            with pytest.raises(BiDiSessionError, match="уже выполняется"):
+                await client.session_end()
+            release.set()
+            result = await asyncio.wait_for(creating, timeout=1)
+            assert result["sessionId"] == SESSION_ID
+            assert client.session_bound
+        finally:
+            release.set()
+            if not creating.done():
+                creating.cancel()
+                with suppress(asyncio.CancelledError):
+                    await creating
+            await client.close()
+
+
+@pytest.mark.asyncio
+async def test_invalid_response_id_fails_pending_without_breaking_listener() -> None:
+    """bool в id ответа — protocol error, следующий ответ обрабатывается нормально."""
+    hold_first_status = True
+
+    def responder(command: dict[str, Any], _websocket: Any) -> dict[str, Any] | None:
+        nonlocal hold_first_status
+        if command["method"] == "session.status" and hold_first_status:
+            hold_first_status = False
+            return None
+        return default_response(command)
+
+    async with start_mock_bidi_server(responder=responder) as server:
+        client = BiDiClient(server.session_url())
+        await client.connect()
+        websocket = await server.wait_for_client()
+        pending = asyncio.create_task(client.session_status())
+        await server.wait_for_command("session.status")
+        await websocket.send(json.dumps({"type": "success", "id": True, "result": {}}))
+
+        with pytest.raises(BiDiProtocolError, match="id"):
+            await asyncio.wait_for(pending, timeout=1)
+        assert not client._pending_commands
+        assert (await client.session_status(timeout=1))["ready"] is True
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_client_close_does_not_end_created_session() -> None:
+    """Низкоуровневый close не отправляет session.end даже после session.new."""
+    async with start_mock_bidi_server() as server:
+        client = BiDiClient(server.url)
+        await client.connect()
+        await client.session_new()
+        await client.close()
+
+        assert [command["method"] for command in server.commands] == ["session.new"]
+        assert client.session_id is None
+        assert not client.session_bound
+
+
+@pytest.mark.asyncio
+async def test_bidi_client_command_error() -> None:
+    """Ошибка backend сохраняет код, сообщение и данные."""
+    async with start_mock_bidi_server() as server:
+        client = BiDiClient(server.session_url())
+        await client.connect()
         try:
             with pytest.raises(BiDiCommandError) as exc_info:
                 await client.send_command("error.command")
@@ -233,122 +466,218 @@ async def test_bidi_client_command_error() -> None:
 
 
 @pytest.mark.asyncio
-async def test_bidi_client_timeout() -> None:
-    """Проверяет возникновение BiDiTimeoutError при превышении лимита времени."""
-    async with start_mock_bidi_server() as mock_bidi_server:
-        client = BiDiClient(mock_bidi_server["url"])
+async def test_out_of_order_responses_are_matched_by_command_id() -> None:
+    """Ответы в обратном порядке не меняют результаты команд."""
+    async with start_mock_bidi_server(
+        responder=lambda command, _websocket: None,
+    ) as server:
+        client = BiDiClient(server.session_url())
         await client.connect()
-
         try:
-            with pytest.raises(BiDiTimeoutError):
-                await client.send_command("slow.command", timeout=0.1)
+            tasks = [
+                asyncio.create_task(client.send_command("probe.command", {"value": value}))
+                for value in range(3)
+            ]
+            commands = [await server.wait_for_command("probe.command", index) for index in range(3)]
+            websocket = await server.wait_for_client()
+
+            for command in reversed(commands):
+                await websocket.send(
+                    json.dumps(success_response(command, {"value": command["params"]["value"]}))
+                )
+
+            results = await asyncio.wait_for(asyncio.gather(*tasks), timeout=2)
+            assert results == [{"value": 0}, {"value": 1}, {"value": 2}]
+            assert len({command["id"] for command in commands}) == 3
         finally:
             await client.close()
 
 
 @pytest.mark.asyncio
-async def test_bidi_client_event_dispatch() -> None:
-    """Проверяет подписку и диспетчеризацию событий браузера."""
-    async with start_mock_bidi_server() as mock_bidi_server:
-        client = BiDiClient(mock_bidi_server["url"])
+async def test_remote_disconnect_fails_pending_command_immediately() -> None:
+    """Закрытие WebSocket сервером немедленно будит pending-команду."""
+    async with start_mock_bidi_server(
+        responder=lambda command, _websocket: None,
+    ) as server:
+        client = BiDiClient(server.session_url())
         await client.connect()
+        websocket = await server.wait_for_client()
+        pending = asyncio.create_task(client.send_command("never.responds"))
 
-        received_events: list[dict[str, Any]] = []
+        try:
+            await server.wait_for_command("never.responds")
+            await websocket.close()
 
-        def on_load(params: dict[str, Any]) -> None:
-            received_events.append(params)
-
-        async def on_async_load(params: dict[str, Any]) -> None:
-            received_events.append({"async": True, **params})
-
-        client.on("browsingContext.load", on_load)
-        client.on("browsingContext.load", on_async_load)
-
-        # Имитируем отправку события сервером
-        event_payload = {
-            "type": "event",
-            "method": "browsingContext.load",
-            "params": {"context": "ctx-top-1", "url": "https://example.com/loaded"},
-        }
-        server_client = mock_bidi_server["clients"][0]
-        await server_client.send(json.dumps(event_payload))
-
-        # Даем циклу событий время на обработку
-        await asyncio.sleep(0.05)
-
-        assert len(received_events) == 2
-        assert received_events[0]["url"] == "https://example.com/loaded"
-        assert received_events[1]["async"] is True
-
-        # Проверка отписки
-        client.remove_listener("browsingContext.load", on_load)
-        await server_client.send(json.dumps(event_payload))
-        await asyncio.sleep(0.05)
-
-        assert len(received_events) == 3
-
-        await client.close()
-
-
-def test_extract_bidi_url() -> None:
-    """Проверяет утилиту extract_bidi_url для различных источников."""
-    # Прямой URL
-    assert extract_bidi_url("ws://localhost:9222/bidi") == "ws://localhost:9222/bidi"
-    assert extract_bidi_url("wss://remote:443/session") == "wss://remote:443/session"
-
-    # Невалидная строка
-    with pytest.raises(ValueError, match="Недопустимый протокол WebSocket URL"):
-        extract_bidi_url("http://localhost:9222")
-
-    # Объект с capabilities webSocketUrl (W3C BiDi)
-    class MockDriverW3C:
-        def __init__(self) -> None:
-            self.capabilities = {"webSocketUrl": "ws://127.0.0.1:4444/session/123"}
-
-    assert extract_bidi_url(MockDriverW3C()) == "ws://127.0.0.1:4444/session/123"
-
-    # Объект с bidi_connection
-    class MockDriverBidiConn:
-        def __init__(self) -> None:
-            self.bidi_connection = "ws://127.0.0.1:8888/bidi"
-
-    assert extract_bidi_url(MockDriverBidiConn()) == "ws://127.0.0.1:8888/bidi"
-
-    # Chrome options debuggerAddress
-    class MockChromeDriver:
-        def __init__(self) -> None:
-            self.capabilities = {"goog:chromeOptions": {"debuggerAddress": "localhost:9222"}}
-
-    assert extract_bidi_url(MockChromeDriver()) == "ws://localhost:9222/devtools/browser"
-
-    # Неподдерживаемый объект
-    with pytest.raises(ValueError, match="Не удалось извлечь WebDriver BiDi WebSocket URL"):
-        extract_bidi_url(object())
+            with pytest.raises(BiDiConnectionError, match="закрыт до получения ответа"):
+                await asyncio.wait_for(pending, timeout=1)
+            assert not client.is_connected
+            assert not client.session_bound
+            with pytest.raises(BiDiConnectionError, match="не подключён"):
+                await client.send_command("session.status")
+        finally:
+            await client.close()
 
 
 @pytest.mark.asyncio
-async def test_bidi_session_context_manager() -> None:
-    """Проверяет управление контекстом через bidi_session и BiDiSession."""
-    async with start_mock_bidi_server() as mock_bidi_server:
-        async with bidi_session(mock_bidi_server["url"]) as session:
-            assert session.active_context_id == "ctx-top-1"
+async def test_explicit_close_fails_all_pending_commands() -> None:
+    """Явный close завершает все pending-команды без ожидания их timeout."""
+    async with start_mock_bidi_server(
+        responder=lambda command, _websocket: None,
+    ) as server:
+        client = BiDiClient(server.session_url())
+        await client.connect()
+        tasks = [
+            asyncio.create_task(client.send_command(f"never.responds.{index}", timeout=30))
+            for index in range(2)
+        ]
+        await server.wait_for_command("never.responds.1")
 
-            # Навигация
-            nav = await session.navigate("https://example.com/test")
-            assert nav.get("url") == "https://example.com/test"
+        await asyncio.wait_for(client.close(), timeout=1)
+        results = await asyncio.wait_for(
+            asyncio.gather(*tasks, return_exceptions=True),
+            timeout=1,
+        )
 
-            # Evaluate value
-            val = await session.evaluate_value("window.location.href")
-            assert val == "eval_result_123"
+        assert all(isinstance(result, BiDiConnectionError) for result in results)
+        assert not client.is_connected
 
-            # Preload script
-            sid = await session.add_preload_script("() => console.log('test')")
-            assert sid == "preload-script-uuid-999"
 
-            # New tab
-            new_tab_id = await session.new_tab()
-            assert new_tab_id == "ctx-new-tab"
-            assert session.active_context_id == "ctx-new-tab"
+@pytest.mark.asyncio
+async def test_timeout_removes_pending_command_and_ignores_late_response() -> None:
+    """Timeout удаляет pending future, а поздний ответ не портит следующую команду."""
 
-            # Close tab
-            await session.close_tab(new_tab_id)
+    def responder(command: dict[str, Any], _websocket: Any) -> dict[str, Any] | None:
+        if command["method"] == "slow.command":
+            return None
+        return default_response(command)
+
+    async with start_mock_bidi_server(responder=responder) as server:
+        client = BiDiClient(server.session_url())
+        await client.connect()
+        websocket = await server.wait_for_client()
+        try:
+            with pytest.raises(BiDiTimeoutError, match="slow.command"):
+                await client.send_command("slow.command", timeout=0.05)
+            command = await server.wait_for_command("slow.command")
+            await websocket.send(json.dumps(success_response(command, {"late": True})))
+
+            assert (await client.session_status())["ready"] is True
+        finally:
+            await client.close()
+
+
+@pytest.mark.asyncio
+async def test_cancel_removes_pending_command_and_ignores_late_response() -> None:
+    """Отмена задачи удаляет pending future и не оставляет обработчик висеть."""
+    async with start_mock_bidi_server(
+        responder=lambda command, _websocket: (
+            None if command["method"] == "cancelled.command" else default_response(command)
+        ),
+    ) as server:
+        client = BiDiClient(server.session_url())
+        await client.connect()
+        websocket = await server.wait_for_client()
+        pending = asyncio.create_task(client.send_command("cancelled.command"))
+        try:
+            command = await server.wait_for_command("cancelled.command")
+            pending.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+
+            await websocket.send(json.dumps(success_response(command, {"late": True})))
+            assert (await client.session_status())["ready"] is True
+        finally:
+            await client.close()
+
+
+@pytest.mark.asyncio
+async def test_event_dispatch_and_listener_removal_are_synchronized() -> None:
+    """Синхронные/асинхронные подписчики и wildcard получают события без sleep."""
+    async with start_mock_bidi_server() as server:
+        client = BiDiClient(server.session_url())
+        await client.connect()
+        received: list[dict[str, Any]] = []
+        delivered = asyncio.Event()
+
+        def on_load(params: dict[str, Any]) -> None:
+            received.append({"sync": True, **params})
+
+        async def on_async_load(params: dict[str, Any]) -> None:
+            received.append({"async": True, **params})
+            delivered.set()
+
+        def on_any(params: dict[str, Any]) -> None:
+            received.append({"wildcard": True, **params})
+
+        client.on("browsingContext.load", on_load)
+        client.on("browsingContext.load", on_async_load)
+        client.on("*", on_any)
+        try:
+            await server.send_event(
+                "browsingContext.load",
+                {"context": CONTEXT_ID, "url": "https://example.com/loaded"},
+            )
+            await asyncio.wait_for(delivered.wait(), timeout=1)
+
+            assert len(received) == 3
+            assert {
+                next(key for key in item if key in {"sync", "async", "wildcard"})
+                for item in received
+            } == {
+                "sync",
+                "async",
+                "wildcard",
+            }
+            assert all(item["url"] == "https://example.com/loaded" for item in received)
+
+            client.remove_listener("browsingContext.load", on_load)
+            client.remove_listener("browsingContext.load", on_async_load)
+            client.remove_listener("*", on_any)
+            assert (await client.session_status())["ready"] is True
+            assert len(received) == 3
+        finally:
+            await client.close()
+
+
+@pytest.mark.asyncio
+async def test_missing_websockets_dependency_has_actionable_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Отсутствие optional dependency сообщает нужный extra и завершает клиент."""
+    client = BiDiClient("ws://localhost:9222/session")
+    original_import = __import__
+
+    def without_websockets(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "websockets":
+            raise ImportError("websockets не установлен")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", without_websockets)
+    with pytest.raises(ImportError, match=r"browser-stealth\[bidi\]"):
+        await client.connect()
+    assert not client.is_connected
+
+
+@pytest.mark.asyncio
+async def test_websockets_connect_cancellation_closes_client_state() -> None:
+    """Отмена во время connect не оставляет клиент в состоянии connecting."""
+    entered = asyncio.Event()
+
+    async def blocked_connect(_url: str) -> Any:
+        entered.set()
+        await asyncio.Event().wait()
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(websockets, "connect", blocked_connect)
+    client = BiDiClient("ws://localhost:9222/session")
+    task = asyncio.create_task(client.connect())
+    try:
+        await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not client.is_connected
+        with pytest.raises(BiDiSessionError, match="повторно"):
+            await client.connect()
+    finally:
+        monkeypatch.undo()
