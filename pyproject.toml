@@ -69,6 +69,7 @@ python_files = ["test_*.py"]
 asyncio_default_fixture_loop_scope = "function"
 markers = [
     "e2e: End-to-end integration and antidetect tests",
+    "bidi: Реальнобраузерные conformance-тесты WebDriver BiDi",
     "heavy: Slow live network tests against external anti-bot detection suites (CreepJS, Sannysoft, Turnstile)",
     "redis_integration: Интеграционные тесты RedisTaskQueue с явно указанным --redis-url",
 ]
