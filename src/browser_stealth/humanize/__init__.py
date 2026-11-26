@@ -43,6 +43,7 @@ from .turnstile import (
     is_cf_turnstile_solved,
     solve_cf_turnstile,
 )
+from .virtual_cursor import VirtualCursor
 from .warmer import (
     DEFAULT_SEARCH_QUERIES,
     ProfileWarmer,
@@ -64,6 +65,7 @@ __all__ = [
     "SyncProfileWarmer",
     "TouchGestureGenerator",
     "TouchPoint",
+    "VirtualCursor",
     "WindMouseGenerator",
     "apply_antidetect_nodriver",
     "apply_antidetect_playwright",

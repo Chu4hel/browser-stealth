@@ -110,6 +110,7 @@ from .humanize.turnstile import (
     is_cf_turnstile_solved,
     solve_cf_turnstile,
 )
+from .humanize.virtual_cursor import VirtualCursor
 from .humanize.warmer import ProfileWarmer, SyncProfileWarmer
 from .inspect import (
     async_find_cascade,
@@ -173,6 +174,7 @@ __all__ = [
     "UnsupportedBrowserFlagError",
     "UnsupportedFlag",
     "UnsupportedFlagRule",
+    "VirtualCursor",
     "WindMouseGenerator",
     "antidetect",
     "apply_antidetect_nodriver",
