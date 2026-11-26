@@ -184,12 +184,17 @@ async def _reattach_browser(
     return browser
 
 
-async def _close_browser(browser: Any, *, timeout: float) -> None:
+async def _close_browser(browser: Any, *, timeout: float, strict: bool = False) -> None:
     """Закрывает соединение с браузером, не останавливая чужой процесс.
 
     Args:
         browser: Экземпляр nodriver.Browser.
         timeout: Максимальное время ожидания закрытия.
+        strict: Пробрасывать ошибки и timeout управляющей сессии.
+
+    Raises:
+        TimeoutError: Если закрытие превысило timeout в строгом режиме.
+        Exception: Ошибка stop/aclose в строгом режиме.
     """
     if getattr(browser, BROWSER_DETACHED_ATTR, False) is True:
         return
@@ -201,11 +206,15 @@ async def _close_browser(browser: Any, *, timeout: float) -> None:
                 try:
                     await asyncio.wait_for(res, timeout=timeout)
                 except TimeoutError:
+                    if strict:
+                        raise
                     logger.debug(
                         "Таймаут (%.1fс) при закрытии CDP-соединения, принудительное завершение.",
                         timeout,
                     )
                 except Exception as exc:
+                    if strict:
+                        raise
                     logger.debug(f"Ошибка при закрытии CDP-соединения: {exc}")
         return
 
@@ -216,11 +225,15 @@ async def _close_browser(browser: Any, *, timeout: float) -> None:
             try:
                 await asyncio.wait_for(res, timeout=timeout)
             except TimeoutError:
+                if strict:
+                    raise
                 logger.debug(
                     "Таймаут (%.1fс) при остановке браузера nodriver, принудительное завершение.",
                     timeout,
                 )
             except Exception as exc:
+                if strict:
+                    raise
                 logger.debug(f"Ошибка при остановке браузера nodriver: {exc}")
 
 

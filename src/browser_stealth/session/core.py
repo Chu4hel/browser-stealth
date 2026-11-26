@@ -4,28 +4,55 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, TypeVar
+from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import ValidationError
 
 from browser_stealth.antidetect.config import AntidetectConfig
 from browser_stealth.antidetect.flags import FlagPolicy
+from browser_stealth.antidetect.plan import (
+    AntidetectApplyReport,
+    AntidetectPlan,
+    build_antidetect_plan,
+)
+from browser_stealth.errors import CapabilityOperation, CleanupIssue, SafeCause
 from browser_stealth.exceptions import (
+    BrowserSessionAntidetectError,
     BrowserSessionClosedError,
     BrowserSessionConfigurationError,
+    BrowserSessionDisconnectedError,
     BrowserSessionError,
+    BrowserSessionProfileError,
+    BrowserSessionTimeoutError,
+    BrowserStealthError,
     NavigationDeniedError,
     UnsupportedProviderCapabilityError,
 )
+from browser_stealth.fingerprint.models import FingerprintProfile
+from browser_stealth.fs import create_temp_dir, remove_path
 from browser_stealth.launchers._cdp_discovery import CDPEndpoint
 from browser_stealth.logging import get_logger
+from browser_stealth.profiles.hygiene import is_profile_locked
+from browser_stealth.profiles.models import (
+    BrowserProfile,
+    ProfileApplicationCategory,
+    ProfileApplicationItem,
+    ProfileApplicationReport,
+    _ProfileApplicationError,
+    _safe_profile_error,
+)
 from browser_stealth.proxy.models import ProxyConfig
 from browser_stealth.proxy.parser import parse_proxy
-from browser_stealth.redaction import safe_message
+from browser_stealth.redaction import safe_message, safe_url
+from browser_stealth.session._common import profile_path
+from browser_stealth.session._errors import translate_backend_error
 from browser_stealth.session._providers import get_adapter
-from browser_stealth.session._resources import Cleanup, ResourceScope, once
+from browser_stealth.session._resources import Cleanup, CleanupRunner, ResourceScope, once
 from browser_stealth.session.hooks import (
     BrowserSessionEvent,
     CleanupContext,
@@ -43,11 +70,19 @@ from browser_stealth.session.models import (
     BrowserSessionStatus,
     NavigationRequest,
     NavigationResult,
+    ResourceOwnership,
     WaitUntil,
 )
-from browser_stealth.session.protocol import AdapterLease, BrowserAdapter, SessionOpenRequest
+from browser_stealth.session.protocol import (
+    AdapterLease,
+    BrowserAdapter,
+    ProviderSnapshot,
+    SessionOpenRequest,
+)
 
 logger = get_logger(__name__)
+
+_T = TypeVar("_T")
 
 
 class BrowserSession:
@@ -68,6 +103,11 @@ class BrowserSession:
         self._resources = ResourceScope()
         self._cleanup_task: asyncio.Task[None] | None = None
         self._cleanup_errors: list[str] = []
+        self._cleanup_issues: list[CleanupIssue] = []
+        self._cleanup_timed_out = False
+        self._cleanup_complete = True
+        self._temporary_profile_path: Path | None = None
+        self._antidetect_plan: AntidetectPlan | None = None
         self._route_guards: dict[HookToken, RouteGuard] = {}
         self._observers: dict[HookToken, Observer] = {}
         self._cleanup_hooks: dict[HookToken, CleanupHook] = {}
@@ -90,6 +130,8 @@ class BrowserSession:
         browser_args: tuple[str, ...] | list[str] = (),
         browser_args_policy: FlagPolicy | str = FlagPolicy.SANITIZE,
         antidetect: AntidetectConfig | None = None,
+        fingerprint: FingerprintProfile | None = None,
+        profile_data: BrowserProfile | None = None,
         driver: object | None = None,
         provider_options: dict[str, object] | None = None,
         open_timeout: float = 30.0,
@@ -98,6 +140,8 @@ class BrowserSession:
         sanitize_profile: bool = True,
         configure_attached: bool = False,
         strict_observers: bool = False,
+        temporary_profile: bool = False,
+        allow_discovery: bool = True,
     ) -> BrowserSession:
         """Создаёт сессию без side effects."""
         try:
@@ -112,6 +156,8 @@ class BrowserSession:
                 browser_args=tuple(browser_args),
                 browser_args_policy=browser_args_policy,
                 antidetect=antidetect,
+                fingerprint=fingerprint,
+                profile_data=profile_data,
                 driver=driver,
                 provider_options=provider_options or {},
                 open_timeout=open_timeout,
@@ -120,9 +166,13 @@ class BrowserSession:
                 sanitize_profile=sanitize_profile,
                 configure_attached=configure_attached,
                 strict_observers=strict_observers,
+                temporary_profile=temporary_profile,
+                allow_discovery=allow_discovery,
             )
         except ValidationError as exc:
-            raise BrowserSessionConfigurationError(safe_message(exc)) from exc
+            raise BrowserSessionConfigurationError(
+                "Некорректная конфигурация BrowserSession"
+            ) from exc
         return cls(config)
 
     @property
@@ -130,77 +180,151 @@ class BrowserSession:
         """Возвращает текущее состояние."""
         return self._status.state
 
+    @property
+    def native(self) -> Any:
+        """Возвращает provider-native объект только для ready-сессии."""
+        lease = self._require_ready_lease()
+        self._ensure_capability("native")
+        if lease.native is None:
+            raise BrowserSessionError(
+                "Провайдер заявил native, но не предоставил объект",
+                code="provider_contract_violation",
+            )
+        return lease.native
+
+    @property
+    def context(self) -> Any:
+        """Возвращает нативный контекст без создания или закрытия ресурсов."""
+        lease = self._require_ready_lease()
+        self._ensure_capability("native_context")
+        if lease.context is None:
+            raise BrowserSessionError(
+                "Провайдер заявил native_context, но не предоставил контекст",
+                code="provider_contract_violation",
+            )
+        return lease.context
+
     async def start(self) -> Self:
         """Открывает сессию и выполняет rollback при любой ошибке запуска."""
         async with self._lock:
             if self.state == "ready":
                 return self
-            if self.state in {"closing", "closed", "failed"}:
+            if self.state in {"closing", "closed", "failed", "disconnected"}:
                 raise BrowserSessionClosedError("Сессия терминальна и не может быть запущена")
             if self.state == "opening":
                 raise BrowserSessionError("Сессия уже открывается")
 
-            self._update(state="opening", connected=False, health="unknown")
             try:
-                await self._emit("opening")
-                self._adapter.validate_config(self.config)
                 proxy = self._normalize_proxy()
-                request = await asyncio.wait_for(
-                    self._adapter.prepare(self.config, proxy),
+                plan = self._preflight(proxy)
+                self._antidetect_plan = plan
+                self._prepare_temporary_profile()
+                self._update(state="opening", connected=False, health="unknown")
+                await self._emit("opening")
+                await asyncio.wait_for(
+                    self._start_impl(plan, proxy),
                     timeout=self.config.open_timeout,
                 )
-                self._validate_request_mode(request)
-                if (
-                    request.connection_mode == "launch"
-                    and proxy is not None
-                    and not self._adapter.capabilities().launch_proxy
-                ):
-                    raise BrowserSessionConfigurationError(
-                        f"Провайдер {self.config.provider} не поддерживает proxy при owned launch"
-                    )
-                lease = await asyncio.wait_for(
-                    self._adapter.open(request),
-                    timeout=self.config.open_timeout,
-                )
-                self._lease = lease
-                self._resources.defer("provider", lambda: self._adapter.close(lease))
-                self._update(
-                    connection_mode=request.connection_mode,
-                    ownership=lease.ownership,
-                    endpoint=lease.endpoint,
-                    proxy=lease.proxy_status,
-                    profile_dir=lease.provider_state.get("profile_dir"),
-                    capabilities=lease.capabilities,
-                    warnings=request.warnings,
-                )
-                await self._install_registered_hooks()
-                snapshot = await asyncio.wait_for(
-                    self._adapter.describe(lease),
-                    timeout=self.config.open_timeout,
-                )
-                self._update(
-                    connected=snapshot.connected,
-                    health="connected" if snapshot.connected else "disconnected",
-                    current_url=snapshot.current_url,
-                    browser_name=snapshot.browser_name,
-                    browser_version=snapshot.browser_version,
-                    warnings=(*request.warnings, *snapshot.warnings),
-                    state="ready",
-                )
-                await self._emit("ready")
             except BaseException as exc:
-                self._startup_error_type = type(exc).__name__
+                error = self._translate(exc, self._startup_operation())
+                self._startup_error_type = type(error).__name__
                 await self._rollback()
                 self._update(
                     state="failed",
                     connected=False,
                     health="disconnected",
-                    last_error_type=type(exc).__name__,
-                    last_error_message=safe_message(exc),
+                    last_error=self._safe_cause(error, self._startup_operation()),
+                    last_error_type=type(error).__name__,
+                    last_error_message=safe_message(error),
                     cleanup_errors=tuple(self._cleanup_errors),
+                    cleanup_issues=tuple(self._cleanup_issues),
+                    cleanup_complete=self._cleanup_complete,
+                    possible_resource_leak=not self._cleanup_complete,
                 )
-                raise
+                if error is exc:
+                    raise
+                raise error from exc
             return self
+
+    async def _start_impl(self, plan: AntidetectPlan, proxy: ProxyConfig | None) -> None:
+        request = await self._call_adapter(
+            "launch" if self.config.mode != "attach" else "attach",
+            lambda: self._adapter.prepare(self.config, proxy),
+        )
+        self._validate_request_mode(request)
+        self._validate_ownership_intent(request)
+        if (
+            request.connection_mode == "launch"
+            and proxy is not None
+            and not self._adapter.capabilities().launch_proxy
+        ):
+            raise BrowserSessionConfigurationError(
+                f"Провайдер {self.config.provider} не поддерживает proxy при owned launch"
+            )
+        request = replace(
+            request,
+            config=request.config.model_copy(update={"antidetect": plan.config}),
+            antidetect_plan=plan,
+        )
+        lease = await self._call_adapter(
+            "launch" if request.connection_mode == "launch" else "attach",
+            lambda: self._adapter.open(request),
+        )
+        self._lease = lease
+        self._resources.defer("provider", lambda: self._adapter.close(lease))
+        self._validate_lease(lease, request)
+        self._update(
+            connection_mode=request.connection_mode,
+            ownership=lease.ownership,
+            endpoint=self._safe_endpoint(lease.endpoint),
+            proxy=lease.proxy_status,
+            profile_dir=self._coerce_profile_dir(lease.provider_state.get("profile_dir")),
+            capabilities=lease.capabilities,
+            warnings=request.warnings,
+        )
+        await self._apply_antidetect(lease, plan, request.connection_mode)
+        await self._apply_profile(lease, request.connection_mode)
+        await self._install_registered_hooks()
+        snapshot = await self._call_adapter(
+            "refresh",
+            lambda: self._adapter.describe(lease),
+        )
+        if not snapshot.connected:
+            raise BrowserSessionDisconnectedError(
+                "Провайдер не подтвердил соединение после запуска"
+            )
+        self._update(
+            connected=True,
+            health="connected",
+            current_url=self._safe_url(snapshot.current_url),
+            browser_name=snapshot.browser_name,
+            browser_version=snapshot.browser_version,
+            warnings=(*request.warnings, *snapshot.warnings),
+            state="ready",
+        )
+        await self._emit("ready")
+
+    async def new_page(self) -> Any:
+        """Создаёт новую страницу в готовой сессии."""
+        async with self._lock:
+            lease = self._require_ready_lease()
+            self._ensure_capability("new_page")
+            page = await self._call_adapter("new_page", lambda: self._adapter.new_page(lease))
+            lease.page = page
+            return page
+
+    async def pages(self) -> tuple[Any, ...]:
+        """Возвращает текущие страницы в provider-native представлении."""
+        async with self._lock:
+            lease = self._require_ready_lease()
+            self._ensure_capability("pages")
+            pages = await self._call_adapter("pages", lambda: self._adapter.pages(lease))
+            if not isinstance(pages, tuple):
+                raise BrowserSessionError(
+                    "Адаптер pages() вернул не кортеж",
+                    code="provider_contract_violation",
+                )
+            return pages
 
     async def goto(
         self,
@@ -211,32 +335,52 @@ class BrowserSession:
     ) -> NavigationResult:
         """Выполняет навигацию через route guards и адаптер."""
         async with self._lock:
-            lease = self._require_lease()
+            lease = self._require_ready_lease()
             if wait_until not in lease.capabilities.wait_modes:
                 raise UnsupportedProviderCapabilityError(
-                    f"Провайдер {self.config.provider} не поддерживает wait_until={wait_until}"
+                    f"Провайдер {self.config.provider} не поддерживает wait_until={wait_until}",
+                    operation="navigation",
+                    capabilities=lease.capabilities.report(
+                        self.config.provider,
+                        "navigation",
+                        supported=False,
+                    ),
                 )
             request = NavigationRequest(
                 url=url,
                 wait_until=wait_until,
                 timeout=timeout or self.config.navigation_timeout,
             )
-            await self._emit("navigation_started", url=url)
+            safe_navigation_url = self._safe_url(url)
+            await self._emit("navigation_started", url=safe_navigation_url)
             for guard in tuple(self._route_guards.values()):
                 decision = await guard(request)
                 if not isinstance(decision, RouteDecision):
                     raise BrowserSessionError("Route guard вернул некорректное решение")
                 if not decision.allowed:
-                    await self._emit("navigation_denied", url=url, message=decision.reason)
+                    await self._emit(
+                        "navigation_denied",
+                        url=safe_navigation_url,
+                        message=decision.reason,
+                    )
                     raise NavigationDeniedError(decision.reason or "Навигация запрещена")
             try:
-                result = await asyncio.wait_for(
-                    self._adapter.goto(lease, request),
+                result = await self._call_adapter(
+                    "navigation",
+                    lambda: self._adapter.goto(lease, request),
                     timeout=request.timeout,
                 )
             except BaseException as exc:
-                await self._emit("navigation_failed", url=url, message=safe_message(exc))
+                await self._emit(
+                    "navigation_failed", url=safe_navigation_url, message=safe_message(exc)
+                )
                 raise
+            result = result.model_copy(
+                update={
+                    "requested_url": self._safe_url(result.requested_url),
+                    "final_url": self._safe_url(result.final_url),
+                }
+            )
             self._update(current_url=result.final_url)
             await self._emit("navigation_succeeded", url=result.final_url)
             return result
@@ -245,16 +389,84 @@ class BrowserSession:
         """Возвращает кэшированный снимок без сетевого запроса."""
         return self._status
 
+    async def refresh(self) -> BrowserSessionStatus:
+        """Явно проверяет соединение и обновляет snapshot без reconnect."""
+        async with self._lock:
+            if self.state == "disconnected":
+                return self._status
+            lease = self._require_ready_lease()
+            self._ensure_capability("refresh")
+            snapshot: ProviderSnapshot | None = None
+            try:
+                connected = await self._call_adapter(
+                    "refresh",
+                    lambda: self._adapter.check_connection(lease),
+                    timeout=self.config.open_timeout,
+                )
+                if connected:
+                    snapshot = await self._call_adapter(
+                        "refresh",
+                        lambda: self._adapter.describe(lease),
+                        timeout=self.config.open_timeout,
+                    )
+                    connected = snapshot.connected
+            except BrowserSessionTimeoutError as exc:
+                self._update(
+                    health="unknown",
+                    last_error=self._safe_cause(exc, "refresh"),
+                    last_error_type=type(exc).__name__,
+                    last_error_message=safe_message(exc),
+                )
+                raise
+            except BrowserSessionDisconnectedError as exc:
+                self._update(
+                    state="disconnected",
+                    connected=False,
+                    health="disconnected",
+                    last_error=self._safe_cause(exc, "refresh"),
+                    last_error_type=type(exc).__name__,
+                    last_error_message=safe_message(exc),
+                )
+                raise
+            if not connected:
+                error = BrowserSessionDisconnectedError("Соединение с браузером потеряно")
+                self._update(
+                    state="disconnected",
+                    connected=False,
+                    health="disconnected",
+                    last_error=self._safe_cause(error, "refresh"),
+                    last_error_type=type(error).__name__,
+                    last_error_message=safe_message(error),
+                )
+            else:
+                changes: dict[str, Any] = {
+                    "connected": True,
+                    "health": "connected",
+                    "last_error": None,
+                    "last_error_type": None,
+                    "last_error_message": None,
+                }
+                if snapshot is not None:
+                    changes.update(
+                        current_url=self._safe_url(snapshot.current_url),
+                        browser_name=snapshot.browser_name,
+                        browser_version=snapshot.browser_version,
+                        warnings=tuple(dict.fromkeys((*self._status.warnings, *snapshot.warnings))),
+                    )
+                self._update(**changes)
+            return self._status
+
+    async def detach(self) -> None:
+        """Отключает attached-сессию, не завершая внешний браузер."""
+        task = await self._begin_terminal("detach")
+        if task is not None:
+            await self._wait_for_cleanup(task)
+
     async def close(self) -> None:
         """Терминально и идемпотентно закрывает сессию."""
-        async with self._lock:
-            if self.state in {"closed", "failed"}:
-                return
-            if self._cleanup_task is None:
-                self._update(state="closing")
-                self._cleanup_task = asyncio.create_task(self._close_impl())
-            task = self._cleanup_task
-        await self._wait_for_cleanup(task)
+        task = await self._begin_terminal("close")
+        if task is not None:
+            await self._wait_for_cleanup(task)
 
     async def add_route_guard(self, guard: RouteGuard) -> HookToken:
         """Регистрирует async route guard."""
@@ -313,24 +525,257 @@ class BrowserSession:
         """Всегда закрывает сессию, не маскируя исключение контекста."""
         await self.close()
 
-    def _normalize_proxy(self) -> ProxyConfig | None:
-        if self.config.proxy is None:
-            return None
+    def _preflight(self, proxy: ProxyConfig | None) -> AntidetectPlan:
+        if self.config.fingerprint is not None and self.config.antidetect is not None:
+            raise BrowserSessionConfigurationError(
+                "fingerprint и antidetect нельзя задавать одновременно"
+            )
+        operation: CapabilityOperation = "attach" if self.config.mode == "attach" else "launch"
+        capabilities = self._adapter.capabilities()
+        if self.config.mode == "launch":
+            report = capabilities.report(
+                self.config.provider,
+                "launch",
+                supported=capabilities.launch,
+                required=("launch",),
+            )
+            if not report.supported:
+                raise UnsupportedProviderCapabilityError(
+                    f"Провайдер {self.config.provider} не поддерживает owned launch",
+                    operation="launch",
+                    capabilities=report,
+                )
+        elif self.config.mode == "attach":
+            report = capabilities.report(
+                self.config.provider,
+                "attach",
+                supported=capabilities.attach,
+                required=("attach",),
+            )
+            if not report.supported:
+                raise UnsupportedProviderCapabilityError(
+                    f"Провайдер {self.config.provider} не поддерживает attach",
+                    operation="attach",
+                    capabilities=report,
+                )
+        if self.config.mode == "launch" and self.config.endpoint is not None:
+            raise BrowserSessionConfigurationError("Endpoint несовместим с mode='launch'")
+        if self.config.mode == "launch" and self.config.driver is not None:
+            raise BrowserSessionConfigurationError("driver несовместим с mode='launch'")
+        if self.config.driver is not None and self.config.provider not in {"selenium", "bidi"}:
+            raise BrowserSessionConfigurationError(
+                "driver поддерживается только провайдерами selenium и bidi"
+            )
+        if self.config.mode == "launch":
+            resolved_profile = profile_path(self.config)
+            if (
+                resolved_profile is not None
+                and resolved_profile.exists()
+                and is_profile_locked(resolved_profile)
+            ):
+                raise BrowserSessionConfigurationError(
+                    "Профиль заблокирован; повторный launch запрещён без подтверждённого attach"
+                )
+        if (
+            self.config.provider == "selenium"
+            and proxy is not None
+            and proxy.has_auth
+            and (self.config.mode == "launch" or self.config.driver is None)
+        ):
+            raise BrowserSessionConfigurationError(
+                "Аутентифицированный proxy для owned Selenium требует scoped-механизма"
+            )
         try:
-            return parse_proxy(self.config.proxy)
-        except Exception as exc:
-            raise BrowserSessionConfigurationError(safe_message(exc)) from exc
+            self._adapter.validate_config(self.config)
+        except BaseException as exc:
+            error = self._translate(exc, operation)
+            if error is exc:
+                raise
+            raise error from exc
+        if self.config.profile_data is not None:
+            report = capabilities.report(
+                self.config.provider,
+                "profile_data",
+                supported=capabilities.profile_data,
+                required=("profile_data",),
+            )
+            if not report.supported:
+                raise UnsupportedProviderCapabilityError(
+                    f"Провайдер {self.config.provider} не поддерживает profile_data",
+                    operation="profile_data",
+                    capabilities=report,
+                )
+        if self.config.fingerprint is not None or self.config.antidetect is not None:
+            report = capabilities.report(
+                self.config.provider,
+                "antidetect",
+                supported=capabilities.antidetect,
+                required=("antidetect",),
+            )
+            if not report.supported:
+                raise UnsupportedProviderCapabilityError(
+                    f"Провайдер {self.config.provider} не поддерживает antidetect",
+                    operation="antidetect",
+                    capabilities=report,
+                )
+        if self.config.temporary_profile:
+            if (
+                self.config.mode == "attach"
+                or self.config.profile_dir is not None
+                or self.config.endpoint is not None
+                or self.config.driver is not None
+                or not capabilities.launch
+                or not capabilities.persistent_profile
+            ):
+                raise BrowserSessionConfigurationError(
+                    "temporary_profile разрешён только для owned launch без пользовательского профиля"
+                )
+            if proxy is not None and not capabilities.launch_proxy:
+                raise UnsupportedProviderCapabilityError(
+                    "Провайдер не поддерживает proxy для temporary_profile",
+                    operation="launch",
+                    capabilities=capabilities.report(
+                        self.config.provider,
+                        "launch",
+                        supported=False,
+                        required=("launch_proxy",),
+                    ),
+                )
+        if self.config.mode == "launch" and proxy is not None and not capabilities.launch_proxy:
+            raise UnsupportedProviderCapabilityError(
+                "Провайдер не поддерживает proxy при owned launch",
+                operation="launch",
+                capabilities=capabilities.report(
+                    self.config.provider,
+                    "launch",
+                    supported=False,
+                    required=("launch_proxy",),
+                ),
+            )
+        plan = build_antidetect_plan(
+            fingerprint=self.config.fingerprint,
+            antidetect=self.config.antidetect,
+            provider=self.config.provider,
+        )
+        if (
+            self.config.profile_data is not None
+            and self.config.profile_data.headers.user_agent is not None
+            and plan.config.user_agent is not None
+            and self.config.profile_data.headers.user_agent != plan.config.user_agent
+        ):
+            raise BrowserSessionConfigurationError(
+                "User-Agent профиля и antidetect/fingerprint конфликтуют"
+            )
+        return plan
 
-    def _validate_request_mode(self, request: SessionOpenRequest) -> None:
-        if self.config.mode == "launch" and request.connection_mode != "launch":
-            raise BrowserSessionConfigurationError("Адаптер нарушил семантику mode='launch'")
-        if self.config.mode == "attach" and request.connection_mode != "attach":
-            raise BrowserSessionConfigurationError("Адаптер нарушил семантику mode='attach'")
+    def _prepare_temporary_profile(self) -> None:
+        if not self.config.temporary_profile:
+            return
+        path = create_temp_dir(prefix="browser-stealth-session-")
+        self._temporary_profile_path = path
 
-    def _require_lease(self) -> AdapterLease:
-        if self.state != "ready" or self._lease is None:
-            raise BrowserSessionClosedError("Сессия не готова к навигации")
-        return self._lease
+        async def cleanup() -> None:
+            await asyncio.to_thread(remove_path, path, on_locked="raise")
+
+        self._resources.defer("temporary_profile", cleanup)
+        self.config = self.config.model_copy(update={"profile_dir": path, "allow_discovery": False})
+
+    async def _apply_antidetect(
+        self,
+        lease: AdapterLease,
+        plan: AntidetectPlan,
+        connection_mode: Literal["launch", "attach"],
+    ) -> None:
+        if connection_mode == "attach" and not self.config.configure_attached:
+            report = AntidetectApplyReport(
+                state="skipped",
+                skipped=("antidetect",),
+                reason="Настройки внешнего браузера не изменяются",
+                warnings=("Antidetect не применён к attached-сессии",),
+            )
+        else:
+            try:
+                report = await self._call_adapter(
+                    "antidetect",
+                    lambda: self._adapter.apply_antidetect(lease, plan),
+                )
+            except asyncio.CancelledError:
+                raise
+            except BaseException as exc:
+                error = self._translate(exc, "antidetect")
+                if isinstance(error, BrowserSessionAntidetectError):
+                    raise
+                antidetect_error = BrowserSessionAntidetectError(
+                    safe_message(error),
+                    cause=self._safe_cause(error, "antidetect"),
+                    operation="antidetect",
+                )
+                raise antidetect_error from error
+        self._update(antidetect_report=report)
+        if report.state == "failed":
+            raise BrowserSessionAntidetectError(
+                report.reason or "Не удалось применить antidetect",
+                operation="antidetect",
+            )
+
+    async def _apply_profile(
+        self,
+        lease: AdapterLease,
+        connection_mode: Literal["launch", "attach"],
+    ) -> None:
+        profile = self.config.profile_data
+        if profile is None:
+            return
+        if connection_mode == "attach" and not self.config.configure_attached:
+            categories: tuple[ProfileApplicationCategory, ...] = (
+                "cookies",
+                "local_storage",
+                "session_storage",
+                "indexed_db",
+                "headers",
+                "user_agent",
+            )
+            report = ProfileApplicationReport(
+                provider=self.config.provider,
+                items=tuple(
+                    ProfileApplicationItem(
+                        category=category,
+                        status="skipped",
+                        reason="Настройки внешнего браузера не изменяются",
+                    )
+                    for category in categories
+                ),
+                warnings=("Переносимый профиль не применён к attached-сессии",),
+            )
+        else:
+            try:
+                report = await self._call_adapter(
+                    "profile_data",
+                    lambda: self._adapter.apply_profile(lease, profile, strict=True),
+                )
+            except asyncio.CancelledError:
+                raise
+            except BaseException as exc:
+                error = self._translate(exc, "profile_data")
+                if isinstance(error, _ProfileApplicationError):
+                    self._update(profile_report=error.report)
+                    raise
+                if isinstance(error, BrowserSessionProfileError):
+                    raise
+                profile_error = BrowserSessionProfileError(
+                    _safe_profile_error(profile, error),
+                    cause=self._safe_cause(error, "profile_data").model_copy(
+                        update={"message": _safe_profile_error(profile, error)}
+                    ),
+                    operation="profile_data",
+                )
+                raise profile_error from error
+        self._update(profile_report=report)
+        if any(item.status == "failed" for item in report.items):
+            raise BrowserSessionProfileError(
+                "Не удалось применить данные профиля",
+                operation="profile_data",
+            )
 
     async def _install_registered_hooks(self) -> None:
         for token in tuple(self._route_guards):
@@ -360,42 +805,77 @@ class BrowserSession:
         task = asyncio.create_task(self._cleanup_impl("rollback"))
         await self._wait_for_cleanup(task)
 
-    async def _close_impl(self) -> None:
-        await self._emit("closing")
-        await self._cleanup_impl("close")
-        self._update(
-            state="closed",
-            connected=False,
-            health="disconnected",
-            cleanup_errors=tuple(self._cleanup_errors),
-        )
-        await self._emit("closed")
+    async def _begin_terminal(
+        self,
+        phase: Literal["close", "detach"],
+    ) -> asyncio.Task[None] | None:
+        async with self._lock:
+            if phase == "detach":
+                if self.state == "closed":
+                    return None
+                if self.state == "failed":
+                    raise BrowserSessionClosedError("Сессия завершилась неуспешно")
+                if self._status.connection_mode != "attach":
+                    raise UnsupportedProviderCapabilityError(
+                        "detach доступен только для attached-сессии",
+                        operation="detach",
+                        capabilities=self._status.capabilities.report(
+                            self.config.provider,
+                            "detach",
+                            supported=False,
+                        ),
+                    )
+            elif self.state in {"closed", "failed"}:
+                return None
+            if self._cleanup_task is None:
+                self._update(state="closing")
+                self._cleanup_task = asyncio.create_task(self._close_impl(phase))
+            return self._cleanup_task
 
-    async def _cleanup_impl(self, phase: Literal["rollback", "close"]) -> None:
-        for cleanup in reversed(tuple(self._native_cleanups.values())):
-            await self._run_cleanup("native_hook", cleanup)
-        self._native_cleanups.clear()
-
-        context = CleanupContext(
-            phase="rollback" if phase == "rollback" else "close",
-            provider=self.config.provider,
-            ownership=self._status.ownership,
-            error_type=self._startup_error_type,
-        )
-        for hook in reversed(tuple(self._cleanup_hooks.values())):
-            await self._run_cleanup("cleanup_hook", partial(hook, context))
-        self._cleanup_hooks.clear()
-        await self._resources.cleanup(self._cleanup_errors)
-
-    async def _run_cleanup(self, label: str, cleanup: Cleanup) -> None:
+    async def _close_impl(self, phase: Literal["close", "detach"]) -> None:
         try:
-            result = cleanup()
-            if inspect.isawaitable(result):
-                await result
-        except BaseException as exc:
-            message = f"{label}: {safe_message(exc)}"
-            self._cleanup_errors.append(message)
-            logger.warning("Ошибка %s: %s", label, safe_message(exc))
+            await self._emit("closing")
+        finally:
+            try:
+                await self._cleanup_impl(phase)
+            finally:
+                self._update(
+                    state="closed",
+                    connected=False,
+                    health="disconnected",
+                    cleanup_errors=tuple(self._cleanup_errors),
+                    cleanup_issues=tuple(self._cleanup_issues),
+                    cleanup_complete=self._cleanup_complete,
+                    possible_resource_leak=not self._cleanup_complete,
+                )
+                await self._emit("closed")
+
+    async def _cleanup_impl(self, phase: Literal["rollback", "close", "detach"]) -> None:
+        runner = CleanupRunner(timeout=self.config.close_timeout)
+        self._cleanup_timed_out = False
+        try:
+            for cleanup in reversed(tuple(self._native_cleanups.values())):
+                await runner.run("native_hook", cleanup)
+            self._native_cleanups.clear()
+
+            context = CleanupContext(
+                phase=phase,
+                provider=self.config.provider,
+                ownership=self._status.ownership,
+                error_type=self._startup_error_type,
+            )
+            for hook in reversed(tuple(self._cleanup_hooks.values())):
+                await runner.run("cleanup_hook", partial(hook, context))
+            self._cleanup_hooks.clear()
+            await self._resources.cleanup([], runner=runner)
+        finally:
+            self._cleanup_issues.extend(runner.issues)
+            self._cleanup_errors.extend(runner.errors)
+            self._cleanup_timed_out = runner.timed_out
+            self._cleanup_complete = runner.cleanup_complete
+            if not runner.cleanup_complete:
+                warning = "Cleanup не завершён полностью; возможна утечка ресурсов"
+                self._update(warnings=(*self._status.warnings, warning))
 
     async def _emit(
         self,
@@ -409,8 +889,8 @@ class BrowserSession:
             kind=kind,
             sequence=self._event_sequence,
             state=self.state,
-            message=message,
-            url=url,
+            message=safe_message(message) if message is not None else None,
+            url=self._safe_url(url),
         )
         blocking = {"opening", "ready", "navigation_started", "navigation_succeeded"}
         for observer in tuple(self._observers.values()):
@@ -433,6 +913,141 @@ class BrowserSession:
     ) -> HookToken:
         self._hook_counter += 1
         return HookToken(value=self._hook_counter, kind=kind)
+
+    def _require_ready_lease(self) -> AdapterLease:
+        if self.state != "ready" or self._lease is None:
+            raise BrowserSessionClosedError("Сессия не готова к выполнению операции")
+        return self._lease
+
+    def _ensure_capability(self, operation: CapabilityOperation) -> None:
+        capabilities = self._status.capabilities
+        if getattr(capabilities, operation, False) is not True:
+            report = capabilities.report(
+                self.config.provider,
+                operation,
+                supported=False,
+                required=(operation,),
+            )
+            raise UnsupportedProviderCapabilityError(
+                f"Провайдер {self.config.provider} не поддерживает {operation}",
+                operation=operation,
+                capabilities=report,
+            )
+
+    def _validate_request_mode(self, request: SessionOpenRequest) -> None:
+        if self.config.mode == "launch" and request.connection_mode != "launch":
+            raise BrowserSessionConfigurationError("Адаптер нарушил семантику mode='launch'")
+        if self.config.mode == "attach" and request.connection_mode != "attach":
+            raise BrowserSessionConfigurationError("Адаптер нарушил семантику mode='attach'")
+        if self.config.temporary_profile and request.connection_mode != "launch":
+            raise BrowserSessionConfigurationError("temporary_profile несовместим с attach")
+
+    def _validate_ownership_intent(self, request: SessionOpenRequest) -> None:
+        if self.config.temporary_profile and not request.ownership_intent.profile_directory:
+            raise BrowserSessionError(
+                "Адаптер потерял владение временным профилем",
+                code="provider_contract_violation",
+            )
+
+    def _validate_lease(self, lease: AdapterLease, request: SessionOpenRequest) -> None:
+        for field_name in ResourceOwnership.model_fields:
+            intended = getattr(request.ownership_intent, field_name)
+            actual = getattr(lease.ownership, field_name)
+            if intended != actual:
+                raise BrowserSessionError(
+                    f"Адаптер нарушил ownership-контракт: {field_name}",
+                    code="provider_contract_violation",
+                )
+
+    async def _call_adapter(
+        self,
+        operation: CapabilityOperation,
+        callback: Callable[[], Awaitable[_T]],
+        *,
+        timeout: float | None = None,
+    ) -> _T:
+        try:
+            if timeout is None:
+                return await callback()
+            return await asyncio.wait_for(callback(), timeout=timeout)
+        except BaseException as exc:
+            error = self._translate(exc, operation)
+            if error is exc:
+                raise
+            raise error from exc
+
+    def _translate(
+        self,
+        exc: BaseException,
+        operation: CapabilityOperation,
+    ) -> BaseException:
+        if isinstance(exc, asyncio.CancelledError):
+            return exc
+        return translate_backend_error(
+            exc,
+            provider=self.config.provider,
+            operation=operation,
+        )
+
+    def _safe_cause(
+        self,
+        exc: BaseException,
+        operation: CapabilityOperation,
+    ) -> SafeCause:
+        if isinstance(exc, BrowserStealthError) and exc.cause is not None:
+            return exc.cause
+        if isinstance(exc, BrowserStealthError):
+            return SafeCause(
+                code=exc.code,
+                kind=exc.kind,
+                retryable=exc.retryable,
+                message=exc.message,
+                operation=operation,
+                error_type=type(exc).__name__,
+            )
+        return SafeCause(
+            code="browser_session_error",
+            kind="unknown",
+            retryable=False,
+            message=f"{type(exc).__name__}: ошибка операции {operation}",
+            operation=operation,
+            error_type=type(exc).__name__,
+        )
+
+    def _normalize_proxy(self) -> ProxyConfig | None:
+        if self.config.proxy is None:
+            return None
+        try:
+            return parse_proxy(self.config.proxy)
+        except Exception as exc:
+            raise BrowserSessionConfigurationError(safe_message(exc)) from exc
+
+    def _startup_operation(self) -> CapabilityOperation:
+        return "attach" if self.config.mode == "attach" else "launch"
+
+    @staticmethod
+    def _safe_url(url: str | None) -> str | None:
+        if url is None:
+            return None
+        sanitized = safe_url(url)
+        try:
+            parsed = urlsplit(sanitized)
+        except ValueError:
+            return sanitized
+        return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
+
+    @staticmethod
+    def _safe_endpoint(endpoint: CDPEndpoint | None) -> CDPEndpoint | None:
+        if endpoint is None:
+            return None
+        return replace(
+            endpoint,
+            websocket_url=BrowserSession._safe_url(endpoint.websocket_url),
+        )
+
+    @staticmethod
+    def _coerce_profile_dir(value: object) -> Path | None:
+        return Path(value) if isinstance(value, (str, Path)) else None
 
     def _update(self, **changes: Any) -> None:
         self._status = self._status.model_copy(update=changes)

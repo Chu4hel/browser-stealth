@@ -28,19 +28,25 @@ pip install "browser-stealth[all]"
 
 ## Управляемая сессия браузера
 
-`BrowserSession` объединяет запуск, CDP-attach, выбор режима `launch / attach / auto`,
-proxy-наследование и безопасное закрытие для nodriver, Playwright, Selenium, Camoufox и BiDi.
+`BrowserSession` управляет lifecycle браузера для nodriver, Playwright, Selenium, Camoufox и BiDi. Импорт доступен из `browser_stealth` или `browser_stealth.session`; BiDi управляет протокольной сессией, а не запускает браузерный процесс.
+
+`BrowserSession.open(...)` только валидирует конфигурацию. `async with` вызывает `start()` при входе и `close()` при выходе; ошибка запуска выполняет rollback, а повторный `close()` идемпотентен.
 
 --8<-- "examples/quickstart_browser_session.py"
 
-В `auto` сессия сначала ищет подтверждённый CDP endpoint профиля и подключается к нему;
-только окончательный `not_found` приводит к owned launch. При `attach` внешний Chromium
-не завершается: закрывается только CDP-соединение. Owned-браузер закрывается, `close()`
-идемпотентен, а ошибка startup выполняет rollback.
+В состоянии `ready` свойства `session.native` и `session.context` возвращают provider-native объект только при соответствующей capability. Они доступны только для чтения и не создают и не закрывают ресурсы. `await session.new_page()` создаёт страницу, а `await session.pages()` возвращает кортеж страниц; оба метода также требуют capability (см. [API](api.md)).
 
-Переданный при `attach` proxy не применяяется к чужому браузеру: статус сообщает
-`proxy.source == "inherited"` и добавляет предупреждение. Изменение antidetect-состояния
-внешнего браузера требует явного `configure_attached=True`.
+Для nodriver и Playwright `auto` предсказуемо выбирает режим:
+
+1. явный `endpoint` — attach без discovery;
+2. иначе при `allow_discovery=True` и заданном `profile_dir` — поиск CDP только для этого профиля;
+3. подтверждённый endpoint — attach, неоднозначный результат — ошибка, отсутствие endpoint — owned launch (без `profile_dir` используется эфемерный профиль провайдера).
+
+`attach` без endpoint разрешает только такой discovery и не переходит к launch при `not_found`. Особенности Selenium, Camoufox и BiDi перечислены в [матрице провайдеров](api.md).
+
+Закрытие или `detach()` attached-сессии не завершает внешний браузер; `detach()` доступен только для attached-сессии. Owned-ресурсы закрываются вместе с сессией. Переданный при attach proxy не применяется к чужому браузеру: статус сообщает `proxy.source == "inherited"`. Изменение antidetect-состояния или применение `profile_data` к внешнему браузеру требуют явного `configure_attached=True`. Временный профиль и его удаление описаны в [profiles.md](profiles.md).
+
+`status()` возвращает кэшированный снимок без сетевого запроса. `refresh()` явно проверяет связь без reconnect; при подтверждённой потере связи сессия переходит в терминальное `disconnected`. `close_timeout` ограничивает весь cleanup одним дедлайном. После закрытия проверяйте `cleanup_complete`, `cleanup_issues` и `possible_resource_leak`: незавершённый cleanup (таймаут или отмена) отмечается `cleanup_complete=False` и `possible_resource_leak=True`, а обычные ошибки перечисляются в `cleanup_issues` и могут присутствовать при `cleanup_complete=True`.
 
 ---
 

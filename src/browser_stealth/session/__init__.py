@@ -1,5 +1,30 @@
 """Управляемые браузерные сессии."""
 
+from browser_stealth.antidetect.plan import (
+    AntidetectApplyReport,
+    AntidetectPlan,
+    build_antidetect_plan,
+)
+from browser_stealth.errors import (
+    CapabilityOperation,
+    CapabilityReport,
+    CleanupIssue,
+    ErrorKind,
+    JSONValue,
+    SafeCause,
+)
+from browser_stealth.exceptions import (
+    BrowserSessionAntidetectError,
+    BrowserSessionClosedError,
+    BrowserSessionConfigurationError,
+    BrowserSessionDisconnectedError,
+    BrowserSessionError,
+    BrowserSessionProfileError,
+    BrowserSessionTimeoutError,
+    BrowserStealthError,
+    NavigationDeniedError,
+    UnsupportedProviderCapabilityError,
+)
 from browser_stealth.session.core import BrowserSession
 from browser_stealth.session.hooks import (
     BrowserSessionEvent,
@@ -28,16 +53,32 @@ from browser_stealth.session.models import (
 )
 
 __all__ = [
+    "AntidetectApplyReport",
+    "AntidetectPlan",
     "BrowserMode",
     "BrowserProvider",
     "BrowserSession",
+    "BrowserSessionAntidetectError",
+    "BrowserSessionClosedError",
     "BrowserSessionConfig",
+    "BrowserSessionConfigurationError",
+    "BrowserSessionDisconnectedError",
+    "BrowserSessionError",
     "BrowserSessionEvent",
+    "BrowserSessionProfileError",
     "BrowserSessionState",
     "BrowserSessionStatus",
+    "BrowserSessionTimeoutError",
+    "BrowserStealthError",
+    "CapabilityOperation",
+    "CapabilityReport",
     "CleanupContext",
     "CleanupHook",
+    "CleanupIssue",
+    "ErrorKind",
     "HookToken",
+    "JSONValue",
+    "NavigationDeniedError",
     "NavigationRequest",
     "NavigationResult",
     "Observer",
@@ -49,5 +90,8 @@ __all__ = [
     "RouteDecision",
     "RouteGuard",
     "RouteInterception",
+    "SafeCause",
+    "UnsupportedProviderCapabilityError",
     "WaitUntil",
+    "build_antidetect_plan",
 ]

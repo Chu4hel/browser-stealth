@@ -40,6 +40,7 @@ from .antidetect.flags import (
     raise_for_unsupported_flags,
     sanitize_browser_args,
 )
+from .antidetect.plan import AntidetectApplyReport, AntidetectPlan, build_antidetect_plan
 from .bidi.capabilities import (
     BiDiCapabilityReport,
     BiDiOperationReport,
@@ -73,10 +74,22 @@ from .crypto import (
     inspect_portable_envelope,
 )
 from .env import LOCAL_NO_PROXY_HOSTS, ensure_local_no_proxy
+from .errors import (
+    CapabilityOperation,
+    CapabilityReport,
+    CleanupIssue,
+    ErrorKind,
+    JSONValue,
+    SafeCause,
+)
 from .exceptions import (
+    BrowserSessionAntidetectError,
     BrowserSessionClosedError,
     BrowserSessionConfigurationError,
+    BrowserSessionDisconnectedError,
     BrowserSessionError,
+    BrowserSessionProfileError,
+    BrowserSessionTimeoutError,
     BrowserStealthError,
     ClickInterceptedError,
     InspectionError,
@@ -140,7 +153,12 @@ from .launchers.nodriver import (
     resolve_profile_dir,
 )
 from .profiles.manager import ProfileManager
-from .profiles.models import BrowserProfile
+from .profiles.models import (
+    BrowserProfile,
+    ProfileApplicationCategory,
+    ProfileApplicationItem,
+    ProfileApplicationReport,
+)
 from .proxy.models import ProxyConfig, ProxyHealthResult
 from .proxy.parser import parse_proxy
 from .proxy.pool import ProxyPool
@@ -177,7 +195,9 @@ __all__ = [
     "ANTIDETECT_JS_SCRIPT",
     "LOCAL_NO_PROXY_HOSTS",
     "UNSUPPORTED_CHROMIUM_FLAGS",
+    "AntidetectApplyReport",
     "AntidetectConfig",
+    "AntidetectPlan",
     "BehavioralProfile",
     "BezierCurveGenerator",
     "BiDiCapabilityReport",
@@ -190,25 +210,34 @@ __all__ = [
     "BrowserProfile",
     "BrowserProvider",
     "BrowserSession",
+    "BrowserSessionAntidetectError",
     "BrowserSessionClosedError",
     "BrowserSessionConfig",
     "BrowserSessionConfigurationError",
+    "BrowserSessionDisconnectedError",
     "BrowserSessionError",
     "BrowserSessionEvent",
+    "BrowserSessionProfileError",
     "BrowserSessionState",
     "BrowserSessionStatus",
+    "BrowserSessionTimeoutError",
     "BrowserStealthError",
     "CDPEndpoint",
+    "CapabilityOperation",
+    "CapabilityReport",
     "CaptchaSnapshot",
     "CleanupContext",
     "CleanupHook",
+    "CleanupIssue",
     "ClickInterceptedError",
     "ClickResult",
     "ClickStatus",
+    "ErrorKind",
     "FlagPolicy",
     "FormQuestion",
     "HookToken",
     "InspectionError",
+    "JSONValue",
     "JitterDelayGenerator",
     "KdfName",
     "KeyboardTypoGenerator",
@@ -218,6 +247,9 @@ __all__ = [
     "Observer",
     "OptionalDependencyError",
     "PortableEnvelopeInfo",
+    "ProfileApplicationCategory",
+    "ProfileApplicationItem",
+    "ProfileApplicationReport",
     "ProfileManager",
     "ProfileWarmer",
     "ProviderCapabilities",
@@ -232,6 +264,7 @@ __all__ = [
     "RouteDecision",
     "RouteGuard",
     "RouteInterception",
+    "SafeCause",
     "SyncProfileWarmer",
     "TouchGestureGenerator",
     "TouchPoint",
@@ -258,6 +291,7 @@ __all__ = [
     "audit_selectors",
     "bidi",
     "bidi_session",
+    "build_antidetect_plan",
     "camoufox",
     "captcha",
     "captcha_snapshot",

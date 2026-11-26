@@ -17,6 +17,7 @@
 | Антидетект | `AntidetectConfig`, `apply_antidetect_playwright`, `apply_antidetect_nodriver`, `apply_antidetect_selenium`, `FlagPolicy`, `UnsupportedBrowserFlagError` |
 | Поведение | `WindMouseGenerator`, `BezierCurveGenerator`, `VirtualCursor`, `click`, `async_type_text`, `estimate_typing_duration`, `ProfileWarmer` |
 | Запуск | `launch_nodriver`, `nodriver_session`, `resolve_profile_dir`, `discover_active_cdp_endpoint` |
+| Сессии | `BrowserSession`, `BrowserSessionConfig`, `BrowserSessionStatus`, `NavigationRequest`, `NavigationResult`, `RouteDecision` |
 | Профили и прокси | `BrowserProfile`, `ProfileManager`, `ProxyConfig`, `ProxyPool`, `parse_proxy` |
 | Инспекция и ошибки | `async_find_cascade`, `audit_selectors`, `collect_page_failure_context`, `InspectionError` |
 | BiDi | `BiDiClient`, `BiDiSession`, `bidi_session`, `get_bidi_capability_report`; `apply_antidetect_bidi` доступен только из `browser_stealth.bidi` |
@@ -64,7 +65,7 @@
 
 ---
 
-## 4. Подпакет `browser_stealth.launchers`
+## 4. Запуск и управляемые сессии
 
 | Имя | Описание |
 |---|---|
@@ -82,6 +83,59 @@
 | `NavigationResult` | Нормализованный результат `goto()` с final URL и wait semantics |
 | `RouteDecision` | Разрешение или запрет навигации из route guard |
 | `verify_cdp_endpoint` | Проверка CDP через `/json/version` |
+
+### BrowserSession
+
+`BrowserSession` и связанные модели импортируются из `browser_stealth.session` или корневого фасада, а не из `browser_stealth.launchers`.
+
+| API | Контракт |
+|---|---|
+| `BrowserSession.open(...)` | Валидирует конфигурацию без запуска браузера; основные группы параметров — провайдер/режим, профиль, proxy, таймауты и ownership |
+| `await session.start()`, `async with` | Открывает сессию; при ошибке выполняет rollback; повторный успешный `start()` безопасен |
+| `await session.new_page()` | Создаёт provider-native страницу и делает её текущей для `goto()`; требует `capabilities.new_page` |
+| `await session.pages()` | Возвращает кортеж текущих provider-native страниц; требует `capabilities.pages` |
+| `session.native`, `session.context` | Read-only свойства для `ready`; требуют `native` и `native_context` соответственно и не создают и не закрывают ресурсы |
+| `await session.goto(...)` | Применяет route guards и возвращает `NavigationResult` с безопасными URL и семантикой ожидания |
+| `await session.status()` | Кэшированный `BrowserSessionStatus` без сетевого запроса |
+| `await session.refresh()` | Явная проверка связи без reconnect; подтверждённая потеря переводит сессию в терминальное `disconnected` |
+| `await session.detach()` | Завершает только attached-сессию, не завершая внешний браузер |
+| `await session.close()` | Идемпотентно освобождает owned-ресурсы; attached-браузер не завершается |
+
+Все встроенные провайдеры объявляют `new_page` и `pages`; возвращаемые объекты остаются provider-native (вкладки, страницы, window handles или BiDi contexts). `native` доступен всем провайдерам, `context` — Playwright и Camoufox.
+
+`BrowserSessionStatus` содержит `state` (`new`, `opening`, `ready`, `disconnected`, `closing`, `closed`, `failed`), `connection_mode`, `ownership`, endpoint без секретов, proxy без credentials, capabilities, warnings и отчёты. `close_timeout` задаёт общий дедлайн cleanup. После закрытия `cleanup_issues` перечисляет структурированные сбои, `cleanup_complete=False` означает незавершённый cleanup (таймаут или отмену), а `possible_resource_leak=True` предупреждает о возможной утечке; обычные ошибки могут присутствовать и при `cleanup_complete=True`.
+
+### Матрица провайдеров
+
+| Возможность | Playwright | nodriver | Selenium | Camoufox | BiDi |
+|---|---|---|---|---|---|
+| Owned launch | да | да | да | да | нет |
+| Attach | CDP | CDP | driver | нет | endpoint/driver |
+| Persistent profile | да | да | да | да | нет |
+| Proxy при launch | да | да | да | да | нет |
+| Новые страницы | да | да | да | да | да |
+| Текущие страницы | `Page` | `Tab` | window handles | `Page` | context records |
+| Нативный context | да | нет | нет | да | нет |
+| Native escape hatch | да | да | да | да | да |
+| Rollback | да | да | да | да | да |
+
+- **nodriver и Playwright**: owned launch и CDP attach; `auto` использует явный endpoint, затем profile-scoped discovery и только затем owned launch.
+- **Selenium**: `auto` с переданным `driver` означает borrowed attach, без driver — owned launch; `launch` с driver отклоняется, `attach` требует driver.
+- **Camoufox**: `auto` и `launch` выполняют owned launch; `attach` не поддерживается.
+- **BiDi**: не запускает браузерный процесс; `auto`/`attach` подключаются к существующей pre-associated `/session/{id}` или Selenium driver. `launch` и непривязанный `/session` отклоняются; close закрывает только свой WebSocket.
+
+### Структурированные диагностические контракты
+
+| Модель | Где находится и что содержит |
+|---|---|
+| `SafeCause` | `browser_stealth.errors`: версия схемы, код, категорию, retryability, безопасное сообщение, операцию и тип ошибки; используется в `status.last_error` |
+| `CapabilityReport` | `browser_stealth.errors`: provider, operation, supported, required и missing; доступен как `.capabilities` у `UnsupportedProviderCapabilityError` |
+| `CleanupIssue` | `browser_stealth.errors`: label, code, безопасное сообщение, error_type и retryable для одного сбоя cleanup |
+| `AntidetectPlan` | `browser_stealth.antidetect.plan`: источник (`fingerprint`/`explicit`), итоговый config, launch/context options, init scripts, post-launch checks, required capabilities и warnings |
+| `AntidetectApplyReport` | `browser_stealth.antidetect.plan`: `applied`/`skipped`/`failed`, warnings и reason; находится в `status.antidetect_report` |
+| `ProfileApplicationReport` | `browser_stealth.profiles.models`: статусы категорий cookies/storage/headers без их значений; находится в `status.profile_report` |
+
+`BrowserStealthError.to_dict()` сериализует безопасную диагностику схемы 1 с необязательными `cause` и `capabilities`; сырые backend-исключения остаются только в `__cause__`. `build_antidetect_plan(...)` принимает либо `fingerprint`, либо `antidetect`, но не оба одновременно.
 
 ---
 

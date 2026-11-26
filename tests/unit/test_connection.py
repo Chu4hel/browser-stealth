@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from enum import Enum
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -131,6 +132,29 @@ async def test_ping_browser_tab_returns_true_for_working_tab() -> None:
 async def test_ping_browser_tab_returns_false_for_dead_tab() -> None:
     """CDP-пинг возвращает False, если вкладка не отвечает."""
     assert await ping_browser_tab(None) is False
+
+
+@pytest.mark.asyncio
+async def test_ping_browser_tab_timeout_mode_preserves_legacy_default() -> None:
+    """По умолчанию timeout остаётся False, strict-режим его пробрасывает."""
+    tab = _tab()
+
+    async def hang(_expression: str) -> int:
+        await asyncio.Event().wait()
+        return 2
+
+    tab.evaluate = AsyncMock(side_effect=hang)
+    browser = SimpleNamespace(
+        _process=None,
+        stopped=True,
+        socket=None,
+        main_tab=tab,
+        tabs=[tab],
+    )
+
+    assert await ping_browser_tab(browser, timeout=0.01) is False
+    with pytest.raises(asyncio.TimeoutError):
+        await ping_browser_tab(browser, timeout=0.01, raise_on_timeout=True)
 
 
 def test_extract_cdp_endpoint_from_config_and_websocket() -> None:

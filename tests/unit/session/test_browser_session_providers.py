@@ -11,8 +11,24 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from browser_stealth.antidetect.config import AntidetectConfig
-from browser_stealth.launchers._cdp_discovery import CDPEndpoint, discover_cdp_connection
+from browser_stealth.exceptions import (
+    BrowserSessionConfigurationError,
+    BrowserSessionError,
+    UnsupportedProviderCapabilityError,
+)
+from browser_stealth.launchers._cdp_discovery import (
+    CDPDiscoveryResult,
+    CDPEndpoint,
+    discover_cdp_connection,
+)
+from browser_stealth.profiles.models import BrowserProfile
 from browser_stealth.proxy.models import ProxyConfig
+from browser_stealth.session import BrowserSession
+from browser_stealth.session._common import (
+    configured_proxy_status,
+    inherited_proxy_status,
+    prepare_cdp_request,
+)
 from browser_stealth.session._providers.bidi import BiDiAdapter
 from browser_stealth.session._providers.camoufox import CamoufoxAdapter
 from browser_stealth.session._providers.nodriver import NodriverAdapter
@@ -23,10 +39,11 @@ from browser_stealth.session.models import (
     BrowserProvider,
     BrowserSessionConfig,
     ConnectionMode,
+    ProviderCapabilities,
     ProxyStatus,
     ResourceOwnership,
 )
-from browser_stealth.session.protocol import SessionOpenRequest
+from browser_stealth.session.protocol import AdapterLease, SessionOpenRequest
 
 
 def request_for(
@@ -54,6 +71,381 @@ def request_for(
         proxy=proxy,
         proxy_status=ProxyStatus(source="inherited" if connection_mode == "attach" else "none"),
     )
+
+
+_COMMON_CAPABILITIES = {
+    "new_page": True,
+    "pages": True,
+    "native": True,
+    "refresh": True,
+    "rollback": True,
+}
+
+
+@pytest.mark.parametrize(
+    ("provider", "adapter", "specific"),
+    [
+        pytest.param(
+            "playwright",
+            PlaywrightAdapter(),
+            {
+                "launch": True,
+                "attach": True,
+                "cdp": True,
+                "persistent_profile": True,
+                "launch_proxy": True,
+                "route_interception": "request",
+                "wait_modes": ("none", "commit", "domcontentloaded", "load", "network_idle"),
+                "waits_exact": True,
+                "native_context": True,
+                "profile_data": True,
+                "antidetect": True,
+            },
+            id="playwright",
+        ),
+        pytest.param(
+            "nodriver",
+            NodriverAdapter(),
+            {
+                "launch": True,
+                "attach": True,
+                "cdp": True,
+                "persistent_profile": True,
+                "launch_proxy": True,
+                "route_interception": "top_level",
+                "wait_modes": ("load",),
+                "waits_exact": False,
+                "native_context": False,
+                "profile_data": True,
+                "antidetect": True,
+            },
+            id="nodriver",
+        ),
+        pytest.param(
+            "selenium",
+            SeleniumAdapter(),
+            {
+                "launch": True,
+                "attach": True,
+                "persistent_profile": True,
+                "launch_proxy": True,
+                "route_interception": "top_level",
+                "wait_modes": ("none", "load"),
+                "waits_exact": False,
+                "native_context": False,
+                "profile_data": True,
+                "antidetect": True,
+            },
+            id="selenium",
+        ),
+        pytest.param(
+            "camoufox",
+            CamoufoxAdapter(),
+            {
+                "launch": True,
+                "persistent_profile": True,
+                "launch_proxy": True,
+                "route_interception": "top_level",
+                "wait_modes": ("none", "commit", "domcontentloaded", "load", "network_idle"),
+                "waits_exact": True,
+                "native_context": True,
+                "profile_data": True,
+                "antidetect": True,
+            },
+            id="camoufox",
+        ),
+        pytest.param(
+            "bidi",
+            BiDiAdapter(),
+            {
+                "attach": True,
+                "bidi": True,
+                "route_interception": "top_level",
+                "wait_modes": ("none", "commit", "domcontentloaded", "load"),
+                "waits_exact": False,
+                "native_context": False,
+                "profile_data": False,
+                "antidetect": False,
+            },
+            id="bidi",
+        ),
+    ],
+)
+def test_provider_capability_matrix_is_exact(
+    provider: BrowserProvider,
+    adapter: PlaywrightAdapter | NodriverAdapter | SeleniumAdapter | CamoufoxAdapter | BiDiAdapter,
+    specific: dict[str, object],
+) -> None:
+    expected = ProviderCapabilities(**_COMMON_CAPABILITIES, **specific)
+
+    assert provider in {"playwright", "nodriver", "selenium", "camoufox", "bidi"}
+    assert adapter.capabilities() == expected
+
+
+@pytest.mark.asyncio
+async def test_explicit_endpoint_has_priority_over_discovery(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = CDPEndpoint(host="127.0.0.1", port=9333, verified=True, profile_verified=True)
+    discover = MagicMock(side_effect=AssertionError("Discovery не должен вызываться"))
+    monkeypatch.setattr("browser_stealth.session._common.discover_cdp_connection", discover)
+
+    request = await prepare_cdp_request(
+        BrowserSessionConfig(
+            provider="playwright",
+            mode="auto",
+            profile_dir=tmp_path,
+            endpoint=endpoint,
+        ),
+        None,
+        PlaywrightAdapter().capabilities(),
+    )
+
+    assert request.connection_mode == "attach"
+    assert request.endpoint is not None
+    assert request.endpoint.host == endpoint.host
+    assert request.endpoint.port == endpoint.port
+    assert request.endpoint.profile_dir == tmp_path.resolve()
+    assert request.ownership_intent == ResourceOwnership(transport=True, driver_runtime=True)
+    discover.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_auto_without_discovery_launches_without_network_search(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    discover = MagicMock(side_effect=AssertionError("Discovery запрещён"))
+    monkeypatch.setattr("browser_stealth.session._common.discover_cdp_connection", discover)
+
+    request = await prepare_cdp_request(
+        BrowserSessionConfig(
+            provider="playwright",
+            mode="auto",
+            profile_dir=tmp_path,
+            allow_discovery=False,
+        ),
+        None,
+        PlaywrightAdapter().capabilities(),
+    )
+
+    assert request.connection_mode == "launch"
+    assert request.endpoint is None
+    discover.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_auto_without_profile_is_ephemeral_owned_launch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    discover = MagicMock(side_effect=AssertionError("Без профиля discovery не нужен"))
+    monkeypatch.setattr("browser_stealth.session._common.discover_cdp_connection", discover)
+
+    request = await prepare_cdp_request(
+        BrowserSessionConfig(provider="playwright", mode="auto"),
+        None,
+        PlaywrightAdapter().capabilities(),
+    )
+
+    assert request.connection_mode == "launch"
+    assert request.ownership_intent.browser_process is True
+    assert request.ownership_intent.profile_directory is False
+    discover.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_attach_not_found_never_falls_back_to_launch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "browser_stealth.session._common.discover_cdp_connection",
+        MagicMock(return_value=CDPDiscoveryResult(status="not_found")),
+    )
+
+    with pytest.raises(BrowserSessionConfigurationError, match="не найден"):
+        await prepare_cdp_request(
+            BrowserSessionConfig(provider="playwright", mode="attach", profile_dir=tmp_path),
+            None,
+            PlaywrightAdapter().capabilities(),
+        )
+
+
+@pytest.mark.asyncio
+async def test_auto_uncertain_discovery_is_structured_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "browser_stealth.session._common.discover_cdp_connection",
+        MagicMock(
+            return_value=CDPDiscoveryResult(
+                status="uncertain",
+                reason="Порт не подтверждён для профиля",
+            )
+        ),
+    )
+
+    with pytest.raises(BrowserSessionError, match="не подтверждён") as raised:
+        await prepare_cdp_request(
+            BrowserSessionConfig(provider="playwright", mode="auto", profile_dir=tmp_path),
+            None,
+            PlaywrightAdapter().capabilities(),
+        )
+
+    assert raised.value.code == "cdp_discovery_uncertain"
+
+
+@pytest.mark.asyncio
+async def test_locked_auto_profile_without_endpoint_cannot_launch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "browser_stealth.session._common.discover_cdp_connection",
+        MagicMock(return_value=CDPDiscoveryResult(status="not_found", profile_locked=True)),
+    )
+    monkeypatch.setattr("browser_stealth.session._common.is_profile_locked", lambda _path: True)
+
+    with pytest.raises(BrowserSessionError, match="заблокирован"):
+        await prepare_cdp_request(
+            BrowserSessionConfig(provider="playwright", mode="auto", profile_dir=tmp_path),
+            None,
+            PlaywrightAdapter().capabilities(),
+        )
+
+
+@pytest.mark.asyncio
+async def test_locked_attach_profile_with_confirmed_endpoint_is_allowed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = CDPEndpoint(host="127.0.0.1", port=9333, verified=True, profile_verified=True)
+    monkeypatch.setattr(
+        "browser_stealth.session._common.discover_cdp_connection",
+        MagicMock(
+            return_value=CDPDiscoveryResult(
+                status="found",
+                endpoint=endpoint,
+                profile_locked=True,
+            )
+        ),
+    )
+    monkeypatch.setattr("browser_stealth.session._common.is_profile_locked", lambda _path: True)
+
+    request = await prepare_cdp_request(
+        BrowserSessionConfig(provider="playwright", mode="attach", profile_dir=tmp_path),
+        None,
+        PlaywrightAdapter().capabilities(),
+    )
+
+    assert request.connection_mode == "attach"
+    assert request.endpoint == endpoint
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("adapter", [PlaywrightAdapter(), CamoufoxAdapter()])
+async def test_playwright_compatible_pages_are_native_objects(adapter: object) -> None:
+    first = object()
+    created = object()
+    context = MagicMock(pages=[first])
+    context.new_page = AsyncMock(return_value=created)
+    lease = AdapterLease(native=context, context=context, page=first)
+
+    assert await adapter.pages(lease) == (first,)
+    assert await adapter.new_page(lease) is created
+    context.new_page.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_nodriver_pages_are_native_tabs() -> None:
+    first = object()
+    created = object()
+    browser = MagicMock(tabs=[first])
+    browser.get = AsyncMock(return_value=created)
+    lease = AdapterLease(native=browser, page=first)
+
+    assert await NodriverAdapter().pages(lease) == (first,)
+    assert await NodriverAdapter().new_page(lease) is created
+    browser.get.assert_awaited_once_with("about:blank", new_tab=True)
+
+
+@pytest.mark.asyncio
+async def test_selenium_pages_are_window_handles() -> None:
+    driver = MagicMock(window_handles=["window-1"])
+    driver.current_window_handle = "window-2"
+    worker = MagicMock()
+    worker.run = AsyncMock(side_effect=lambda function: function())
+    lease = AdapterLease(native=driver, provider_state={"worker": worker})
+    adapter = SeleniumAdapter()
+
+    assert await adapter.pages(lease) == ("window-1",)
+    assert await adapter.new_page(lease) == "window-2"
+    driver.switch_to.new_window.assert_called_once_with("tab")
+
+
+@pytest.mark.asyncio
+async def test_bidi_pages_are_context_records_and_new_page_is_identifier() -> None:
+    contexts = [{"context": "context-1", "topLevelTraversalId": "traversal-1"}]
+    session = MagicMock()
+    session.get_contexts = AsyncMock(return_value=contexts)
+    session.new_tab = AsyncMock(return_value="context-2")
+    lease = AdapterLease(native=session)
+    adapter = BiDiAdapter()
+
+    assert await adapter.pages(lease) == tuple(contexts)
+    assert await adapter.new_page(lease) == "context-2"
+    session.new_tab.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_bidi_profile_is_rejected_before_session_construction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created: list[object] = []
+
+    def unexpected_session(*_args: object, **_kwargs: object) -> object:
+        created.append(object())
+        raise AssertionError("BiDiSession не должен создаваться")
+
+    monkeypatch.setattr(
+        "browser_stealth.session._providers.bidi.BiDiSession",
+        unexpected_session,
+    )
+    session = BrowserSession.open(
+        provider="bidi",
+        mode="attach",
+        endpoint="ws://127.0.0.1:9222/session/external",
+        profile_data=BrowserProfile(),
+    )
+
+    with pytest.raises(UnsupportedProviderCapabilityError) as raised:
+        await session.start()
+
+    assert raised.value.operation == "profile_data"
+    assert created == []
+    assert (await session.status()).state == "failed"
+
+
+def test_authenticated_proxy_status_never_serializes_credentials() -> None:
+    proxy = ProxyConfig(
+        host="proxy.example",
+        port=8080,
+        username="proxy-user-sentinel",
+        password="proxy-password-sentinel",
+    )
+
+    for status in (
+        configured_proxy_status(proxy, method="native"),
+        inherited_proxy_status(proxy),
+    ):
+        serialized = status.model_dump_json()
+        assert "proxy-user-sentinel" not in serialized
+        assert "proxy-password-sentinel" not in serialized
+        summary = status.requested
+        assert summary is not None
+        assert summary.has_auth is True
 
 
 @pytest.mark.asyncio
@@ -93,6 +485,20 @@ async def test_nodriver_owned_launch_uses_managed_cleanup(monkeypatch: pytest.Mo
 
     assert launch.await_args.kwargs["register_lifecycle_cleanup"] is False
     browser.stop.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_nodriver_proxy_launch_intent_owns_proxy_resources() -> None:
+    adapter = NodriverAdapter()
+    proxy = ProxyConfig(host="proxy.example", port=8080)
+
+    request = await adapter.prepare(
+        BrowserSessionConfig(provider="nodriver", mode="launch"),
+        proxy,
+    )
+
+    assert request.connection_mode == "launch"
+    assert request.ownership_intent.proxy_resources is True
 
 
 @pytest.mark.asyncio
@@ -156,7 +562,7 @@ async def test_playwright_launch_failure_stops_driver(
 
 
 @pytest.mark.asyncio
-async def test_bidi_owned_and_borrowed_close_ownership(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_bidi_borrowed_close_only_disconnects(monkeypatch: pytest.MonkeyPatch) -> None:
     created: list[FakeBiDiSession] = []
 
     class FakeBiDiSession:
@@ -172,14 +578,6 @@ async def test_bidi_owned_and_borrowed_close_ownership(monkeypatch: pytest.Monke
     monkeypatch.setattr("browser_stealth.session._providers.bidi.BiDiSession", FakeBiDiSession)
     adapter = BiDiAdapter()
 
-    owned_request = request_for("bidi")
-    owned_request = replace(
-        owned_request,
-        config=owned_request.config.model_copy(update={"endpoint": "ws://localhost/session"}),
-    )
-    owned_lease = await adapter.open(owned_request)
-    await adapter.close(owned_lease)
-
     borrowed_request = request_for("bidi", mode="attach")
     borrowed_request = replace(
         borrowed_request,
@@ -190,10 +588,33 @@ async def test_bidi_owned_and_borrowed_close_ownership(monkeypatch: pytest.Monke
     borrowed_lease = await adapter.open(borrowed_request)
     await adapter.close(borrowed_lease)
 
-    assert created[0].auto_create_session is True
-    assert created[1].auto_create_session is False
+    assert len(created) == 1
+    assert created[0].auto_create_session is False
     created[0].close.assert_awaited_once()
-    created[1].close.assert_awaited_once()
+    assert borrowed_lease.ownership.protocol_session is False
+
+
+@pytest.mark.asyncio
+async def test_bidi_launch_is_rejected_before_side_effects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created: list[object] = []
+
+    class FakeBiDiSession:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            created.append(self)
+
+    monkeypatch.setattr("browser_stealth.session._providers.bidi.BiDiSession", FakeBiDiSession)
+    request = request_for("bidi")
+    request = replace(
+        request,
+        config=request.config.model_copy(update={"endpoint": "ws://localhost/session"}),
+    )
+
+    with pytest.raises(UnsupportedProviderCapabilityError):
+        await BiDiAdapter().open(request)
+
+    assert created == []
 
 
 @pytest.mark.asyncio
@@ -214,6 +635,15 @@ async def test_selenium_borrowed_driver_is_never_quit() -> None:
     driver.quit.assert_not_called()
     assert snapshot.current_url == "about:blank"
     assert lease.ownership.protocol_session is False
+
+
+def test_camoufox_attach_is_capability_error_before_side_effects() -> None:
+    with pytest.raises(UnsupportedProviderCapabilityError) as exc_info:
+        CamoufoxAdapter().validate_config(BrowserSessionConfig(provider="camoufox", mode="attach"))
+
+    assert exc_info.value.operation == "attach"
+    assert exc_info.value.capabilities is not None
+    assert exc_info.value.capabilities.supported is False
 
 
 @pytest.mark.asyncio
@@ -271,6 +701,32 @@ async def test_camoufox_entry_failure_exits_manager(monkeypatch: pytest.MonkeyPa
     manager.__aexit__.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+async def test_selenium_worker_cancelled_wait_is_bounded() -> None:
+    from browser_stealth.session._providers.selenium import _SyncWorker
+
+    started = threading.Event()
+    release = threading.Event()
+    worker = _SyncWorker()
+
+    def blocking_call() -> bool:
+        started.set()
+        return release.wait(timeout=2.0)
+
+    operation = asyncio.create_task(worker.run(blocking_call))
+    assert await asyncio.to_thread(started.wait, 1.0)
+    operation.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await operation
+
+    loop = asyncio.get_running_loop()
+    before = loop.time()
+    assert await worker.wait_cancelled(timeout=0.02) == []
+    assert loop.time() - before < 0.5
+    release.set()
+    await worker.stop()
+
+
 def test_managed_discovery_reports_uncertain_for_unverified_live_port(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -295,3 +751,78 @@ def test_managed_discovery_reports_uncertain_for_unverified_live_port(
     assert result.status == "uncertain"
     assert result.endpoint is not None
     assert result.endpoint.profile_verified is False
+
+
+def test_nodriver_rejects_driver_before_prepare() -> None:
+    """Чужой driver нельзя молча игнорировать в auto-режиме."""
+    with pytest.raises(BrowserSessionConfigurationError, match="driver"):
+        NodriverAdapter().validate_config(
+            BrowserSessionConfig(provider="nodriver", mode="auto", driver=object())
+        )
+
+
+@pytest.mark.asyncio
+async def test_nodriver_connection_check_propagates_ping_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Timeout пинга не превращается в подтверждённый disconnect."""
+    browser = object()
+    ping = AsyncMock(side_effect=TimeoutError())
+    monkeypatch.setattr(
+        "browser_stealth.session._providers.nodriver.check_browser_alive",
+        lambda _browser: True,
+    )
+    monkeypatch.setattr("browser_stealth.session._providers.nodriver.ping_browser_tab", ping)
+
+    with pytest.raises(asyncio.TimeoutError):
+        await NodriverAdapter().check_connection(AdapterLease(native=browser))
+
+    ping.assert_awaited_once_with(browser, raise_on_timeout=True)
+
+
+@pytest.mark.asyncio
+async def test_nodriver_managed_cleanup_propagates_stop_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ошибка stop попадает в CleanupRunner вместо ложного complete."""
+    browser = MagicMock()
+    browser.stop = AsyncMock(side_effect=RuntimeError("stop-sentinel"))
+    monkeypatch.setattr(
+        "browser_stealth.session._providers.nodriver.launch_nodriver",
+        AsyncMock(return_value=browser),
+    )
+    adapter = NodriverAdapter()
+
+    lease = await adapter.open(request_for("nodriver"))
+    with pytest.raises(RuntimeError, match="stop-sentinel"):
+        await adapter.close(lease)
+
+
+@pytest.mark.asyncio
+async def test_nodriver_proxy_cleanup_runs_when_browser_stop_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Независимый SOCKS-туннель освобождается даже при ошибке stop браузера."""
+    browser = MagicMock()
+    browser.stop = AsyncMock(side_effect=RuntimeError("stop-sentinel"))
+    resources = MagicMock(args=[], method="socks")
+    resources.close = AsyncMock()
+    monkeypatch.setattr(
+        "browser_stealth.session._providers.nodriver.launch_nodriver",
+        AsyncMock(return_value=browser),
+    )
+    acquire = AsyncMock(return_value=resources)
+    monkeypatch.setattr(
+        "browser_stealth.session._providers.nodriver.acquire_nodriver_proxy", acquire
+    )
+    adapter = NodriverAdapter()
+
+    lease = await adapter.open(
+        request_for("nodriver", proxy=ProxyConfig(host="proxy.example", port=1080))
+    )
+    with pytest.raises(RuntimeError, match="stop-sentinel"):
+        await adapter.close(lease)
+
+    acquire.assert_awaited_once()
+    resources.close.assert_awaited_once()
+    assert lease.ownership.proxy_resources is True

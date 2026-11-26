@@ -18,7 +18,7 @@ from browser_stealth.profiles.adapters.selenium import (
     import_selenium_profile,
 )
 from browser_stealth.profiles.hygiene import clean_profile_cache, sanitize_profile
-from browser_stealth.profiles.models import BrowserProfile
+from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationReport
 from browser_stealth.profiles.storage import (
     ProfileCompatibilityReport,
     ProfileMigrationResult,
@@ -103,7 +103,33 @@ class ProfileManager:
             context: Объект playwright.async_api.BrowserContext.
             profile: Экземпляр BrowserProfile.
         """
-        await import_playwright_profile(context, profile)
+        await ProfileManager.import_to_playwright_report(context, profile)
+
+    @staticmethod
+    async def import_to_playwright_report(
+        context: Any,
+        profile: BrowserProfile,
+        *,
+        strict: bool = False,
+        provider: str = "playwright",
+    ) -> ProfileApplicationReport:
+        """Импортировать профиль в Playwright и вернуть отчёт.
+
+        Args:
+            context: Объект playwright.async_api.BrowserContext.
+            profile: Экземпляр BrowserProfile.
+            strict: Прерывать применение при первой ошибке.
+            provider: Имя провайдера в отчёте.
+
+        Returns:
+            Отчёт о применении переносимых данных профиля.
+        """
+        return await import_playwright_profile(
+            context,
+            profile,
+            strict=strict,
+            provider=provider,
+        )
 
     @staticmethod
     async def export_from_nodriver(tab: Any) -> BrowserProfile:
@@ -125,7 +151,26 @@ class ProfileManager:
             tab: Объект nodriver.Tab.
             profile: Экземпляр BrowserProfile.
         """
-        await import_nodriver_profile(tab, profile)
+        await ProfileManager.import_to_nodriver_report(tab, profile)
+
+    @staticmethod
+    async def import_to_nodriver_report(
+        tab: Any,
+        profile: BrowserProfile,
+        *,
+        strict: bool = False,
+    ) -> ProfileApplicationReport:
+        """Импортировать профиль в nodriver и вернуть отчёт.
+
+        Args:
+            tab: Объект nodriver.Tab.
+            profile: Экземпляр BrowserProfile.
+            strict: Прерывать применение при первой ошибке.
+
+        Returns:
+            Отчёт о применении переносимых данных профиля.
+        """
+        return await import_nodriver_profile(tab, profile, strict=strict)
 
     @staticmethod
     def export_from_selenium(driver: Any) -> BrowserProfile:
@@ -147,7 +192,26 @@ class ProfileManager:
             driver: Объект selenium.webdriver.
             profile: Экземпляр BrowserProfile.
         """
-        import_selenium_profile(driver, profile)
+        ProfileManager.import_to_selenium_report(driver, profile)
+
+    @staticmethod
+    def import_to_selenium_report(
+        driver: Any,
+        profile: BrowserProfile,
+        *,
+        strict: bool = False,
+    ) -> ProfileApplicationReport:
+        """Импортировать профиль в Selenium и вернуть отчёт.
+
+        Args:
+            driver: Объект selenium.webdriver.
+            profile: Экземпляр BrowserProfile.
+            strict: Прерывать применение при ошибке добавления отдельной cookie.
+
+        Returns:
+            Отчёт о применении переносимых данных профиля.
+        """
+        return import_selenium_profile(driver, profile, strict=strict)
 
     @staticmethod
     def save(

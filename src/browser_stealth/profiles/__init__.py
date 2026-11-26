@@ -11,6 +11,9 @@ from browser_stealth.profiles.models import (
     BrowserProfile,
     CookieData,
     HeaderData,
+    ProfileApplicationCategory,
+    ProfileApplicationItem,
+    ProfileApplicationReport,
     StorageData,
 )
 from browser_stealth.profiles.rotation import (
@@ -34,6 +37,9 @@ __all__ = [
     "CookieData",
     "HeaderData",
     "LeastUsedRotation",
+    "ProfileApplicationCategory",
+    "ProfileApplicationItem",
+    "ProfileApplicationReport",
     "ProfileCompatibilityReport",
     "ProfileManager",
     "ProfileMigrationResult",

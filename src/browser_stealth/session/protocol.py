@@ -6,7 +6,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from browser_stealth.antidetect.plan import AntidetectApplyReport, AntidetectPlan
 from browser_stealth.launchers._cdp_discovery import CDPEndpoint
+from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationReport
 from browser_stealth.proxy.models import ProxyConfig
 from browser_stealth.session._resources import Cleanup
 from browser_stealth.session.hooks import Observer, RouteGuard
@@ -35,6 +37,7 @@ class SessionOpenRequest:
     endpoint: CDPEndpoint | None = None
     proxy: ProxyConfig | None = None
     proxy_status: ProxyStatus = field(default_factory=ProxyStatus)
+    antidetect_plan: AntidetectPlan | None = None
     warnings: tuple[str, ...] = ()
 
 
@@ -96,6 +99,36 @@ class BrowserAdapter(Protocol):
 
     async def goto(self, lease: AdapterLease, request: NavigationRequest) -> NavigationResult:
         """Выполняет навигацию."""
+        ...
+
+    async def new_page(self, lease: AdapterLease) -> Any:
+        """Создаёт новую страницу или контекст провайдера."""
+        ...
+
+    async def pages(self, lease: AdapterLease) -> tuple[Any, ...]:
+        """Возвращает текущие provider-native страницы."""
+        ...
+
+    async def apply_profile(
+        self,
+        lease: AdapterLease,
+        profile: BrowserProfile,
+        *,
+        strict: bool,
+    ) -> ProfileApplicationReport:
+        """Применяет переносимые данные профиля."""
+        ...
+
+    async def apply_antidetect(
+        self,
+        lease: AdapterLease,
+        plan: AntidetectPlan,
+    ) -> AntidetectApplyReport:
+        """Применяет post-launch часть плана антидетекта."""
+        ...
+
+    async def check_connection(self, lease: AdapterLease) -> bool:
+        """Явно проверяет соединение без reconnect."""
         ...
 
     async def describe(self, lease: AdapterLease) -> ProviderSnapshot:

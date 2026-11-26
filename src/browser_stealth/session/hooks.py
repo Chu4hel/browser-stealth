@@ -46,7 +46,7 @@ class BrowserSessionEvent:
 class CleanupContext:
     """Контекст пользоваческого cleanup hook."""
 
-    phase: Literal["rollback", "close"]
+    phase: Literal["rollback", "close", "detach"]
     provider: str
     ownership: ResourceOwnership | None
     error_type: str | None = None

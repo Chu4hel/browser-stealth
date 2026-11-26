@@ -490,15 +490,16 @@ class AntidetectConfig(BaseModel):
             timezone=self.timezone,
         )
 
-    async def apply_to_nodriver(self, tab: Any) -> None:
+    async def apply_to_nodriver(self, tab: Any, *, strict: bool = False) -> None:
         """Применяет данную конфигурацию антидетекта к вкладке nodriver Tab.
 
         Args:
             tab: Экземпляр вкладки nodriver Tab.
+            strict: Пробрасывать ошибки обязательных CDP-команд.
         """
         from .core import apply_antidetect_nodriver
 
-        await apply_antidetect_nodriver(tab, config=self)
+        await apply_antidetect_nodriver(tab, config=self, strict=strict)
 
     async def apply_to_playwright(self, target: Any) -> None:
         """Применяет данную конфигурацию антидетекта к Playwright Page или BrowserContext.
@@ -510,12 +511,13 @@ class AntidetectConfig(BaseModel):
 
         await apply_antidetect_playwright(target, config=self)
 
-    def apply_to_selenium(self, driver: Any) -> None:
+    def apply_to_selenium(self, driver: Any, *, strict: bool = False) -> None:
         """Применяет данную конфигурацию антидетекта к Selenium WebDriver.
 
         Args:
             driver: Экземпляр Selenium WebDriver.
+            strict: Пробрасывать ошибки обязательных CDP-команд.
         """
         from .core import apply_antidetect_selenium
 
-        apply_antidetect_selenium(driver, config=self)
+        apply_antidetect_selenium(driver, config=self, strict=strict)

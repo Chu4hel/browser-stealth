@@ -4,17 +4,23 @@ from __future__ import annotations
 
 from typing import Any
 
-from browser_stealth.antidetect.config import AntidetectConfig
-from browser_stealth.connection import BROWSER_DETACHED_ATTR
+from browser_stealth.antidetect.plan import AntidetectApplyReport, AntidetectPlan
+from browser_stealth.connection import (
+    BROWSER_DETACHED_ATTR,
+    check_browser_alive,
+    ping_browser_tab,
+)
 from browser_stealth.env import ensure_local_no_proxy
+from browser_stealth.exceptions import BrowserSessionConfigurationError
 from browser_stealth.launchers._nodriver_tabs import _pick_primary_tab, safe_get_or_open_tab
 from browser_stealth.launchers.nodriver import (
     _REATTACHED_ATTR,
     _close_browser,
-    _configure_browser,
     _get_nodriver_module,
     launch_nodriver,
 )
+from browser_stealth.profiles.adapters.nodriver import import_nodriver_profile
+from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationReport
 from browser_stealth.proxy.adapters import NodriverProxyResources, acquire_nodriver_proxy
 from browser_stealth.proxy.models import ProxyConfig
 from browser_stealth.session._common import prepare_cdp_request, profile_path
@@ -47,17 +53,31 @@ class NodriverAdapter:
             route_interception="top_level",
             wait_modes=("load",),
             waits_exact=False,
+            new_page=True,
+            pages=True,
+            native=True,
+            native_context=False,
+            refresh=True,
+            profile_data=True,
+            antidetect=True,
+            rollback=True,
         )
 
     def validate_config(self, config: BrowserSessionConfig) -> None:
         """Проверяет конфигурацию до side effects."""
-        _ = config
+        if config.driver is not None:
+            raise BrowserSessionConfigurationError("driver несовместим с провайдером nodriver")
 
     async def prepare(
         self, config: BrowserSessionConfig, proxy: ProxyConfig | None
     ) -> SessionOpenRequest:
         """Разрешает режим подключения."""
-        return await prepare_cdp_request(config, proxy, self.capabilities())
+        return await prepare_cdp_request(
+            config,
+            proxy,
+            self.capabilities(),
+            owned_proxy_resources=True,
+        )
 
     async def open(self, request: SessionOpenRequest) -> AdapterLease:
         """Запускает или подключает браузер."""
@@ -91,16 +111,62 @@ class NodriverAdapter:
             wait_exact=False,
         )
 
+    async def new_page(self, lease: AdapterLease) -> Any:
+        """Открывает новую вкладку about:blank."""
+        return await lease.native.get("about:blank", new_tab=True)
+
+    async def pages(self, lease: AdapterLease) -> tuple[Any, ...]:
+        """Возвращает текущие вкладки nodriver."""
+        return tuple(lease.native.tabs)
+
+    async def apply_profile(
+        self,
+        lease: AdapterLease,
+        profile: BrowserProfile,
+        *,
+        strict: bool,
+    ) -> ProfileApplicationReport:
+        """Применяет переносимые данные профиля к основной вкладке."""
+        tab = lease.page if lease.page is not None else _pick_primary_tab(lease.native)
+        if tab is None:
+            raise RuntimeError("nodriver не предоставил вкладку для применения профиля")
+        return await import_nodriver_profile(tab, profile, strict=strict)
+
+    async def apply_antidetect(
+        self,
+        lease: AdapterLease,
+        plan: AntidetectPlan,
+    ) -> AntidetectApplyReport:
+        """Применяет post-launch конфигурацию к основной вкладке."""
+        tab = lease.page if lease.page is not None else _pick_primary_tab(lease.native)
+        if tab is None:
+            raise RuntimeError("nodriver не предоставил вкладку для применения antidetect")
+        await plan.config.apply_to_nodriver(tab, strict=True)
+        return AntidetectApplyReport(
+            state="applied",
+            applied=("antidetect",),
+            warnings=plan.warnings,
+        )
+
+    async def check_connection(self, lease: AdapterLease) -> bool:
+        """Пассивно проверяет браузер и отвечающую вкладку."""
+        if getattr(lease.native, BROWSER_DETACHED_ATTR, False) is True:
+            return False
+        return check_browser_alive(lease.native) and await ping_browser_tab(
+            lease.native,
+            raise_on_timeout=True,
+        )
+
     async def describe(self, lease: AdapterLease) -> ProviderSnapshot:
-        """Возвращает кэшированное состояние tab."""
-        tab = lease.page or _pick_primary_tab(lease.native)
+        """Возвращает проверенное состояние и URL основной вкладки."""
+        connected = await self.check_connection(lease)
+        tab = lease.page if lease.page is not None else _pick_primary_tab(lease.native)
         target = getattr(tab, "target", None)
         url = getattr(target, "url", None)
         if not isinstance(url, str):
             candidate = getattr(tab, "url", None)
             url = candidate if isinstance(candidate, str) else None
-        detached = getattr(lease.native, BROWSER_DETACHED_ATTR, False) is True
-        return ProviderSnapshot(connected=not detached, current_url=url)
+        return ProviderSnapshot(connected=connected, current_url=url)
 
     async def close(self, lease: AdapterLease) -> None:
         """Освобождает ресурсы lease."""
@@ -123,7 +189,7 @@ class NodriverAdapter:
                 if proxy_resources
                 else list(config.browser_args),
                 browser_args_policy=config.browser_args_policy,
-                apply_config_to_tab=True,
+                apply_config_to_tab=False,
                 sanitize_profile_dir=config.sanitize_profile,
                 auto_reattach=False,
                 patch_tab_find=True,
@@ -131,18 +197,22 @@ class NodriverAdapter:
                 **config.provider_options,
             )
         except BaseException:
-            if browser is not None:
-                await _close_browser(browser, timeout=config.close_timeout)
-            if proxy_resources is not None:
-                await proxy_resources.close()
+            try:
+                if browser is not None:
+                    await _close_browser(browser, timeout=config.close_timeout)
+            finally:
+                if proxy_resources is not None:
+                    await proxy_resources.close()
             raise
 
         timeout = config.close_timeout
 
         async def cleanup() -> None:
-            await _close_browser(browser, timeout=timeout)
-            if proxy_resources is not None:
-                await proxy_resources.close()
+            try:
+                await _close_browser(browser, timeout=timeout, strict=True)
+            finally:
+                if proxy_resources is not None:
+                    await proxy_resources.close()
 
         proxy_status = request.proxy_status.model_copy(
             update={"method": proxy_resources.method if proxy_resources else "none"}
@@ -155,7 +225,9 @@ class NodriverAdapter:
                 browser_process=True,
                 browser_context=True,
                 transport=True,
+                driver_runtime=True,
                 proxy_resources=proxy_resources is not None,
+                profile_directory=config.temporary_profile,
             ),
             endpoint=request.endpoint,
             proxy_status=proxy_status,
@@ -181,30 +253,15 @@ class NodriverAdapter:
             ) from exc
 
         setattr(browser, _REATTACHED_ATTR, True)
-        try:
-            if config.configure_attached:
-                antidetect = config.antidetect or AntidetectConfig.preset_stealth_nodriver()
-                await _configure_browser(
-                    browser,
-                    antidetect,
-                    apply_config_to_tab=True,
-                    patch_tab_find=True,
-                    reattached=True,
-                    register_lifecycle_cleanup=False,
-                    cleanup_duplicate_tabs=False,
-                )
-        except BaseException:
-            await _close_browser(browser, timeout=config.close_timeout)
-            raise
 
         async def cleanup() -> None:
-            await _close_browser(browser, timeout=config.close_timeout)
+            await _close_browser(browser, timeout=config.close_timeout, strict=True)
 
         return AdapterLease(
             native=browser,
             page=_pick_primary_tab(browser),
             connection=browser,
-            ownership=ResourceOwnership(transport=True),
+            ownership=ResourceOwnership(transport=True, driver_runtime=True),
             endpoint=endpoint,
             proxy_status=request.proxy_status,
             capabilities=self.capabilities(),

@@ -5,10 +5,105 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from browser_stealth._click_types import ClickResult
+from browser_stealth.errors import (
+    CapabilityOperation,
+    CapabilityReport,
+    ErrorKind,
+    JSONValue,
+    SafeCause,
+)
+from browser_stealth.redaction import safe_message as _safe_message
 
 
 class BrowserStealthError(Exception):
-    """Базовое исключение для всех ошибок browser-stealth."""
+    """Базовое исключение с безопасным структурированным контрактом.
+
+    Позиционные аргументы совместимы с :class:`Exception`, но их текстовое
+    представление редактируется до попадания в сообщение и диагностику.
+    Сырые исключения backend передаются только через ``__cause__``; для
+    сериализации предназначен :class:`browser_stealth.errors.SafeCause`.
+
+    Attributes:
+        code: Стабильный машинно-читаемый код ошибки.
+        kind: Категория ошибки из безопасного контракта.
+        retryable: Можно ли повторить операцию без изменения состояния.
+        message: Безопасное текстовое сообщение.
+        cause: Безопасное представление первопричины, если оно известно.
+        operation: Операция управляемой сессии, во время которой возникла ошибка.
+        capabilities: Отчёт о неподдерживаемой возможности провайдера.
+    """
+
+    CODE: str = "browser_stealth_error"
+    KIND: ErrorKind = "unknown"
+    RETRYABLE: bool = False
+
+    def __init__(
+        self,
+        *args: object,
+        code: str | None = None,
+        kind: ErrorKind | None = None,
+        retryable: bool | None = None,
+        safe_message: str | None = None,
+        cause: SafeCause | None = None,
+        operation: CapabilityOperation | None = None,
+        capabilities: CapabilityReport | None = None,
+    ) -> None:
+        """Создаёт ошибку, сохраняя совместимость позиционных сообщений.
+
+        Args:
+            *args: Позиционные аргументы в том же виде, что у ``Exception``.
+            code: Код ошибки; по умолчанию берётся ``CODE`` класса.
+            kind: Категория ошибки; по умолчанию берётся ``KIND`` класса.
+            retryable: Признак повторяемости; по умолчанию берётся ``RETRYABLE``.
+            safe_message: Явное безопасное сообщение вместо позиционных аргументов.
+            cause: Безопасное описание первопричины.
+            operation: Операция, завершившаяся ошибкой.
+            capabilities: Отчёт о поддержке операции провайдером.
+        """
+        self.code = self.CODE if code is None else code
+        self.kind = self.KIND if kind is None else kind
+        self.retryable = self.RETRYABLE if retryable is None else retryable
+        self.cause = cause
+        self.operation = operation
+        self.capabilities = capabilities
+
+        if safe_message is not None:
+            message = _safe_message(safe_message)
+        elif len(args) == 1:
+            message = _safe_message(args[0])
+        elif args and all(isinstance(arg, str) for arg in args):
+            message = _safe_message(str(args))
+        elif args:
+            message = _safe_message(args)
+        else:
+            message = ""
+        self.message = message
+        if not args and safe_message is None:
+            super().__init__()
+        elif len(args) > 1 and all(isinstance(arg, str) for arg in args) and message == str(args):
+            super().__init__(*args)
+        else:
+            super().__init__(message)
+
+    def to_dict(self) -> dict[str, JSONValue]:
+        """Возвращает безопасную диагностику без сырых backend-исключений.
+
+        Returns:
+            Словарь схемы версии 1 с необязательными ``cause`` и ``capabilities``.
+        """
+        payload: dict[str, JSONValue] = {
+            "schema_version": 1,
+            "code": self.code,
+            "kind": self.kind,
+            "retryable": self.retryable,
+            "message": self.message,
+            "operation": self.operation,
+        }
+        if self.cause is not None:
+            payload["cause"] = self.cause.model_dump(mode="json")
+        if self.capabilities is not None:
+            payload["capabilities"] = self.capabilities.model_dump(mode="json")
+        return payload
 
 
 class ClickInterceptedError(BrowserStealthError):
@@ -99,27 +194,113 @@ class OptionalDependencyError(BrowserStealthError, ImportError):
 class BrowserSessionError(BrowserStealthError):
     """Базовое исключение управляемой браузерной сессии."""
 
+    CODE: str = "browser_session_error"
+    KIND: ErrorKind = "unknown"
+    RETRYABLE: bool = False
+
 
 class BrowserSessionConfigurationError(BrowserSessionError):
     """Некорректная конфигурация BrowserSession."""
+
+    CODE: str = "configuration"
+    KIND: ErrorKind = "configuration"
 
 
 class BrowserSessionClosedError(BrowserSessionError):
     """Операция недоступна после завершения жизненного цикла сессии."""
 
+    CODE: str = "closed"
+    KIND: ErrorKind = "closed"
+
+
+class BrowserSessionTimeoutError(BrowserSessionError):
+    """Операция провайдера превысила допустимое время ожидания."""
+
+    CODE: str = "timeout"
+    KIND: ErrorKind = "timeout"
+    RETRYABLE: bool = True
+
+
+class BrowserSessionDisconnectedError(BrowserSessionError):
+    """Соединение с браузером закрыто или разорвано."""
+
+    CODE: str = "disconnected"
+    KIND: ErrorKind = "disconnected"
+    RETRYABLE: bool = False
+
+
+class BrowserSessionProfileError(BrowserSessionError):
+    """Не удалось подготовить или безопасно использовать профиль браузера."""
+
+    CODE: str = "profile"
+    KIND: ErrorKind = "profile"
+
+
+class BrowserSessionAntidetectError(BrowserSessionError):
+    """Ошибка применения единого плана антидетекта к браузерной сессии."""
+
+    CODE: str = "antidetect"
+    KIND: ErrorKind = "antidetect"
+
 
 class UnsupportedProviderCapabilityError(BrowserSessionError):
     """Провайдер не поддерживает запрошенный режим или возможность."""
+
+    CODE: str = "unsupported_capability"
+    KIND: ErrorKind = "unsupported_capability"
+
+    def __init__(
+        self,
+        message: str | None = None,
+        *,
+        capabilities: CapabilityReport | None = None,
+        operation: CapabilityOperation | None = None,
+        code: str | None = None,
+        kind: ErrorKind | None = None,
+        retryable: bool | None = None,
+        safe_message: str | None = None,
+        cause: SafeCause | None = None,
+    ) -> None:
+        """Создаёт ошибку с необязательным отчётом о возможности провайдера.
+
+        Args:
+            message: Сообщение об ошибке в прежнем позиционном формате.
+            capabilities: Отчёт о запрошенной возможности.
+            operation: Операция, которую не поддерживает провайдер.
+            code: Пользовательский код ошибки.
+            kind: Пользовательская категория ошибки.
+            retryable: Пользовательский признак повторяемости.
+            safe_message: Явное безопасное сообщение вместо ``message``.
+            cause: Безопасное описание первопричины.
+        """
+        args = () if message is None else (message,)
+        super().__init__(
+            *args,
+            code=code,
+            kind=kind,
+            retryable=retryable,
+            safe_message=safe_message,
+            cause=cause,
+            operation=operation,
+            capabilities=capabilities,
+        )
 
 
 class NavigationDeniedError(BrowserSessionError):
     """Навигация запрещена route guard."""
 
+    CODE: str = "navigation_denied"
+    KIND: ErrorKind = "navigation"
+
 
 __all__ = [
+    "BrowserSessionAntidetectError",
     "BrowserSessionClosedError",
     "BrowserSessionConfigurationError",
+    "BrowserSessionDisconnectedError",
     "BrowserSessionError",
+    "BrowserSessionProfileError",
+    "BrowserSessionTimeoutError",
     "BrowserStealthError",
     "ClickInterceptedError",
     "InspectionError",

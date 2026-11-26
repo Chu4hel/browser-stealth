@@ -9,13 +9,19 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from browser_stealth.antidetect.config import AntidetectConfig
 from browser_stealth.antidetect.flags import FlagPolicy
+from browser_stealth.antidetect.plan import AntidetectApplyReport
+from browser_stealth.errors import CapabilityOperation, CapabilityReport, CleanupIssue, SafeCause
+from browser_stealth.fingerprint.models import FingerprintProfile
 from browser_stealth.launchers._cdp_discovery import CDPEndpoint
+from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationReport
 from browser_stealth.proxy.models import ProxyConfig
 
 BrowserProvider = Literal["nodriver", "playwright", "selenium", "camoufox", "bidi"]
 BrowserMode = Literal["launch", "attach", "auto"]
 ConnectionMode = Literal["launch", "attach"]
-BrowserSessionState = Literal["new", "opening", "ready", "closing", "closed", "failed"]
+BrowserSessionState = Literal[
+    "new", "opening", "ready", "disconnected", "closing", "closed", "failed"
+]
 WaitUntil = Literal["none", "commit", "domcontentloaded", "load", "network_idle"]
 ProxySource = Literal["none", "configured", "inherited", "unknown"]
 RouteInterception = Literal["none", "top_level", "request"]
@@ -76,6 +82,32 @@ class ProviderCapabilities(BaseModel):
     native_observer: bool = False
     wait_modes: tuple[WaitUntil, ...] = ("load",)
     waits_exact: bool = False
+    new_page: bool = False
+    pages: bool = False
+    native: bool = False
+    native_context: bool = False
+    refresh: bool = False
+    profile_data: bool = False
+    antidetect: bool = False
+    rollback: bool = False
+
+    def report(
+        self,
+        provider: str,
+        operation: CapabilityOperation,
+        *,
+        supported: bool,
+        required: tuple[str, ...] = (),
+    ) -> CapabilityReport:
+        """Строит отчёт без дублирования матрицы возможностей."""
+        missing = tuple(name for name in required if getattr(self, name, False) is not True)
+        return CapabilityReport(
+            provider=provider,
+            operation=operation,
+            supported=supported and not missing,
+            required=required,
+            missing=missing,
+        )
 
 
 class BrowserSessionStatus(BaseModel):
@@ -99,6 +131,12 @@ class BrowserSessionStatus(BaseModel):
     browser_version: str | None = None
     warnings: tuple[str, ...] = ()
     cleanup_errors: tuple[str, ...] = ()
+    cleanup_complete: bool = True
+    cleanup_issues: tuple[CleanupIssue, ...] = ()
+    possible_resource_leak: bool = False
+    profile_report: ProfileApplicationReport | None = None
+    antidetect_report: AntidetectApplyReport | None = None
+    last_error: SafeCause | None = None
     last_error_type: str | None = None
     last_error_message: str | None = None
 
@@ -122,6 +160,10 @@ class BrowserSessionConfig(BaseModel):
     browser_args: tuple[str, ...] = ()
     browser_args_policy: FlagPolicy | str = FlagPolicy.SANITIZE
     antidetect: AntidetectConfig | None = None
+    fingerprint: FingerprintProfile | None = Field(default=None, repr=False)
+    profile_data: BrowserProfile | None = Field(default=None, repr=False)
+    temporary_profile: bool = False
+    allow_discovery: bool = True
     driver: object | None = Field(default=None, repr=False)
     provider_options: dict[str, object] = Field(default_factory=dict, repr=False)
     open_timeout: float = Field(default=30.0, gt=0)

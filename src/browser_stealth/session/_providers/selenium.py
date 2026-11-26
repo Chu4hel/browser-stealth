@@ -7,16 +7,18 @@ import concurrent.futures
 import queue
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from browser_stealth.antidetect import get_browser_launch_args
-from browser_stealth.antidetect.config import AntidetectConfig
 from browser_stealth.antidetect.core import apply_antidetect_selenium
 from browser_stealth.antidetect.flags import sanitize_browser_args
+from browser_stealth.antidetect.plan import AntidetectApplyReport, AntidetectPlan
 from browser_stealth.exceptions import BrowserSessionConfigurationError, OptionalDependencyError
 from browser_stealth.fs import ensure_dir
 from browser_stealth.launchers._browser_paths import discover_browser_executable
+from browser_stealth.profiles.adapters.selenium import import_selenium_profile
 from browser_stealth.profiles.hygiene import sanitize_profile
+from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationReport
 from browser_stealth.proxy.adapters import get_selenium_proxy
 from browser_stealth.proxy.models import ProxyConfig
 from browser_stealth.session._common import (
@@ -59,24 +61,47 @@ class _SyncWorker:
             return await asyncio.shield(wrapped)
         except asyncio.CancelledError:
             self._cancelled.add(wrapped)
+            wrapped.add_done_callback(self._consume_future_result)
             raise
         else:
             self._cancelled.discard(wrapped)
             return wrapped.result()
 
-    async def wait_cancelled(self) -> list[Any]:
-        """Дожидается результатов, чьи async-вызовы были отменены."""
-        if not self._cancelled:
-            return []
+    async def wait_cancelled(self, timeout: float | None = None) -> list[Any]:
+        """Ограниченно дожидается результатов, чьи async-вызовы были отменены."""
         pending = tuple(self._cancelled)
-        results = await asyncio.gather(*pending, return_exceptions=True)
-        self._cancelled.difference_update(pending)
-        return list(results)
+        if not pending:
+            return []
+        if timeout is not None and timeout <= 0:
+            self._cancelled.difference_update(pending)
+            return []
+        done, _ = await asyncio.wait(pending, timeout=timeout)
+        results = [self._future_result(future) for future in done]
+        self._cancelled.difference_update(done)
+        return results
 
-    def stop(self) -> None:
-        """Останавливает thread после обработки очереди."""
+    async def stop(self) -> None:
+        """Останавливает thread после обработки очереди без блокировки event loop."""
         self._queue.put(None)
-        self._thread.join(timeout=5.0)
+        await asyncio.to_thread(self._thread.join, 5.0)
+        if self._thread.is_alive():
+            raise TimeoutError("Selenium worker thread не завершился")
+
+    @staticmethod
+    def _consume_future_result(future: asyncio.Future[Any]) -> None:
+        try:
+            future.exception()
+        except asyncio.CancelledError:
+            pass
+
+    @staticmethod
+    def _future_result(future: asyncio.Future[Any]) -> Any:
+        try:
+            return future.result()
+        except asyncio.CancelledError:
+            return None
+        except BaseException as exc:
+            return exc
 
     def _run(self) -> None:
         while True:
@@ -105,6 +130,14 @@ class SeleniumAdapter:
             route_interception="top_level",
             wait_modes=("none", "load"),
             waits_exact=False,
+            new_page=True,
+            pages=True,
+            native=True,
+            native_context=False,
+            refresh=True,
+            profile_data=True,
+            antidetect=True,
+            rollback=True,
         )
 
     def validate_config(self, config: BrowserSessionConfig) -> None:
@@ -115,8 +148,8 @@ class SeleniumAdapter:
             )
         if config.mode == "launch" and config.driver is not None:
             raise BrowserSessionConfigurationError("mode='launch' несовместим с переданным driver")
-        if config.mode in {"attach", "auto"} and config.driver is None:
-            raise BrowserSessionConfigurationError("Для Selenium attach/auto требуется driver")
+        if config.mode == "attach" and config.driver is None:
+            raise BrowserSessionConfigurationError("Для Selenium attach требуется driver")
 
     async def prepare(
         self, config: BrowserSessionConfig, proxy: ProxyConfig | None
@@ -145,6 +178,7 @@ class SeleniumAdapter:
                 browser_context=True,
                 protocol_session=True,
                 driver_runtime=True,
+                profile_directory=config.temporary_profile,
             ),
             proxy=proxy,
             proxy_status=configured_proxy_status(proxy, method="cli"),
@@ -168,10 +202,8 @@ class SeleniumAdapter:
             if owned:
                 options = self._build_options(webdriver, request)
                 driver = await worker.run(lambda: webdriver.Chrome(options=options))
-                antidetect = request.config.antidetect or AntidetectConfig.preset_minimal()
-                await worker.run(lambda: apply_antidetect_selenium(driver, config=antidetect))
         except BaseException:
-            late_results = await worker.wait_cancelled()
+            late_results = await worker.wait_cancelled(timeout=request.config.close_timeout)
             for result in late_results:
                 if isinstance(result, BaseException):
                     continue
@@ -182,7 +214,7 @@ class SeleniumAdapter:
                     await worker.run(driver.quit)
                 except Exception:
                     pass
-            worker.stop()
+            await worker.stop()
             raise
 
         async def cleanup() -> None:
@@ -190,8 +222,8 @@ class SeleniumAdapter:
                 if owned and driver is not None:
                     await worker.run(driver.quit)
             finally:
-                await worker.wait_cancelled()
-                worker.stop()
+                await worker.wait_cancelled(timeout=0)
+                await worker.stop()
 
         return AdapterLease(
             native=driver,
@@ -202,6 +234,7 @@ class SeleniumAdapter:
                     browser_context=True,
                     protocol_session=True,
                     driver_runtime=True,
+                    profile_directory=request.config.temporary_profile,
                 )
                 if owned
                 else ResourceOwnership(driver_runtime=True)
@@ -236,12 +269,64 @@ class SeleniumAdapter:
             wait_exact=False,
         )
 
-    async def describe(self, lease: AdapterLease) -> ProviderSnapshot:
-        """Возвращает текущий URL без блокировки event loop."""
+    async def new_page(self, lease: AdapterLease) -> Any:
+        """Открывает новую вкладку и возвращает её handle."""
+        worker: _SyncWorker = lease.provider_state["worker"]
+        await worker.run(lambda: lease.native.switch_to.new_window("tab"))
+        return await worker.run(lambda: lease.native.current_window_handle)
+
+    async def pages(self, lease: AdapterLease) -> tuple[Any, ...]:
+        """Возвращает handles текущих окон Selenium."""
+        worker: _SyncWorker = lease.provider_state["worker"]
+        handles = await worker.run(lambda: lease.native.window_handles)
+        return tuple(handles)
+
+    async def apply_profile(
+        self,
+        lease: AdapterLease,
+        profile: BrowserProfile,
+        *,
+        strict: bool,
+    ) -> ProfileApplicationReport:
+        """Применяет переносимые данные профиля через worker thread."""
+        worker: _SyncWorker = lease.provider_state["worker"]
+        return cast(
+            ProfileApplicationReport,
+            await worker.run(lambda: import_selenium_profile(lease.native, profile, strict=strict)),
+        )
+
+    async def apply_antidetect(
+        self,
+        lease: AdapterLease,
+        plan: AntidetectPlan,
+    ) -> AntidetectApplyReport:
+        """Применяет post-launch antidetect через worker thread."""
+        worker: _SyncWorker = lease.provider_state["worker"]
+        await worker.run(
+            lambda: apply_antidetect_selenium(lease.native, config=plan.config, strict=True)
+        )
+        return AntidetectApplyReport(
+            state="applied",
+            applied=("antidetect",),
+            warnings=plan.warnings,
+        )
+
+    async def check_connection(self, lease: AdapterLease) -> bool:
+        """Выполняет реальную команду чтения без повторного подключения."""
         worker: _SyncWorker = lease.provider_state["worker"]
         current_url = await worker.run(lambda: lease.native.current_url)
+        return isinstance(current_url, str)
+
+    async def describe(self, lease: AdapterLease) -> ProviderSnapshot:
+        """Возвращает проверенное соединение и текущий URL."""
+        worker: _SyncWorker = lease.provider_state["worker"]
+        connected = await self.check_connection(lease)
+        try:
+            current_url = await worker.run(lambda: lease.native.current_url)
+        except Exception:
+            current_url = None
         return ProviderSnapshot(
-            connected=True,
+            connected=connected,
             current_url=current_url if isinstance(current_url, str) else None,
             browser_name="Chromium",
         )

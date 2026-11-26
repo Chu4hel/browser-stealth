@@ -10,21 +10,28 @@ import socket
 import subprocess
 import urllib.request
 from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import pytest
-import websockets
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options as ChromeOptions
-from selenium.webdriver.chrome.service import Service as ChromeService
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.selenium_manager import SeleniumManager
-from selenium.webdriver.firefox.options import Options as FirefoxOptions
-from selenium.webdriver.remote.webdriver import WebDriver
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import WebDriverWait
 
+pytest.importorskip("websockets", minversion="14.0", reason="WebDriver BiDi требует websockets")
+pytest.importorskip("selenium", minversion="4.15.0", reason="WebDriver BiDi требует Selenium")
+websockets = pytest.importorskip("websockets")
+webdriver = pytest.importorskip("selenium.webdriver")
+ChromeOptions = pytest.importorskip("selenium.webdriver.chrome.options").Options
+ChromeService = pytest.importorskip("selenium.webdriver.chrome.service").Service
+By = pytest.importorskip("selenium.webdriver.common.by").By
+SeleniumManager = pytest.importorskip("selenium.webdriver.common.selenium_manager").SeleniumManager
+FirefoxOptions = pytest.importorskip("selenium.webdriver.firefox.options").Options
+FirefoxService = pytest.importorskip("selenium.webdriver.firefox.service").Service
+WebDriver = pytest.importorskip("selenium.webdriver.remote.webdriver").WebDriver
+EC = pytest.importorskip("selenium.webdriver.support.expected_conditions")
+WebDriverWait = pytest.importorskip("selenium.webdriver.support.ui").WebDriverWait
+
+from browser_stealth import BrowserSession
 from browser_stealth.antidetect.config import AntidetectConfig
 from browser_stealth.bidi import (
     BiDiClient,
@@ -36,6 +43,8 @@ from browser_stealth.bidi import (
     get_bidi_capability_report,
     resolve_bidi_endpoint,
 )
+from browser_stealth.exceptions import UnsupportedProviderCapabilityError
+from browser_stealth.session import BrowserSessionEvent, ResourceOwnership
 from browser_stealth.testing.server import LocalTestServer
 
 pytestmark = [pytest.mark.e2e, pytest.mark.bidi]
@@ -119,33 +128,77 @@ def browser_factory(
     e2e_browser_args: list[str],
 ) -> Iterator[DriverFactory]:
     """Создаёт реальные Selenium-сессии и гарантированно остановляет их сервисы."""
-    browsers: list[_BrowserHandle] = []
+    browser_path, driver_path = _resolve_browser_paths(browser_name)
 
-    def create(*, chrome_debug_port: int | None = None) -> _BrowserHandle:
-        driver = _create_driver(browser_name, e2e_browser_args, chrome_debug_port)
-        handle = _BrowserHandle(driver)
-        browsers.append(handle)
-        _validate_bidi_capability(driver, browser_name)
-        return handle
+    with ExitStack() as stack:
 
-    try:
+        def create(*, chrome_debug_port: int | None = None) -> _BrowserHandle:
+            service = (
+                ChromeService(executable_path=driver_path)
+                if browser_name == "chrome"
+                else FirefoxService(executable_path=driver_path)
+            )
+            stack.callback(service.stop)
+            driver = _create_driver(
+                browser_name,
+                browser_path,
+                e2e_browser_args,
+                chrome_debug_port,
+                service=service,
+            )
+            handle = _BrowserHandle(driver)
+            stack.callback(_close_browser, handle)
+            _validate_bidi_capability(driver, browser_name)
+            return handle
+
         yield create
-    finally:
-        for handle in browsers:
-            if handle.killed:
-                handle.driver.service.stop()
-            else:
-                handle.driver.quit()
+
+
+def _close_browser(handle: _BrowserHandle) -> None:
+    """Завершает браузер или только его service после аварийного убийства."""
+    if handle.killed:
+        handle.driver.service.stop()
+    else:
+        handle.driver.quit()
+
+
+def _resolve_browser_paths(browser_name: str) -> tuple[str, str]:
+    """Возвращает пути браузера и драйвера или пропускает E2E без установленного браузера."""
+    if browser_name not in _BROWSERS:
+        raise AssertionError(f"Неизвестный браузер conformance-теста: {browser_name}")
+    try:
+        paths = SeleniumManager().binary_paths(
+            [
+                "--browser",
+                browser_name,
+                "--driver",
+                "chromedriver" if browser_name == "chrome" else "geckodriver",
+                "--avoid-browser-download",
+            ]
+        )
+    except Exception as exc:
+        pytest.skip(f"Selenium Manager не нашёл {browser_name}: {exc}")
+    browser_path = paths.get("browser_path")
+    driver_path = paths.get("driver_path")
+    if not isinstance(browser_path, str) or not Path(browser_path).is_file():
+        pytest.skip(f"Браузер {browser_name} не установлен")
+    if not isinstance(driver_path, str) or not Path(driver_path).is_file():
+        pytest.skip(f"Драйвер {browser_name} не установлен")
+    return browser_path, driver_path
 
 
 def _create_driver(
     browser_name: str,
+    browser_path: str,
     browser_args: list[str],
     chrome_debug_port: int | None = None,
+    *,
+    service: ChromeService | FirefoxService,
 ) -> WebDriver:
-    """Запускает headless-браузер с BiDi; драйвер выбирает Selenium Manager."""
+    """Запускает headless-браузер с BiDi по явно найденным путям."""
     if browser_name == "chrome":
         options = ChromeOptions()
+        options.binary_location = browser_path
         options.enable_bidi = True
         options.add_argument("--headless=new")
         options.add_argument("--disable-dev-shm-usage")
@@ -153,13 +206,14 @@ def _create_driver(
             options.add_argument(f"--remote-debugging-port={chrome_debug_port}")
         for argument in browser_args:
             options.add_argument(argument)
-        return webdriver.Chrome(options=options)
+        return webdriver.Chrome(options=options, service=service)
 
     if browser_name == "firefox":
         options = FirefoxOptions()
+        options.binary_location = browser_path
         options.enable_bidi = True
         options.add_argument("-headless")
-        return webdriver.Firefox(options=options)
+        return webdriver.Firefox(options=options, service=service)
 
     raise AssertionError(f"Неизвестный браузер conformance-теста: {browser_name}")
 
@@ -572,6 +626,183 @@ async def test_borrowed_close_keeps_selenium_driver(
 
 @pytest.mark.parametrize("browser_name", _BROWSERS)
 @pytest.mark.asyncio
+async def test_browser_session_bidi_borrowed_lifecycle(
+    browser_name: str,
+    browser_factory: DriverFactory,
+) -> None:
+    """BrowserSession использует borrowed BiDi и detach оставляет Selenium driver живым."""
+    handle = browser_factory()
+    original_handles = set(handle.driver.window_handles)
+    original_session_id = handle.driver.session_id
+    page_url = "data:text/html,<title>BiDi session page</title>"
+    session = BrowserSession.open(provider="bidi", mode="attach", driver=handle.driver)
+    await session.start()
+    try:
+        status = await session.status()
+        assert status.state == "ready"
+        assert status.connection_mode == "attach"
+        assert status.proxy.source == "inherited"
+        assert status.ownership is not None
+        assert status.ownership.transport is True
+        assert status.ownership.browser_process is False
+        assert status.ownership.browser_context is False
+        assert status.ownership.protocol_session is False
+        assert status.ownership.driver_runtime is False
+
+        native = session.native
+        assert isinstance(native, BiDiSession)
+        assert not native.owns_session
+        assert native.ws_url == handle.driver.capabilities["webSocketUrl"]
+        initial_pages = await session.pages()
+        assert isinstance(initial_pages, tuple) and initial_pages
+
+        created_context = await session.new_page()
+        assert isinstance(created_context, str) and created_context
+        pages = await session.pages()
+        assert isinstance(pages, tuple)
+        assert created_context in _context_ids(list(pages))
+
+        await session.goto(page_url)
+        assert native.active_context_id == created_context
+        assert await native.evaluate_value("document.title") == "BiDi session page"
+    finally:
+        await session.detach()
+
+    status = await session.status()
+    assert status.state == "closed"
+    assert status.connected is False
+    assert status.cleanup_complete is True
+    assert status.cleanup_issues == ()
+    assert native.session_id is None
+    assert not native.client.is_connected
+    assert handle.driver.session_id == original_session_id
+
+    new_handles = WebDriverWait(handle.driver, 10).until(
+        lambda current: [
+            window for window in current.window_handles if window not in original_handles
+        ]
+    )
+    assert len(new_handles) == 1
+    handle.driver.switch_to.window(new_handles[0])
+    WebDriverWait(handle.driver, 10).until(EC.title_is("BiDi session page"))
+    assert handle.driver.execute_script("return 6 * 7") == 42
+
+
+@pytest.mark.parametrize("browser_name", _BROWSERS)
+@pytest.mark.asyncio
+async def test_browser_session_bidi_borrowed_detects_native_transport_close(
+    browser_name: str,
+    browser_factory: DriverFactory,
+) -> None:
+    """Закрытие native BiDi transport даёт disconnected без reconnect и quit Selenium."""
+    handle = browser_factory()
+    original_session_id = handle.driver.session_id
+    original_handles = tuple(handle.driver.window_handles)
+    session = BrowserSession.open(provider="bidi", mode="attach", driver=handle.driver)
+    await session.start()
+    try:
+        status = await session.status()
+        assert status.state == "ready"
+        assert status.connection_mode == "attach"
+        assert status.ownership == ResourceOwnership(transport=True)
+        native = session.native
+        assert isinstance(native, BiDiSession)
+        assert not native.owns_session
+        assert native.client.is_connected
+        assert isinstance(native.session_id, str)
+        assert native.session_id.casefold() == original_session_id.casefold()
+        assert await session.pages()
+
+        await native.close()
+        assert native.session_id is None
+        assert native.active_context_id is None
+        assert not native.client.is_connected
+
+        disconnected = await session.refresh()
+        assert disconnected.state == "disconnected"
+        assert disconnected.connected is False
+        assert disconnected.health == "disconnected"
+        assert disconnected.last_error is not None
+        assert disconnected.last_error_type == "BrowserSessionDisconnectedError"
+        assert disconnected.last_error_message
+        assert await session.refresh() == disconnected
+        assert not native.client.is_connected
+        assert native.session_id is None
+        assert handle.driver.session_id == original_session_id
+        assert tuple(handle.driver.window_handles) == original_handles
+        handle.driver.get("data:text/html,<title>External Selenium alive</title>")
+        assert handle.driver.title == "External Selenium alive"
+        assert handle.driver.execute_script("return 6 * 7") == 42
+
+        await session.close()
+    finally:
+        await session.close()
+
+    status = await session.status()
+    assert status.state == "closed"
+    assert status.connected is False
+    assert status.health == "disconnected"
+    assert status.last_error_type == "BrowserSessionDisconnectedError"
+    assert status.cleanup_complete is True
+    assert status.cleanup_errors == ()
+    assert status.cleanup_issues == ()
+    assert status.possible_resource_leak is False
+    assert native.session_id is None
+    assert native.active_context_id is None
+    assert not native.client.is_connected
+    assert handle.driver.session_id == original_session_id
+    assert tuple(handle.driver.window_handles) == original_handles
+    handle.driver.get("data:text/html,<title>Borrowed cleanup complete</title>")
+    assert handle.driver.title == "Borrowed cleanup complete"
+    assert handle.driver.execute_script("return 6 * 7") == 42
+
+
+@pytest.mark.parametrize("browser_name", _BROWSERS)
+@pytest.mark.asyncio
+async def test_browser_session_bidi_owned_launch_rejected_before_side_effects(
+    browser_name: str,
+    browser_factory: DriverFactory,
+    tmp_path: Path,
+) -> None:
+    """BiDi owned launch отклоняется до opening, профиля и команд браузеру."""
+    handle = browser_factory()
+    handles_before = tuple(handle.driver.window_handles)
+    session_id_before = handle.driver.session_id
+    profile = tmp_path / "bidi-owned-profile"
+    events: list[str] = []
+
+    async def observe(event: BrowserSessionEvent) -> None:
+        events.append(event.kind)
+
+    session = BrowserSession.open(
+        provider="bidi",
+        mode="launch",
+        driver=handle.driver,
+        profile_dir=profile,
+    )
+    await session.add_observer(observe)
+    with pytest.raises(UnsupportedProviderCapabilityError) as raised:
+        await session.start()
+
+    assert raised.value.operation == "launch"
+    assert events == []
+    status = await session.status()
+    assert status.state == "failed"
+    assert status.connection_mode is None
+    assert status.profile_dir is None
+    assert status.last_error_type == "UnsupportedProviderCapabilityError"
+    assert status.cleanup_complete is True
+    assert status.cleanup_errors == ()
+    assert status.cleanup_issues == ()
+    assert status.possible_resource_leak is False
+    assert not profile.exists()
+    assert tuple(handle.driver.window_handles) == handles_before
+    assert handle.driver.session_id == session_id_before
+    assert handle.driver.execute_script("return 6 * 7") == 42
+
+
+@pytest.mark.parametrize("browser_name", _BROWSERS)
+@pytest.mark.asyncio
 async def test_browser_kill_fails_pending_command_fast(
     browser_name: str,
     browser_factory: DriverFactory,
@@ -696,13 +927,7 @@ def _service_bidi_endpoint(service: ChromeService) -> str:
 
 def _create_owned_service() -> ChromeService:
     """Разрешает ChromeDriver через Selenium Manager без создания WebDriver-сессии."""
-    paths = SeleniumManager().binary_paths(
-        ["--browser", "chrome", "--driver", "chromedriver", "--avoid-browser-download"]
-    )
-    driver_path = paths.get("driver_path")
-    assert isinstance(driver_path, str) and driver_path, (
-        "Selenium Manager не вернул путь к ChromeDriver"
-    )
+    _, driver_path = _resolve_browser_paths("chrome")
     return ChromeService(executable_path=driver_path)
 
 

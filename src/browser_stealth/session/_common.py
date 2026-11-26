@@ -90,6 +90,8 @@ async def prepare_cdp_request(
     config: BrowserSessionConfig,
     proxy: ProxyConfig | None,
     capabilities: ProviderCapabilities,
+    *,
+    owned_proxy_resources: bool = False,
 ) -> SessionOpenRequest:
     """Разрешает launch/attach/auto для CDP-провайдера."""
     validate_cdp_config(config, capabilities)
@@ -113,6 +115,8 @@ async def prepare_cdp_request(
                 browser_context=True,
                 transport=True,
                 driver_runtime=True,
+                proxy_resources=owned_proxy_resources and proxy is not None,
+                profile_directory=config.temporary_profile,
             ),
             proxy=proxy,
             proxy_status=configured_proxy_status(proxy, method="pending"),
@@ -125,35 +129,52 @@ async def prepare_cdp_request(
             config.endpoint,
             profile_dir=profile_dir,
         )
-    else:
-        if profile_dir is None:
+    elif config.mode == "attach":
+        if profile_dir is None or not config.allow_discovery:
             raise BrowserSessionConfigurationError(
-                "Для attach/auto без endpoint требуется profile_dir"
+                "Для attach без endpoint требуется profile_dir и allow_discovery=True"
             )
         discovery = await asyncio.to_thread(discover_cdp_connection, profile_dir)
         if discovery.status == "found":
             endpoint = discovery.endpoint
         elif discovery.status == "uncertain":
-            raise BrowserSessionError(discovery.reason or "CDP discovery неоднозначен")
-        elif config.mode == "attach":
+            raise BrowserSessionError(
+                discovery.reason or "CDP discovery неоднозначен",
+                code="cdp_discovery_uncertain",
+                kind="connection",
+            )
+        else:
             raise BrowserSessionConfigurationError(
                 discovery.reason or "Активный CDP-эндпоинт не найден"
             )
-        else:
-            if profile_dir.exists() and is_profile_locked(profile_dir):
-                raise BrowserSessionError("Профиль заблокирован, но CDP не подтверждён")
-            return SessionOpenRequest(
-                config=config,
-                connection_mode="launch",
-                ownership_intent=ResourceOwnership(
-                    browser_process=True,
-                    browser_context=True,
-                    transport=True,
-                    driver_runtime=True,
-                ),
-                proxy=proxy,
-                proxy_status=configured_proxy_status(proxy, method="pending"),
+    elif config.allow_discovery and profile_dir is not None:
+        discovery = await asyncio.to_thread(discover_cdp_connection, profile_dir)
+        if discovery.status == "found":
+            endpoint = discovery.endpoint
+        elif discovery.status == "uncertain":
+            raise BrowserSessionError(
+                discovery.reason or "CDP discovery неоднозначен",
+                code="cdp_discovery_uncertain",
+                kind="connection",
             )
+
+    if endpoint is None:
+        if profile_dir is not None and profile_dir.exists() and is_profile_locked(profile_dir):
+            raise BrowserSessionError("Профиль заблокирован, но CDP не подтверждён")
+        return SessionOpenRequest(
+            config=config,
+            connection_mode="launch",
+            ownership_intent=ResourceOwnership(
+                browser_process=True,
+                browser_context=True,
+                transport=True,
+                driver_runtime=True,
+                proxy_resources=owned_proxy_resources and proxy is not None,
+                profile_directory=config.temporary_profile,
+            ),
+            proxy=proxy,
+            proxy_status=configured_proxy_status(proxy, method="pending"),
+        )
 
     if endpoint is None:
         raise BrowserSessionError("CDP endpoint не разрешён")

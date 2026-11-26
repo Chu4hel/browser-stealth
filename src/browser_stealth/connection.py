@@ -189,15 +189,25 @@ def check_browser_alive(browser: Any) -> bool:
     return True
 
 
-async def ping_browser_tab(browser: Any, timeout: float = 1.5) -> bool:
+async def ping_browser_tab(
+    browser: Any,
+    timeout: float = 1.5,
+    *,
+    raise_on_timeout: bool = False,
+) -> bool:
     """Выполняет быстрый асинхронный CDP-пинг основной вкладки.
 
     Args:
         browser: Экземпляр браузера nodriver.
         timeout: Максимальное время ожидания ответа в секундах.
+        raise_on_timeout: Пробрасывать timeout вместо возврата False.
 
     Returns:
         True, если вкладка ответила на команду CDP, иначе False.
+
+    Raises:
+        asyncio.TimeoutError: Если ответ не получен вовремя и включён
+            ``raise_on_timeout``.
     """
     if not check_browser_alive(browser):
         return False
@@ -209,6 +219,11 @@ async def ping_browser_tab(browser: Any, timeout: float = 1.5) -> bool:
     try:
         result = await asyncio.wait_for(tab.evaluate("1+1"), timeout=timeout)
         return bool(result == 2)
+    except TimeoutError:
+        if raise_on_timeout:
+            raise
+        logger.debug("Таймаут пинга вкладки браузера")
+        return False
     except Exception as exc:
         logger.debug("Пинг вкладки браузера не удался: %s", exc)
         return False

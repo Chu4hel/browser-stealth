@@ -16,7 +16,25 @@
 
 ---
 
-## 2. Гигиена профилей и защита от блокировок (`hygiene`)
+## 2. Профили в BrowserSession
+
+Три параметра `BrowserSession.open(...)` решают разные задачи и не заменяют друг друга:
+
+| Параметр | Назначение |
+|---|---|
+| `profile_dir` | Каталог user-data-dir браузера: cookies, storage, настройки и сессии. Задаёт постоянное расположение и границу profile-scoped CDP discovery; сам по себе данные между браузерами не переносит |
+| `profile_data` | Переносимый `BrowserProfile` с cookies, storage, headers и metadata. Применяется адаптером после открытия и требует `capabilities.profile_data`; путь user-data-dir в модели отсутствует |
+| `fingerprint` | `FingerprintProfile` для построения antidetect-конфигурации цифрового отпечатка. Не содержит account state и не задаёт каталог профиля; одновременно с `antidetect` не передаётся |
+
+`profile_dir` можно сочетать с `profile_data` или `fingerprint`. В `auto` discovery выполняется только внутри указанного `profile_dir`: подтверждённый endpoint даёт attach, неоднозначный результат — ошибку, отсутствие endpoint — owned launch. Пользовательский `profile_dir` не удаляется при закрытии сессии.
+
+`temporary_profile=True` разрешён только для owned launch с поддержкой persistent profile, без пользовательских `profile_dir`, `endpoint` и `driver`. Сессия создаёт отдельный временный каталог, отключает discovery и требует `ownership.profile_directory=True`. После закрытия owned-браузера каталог удаляется; при ошибке запуска удаление выполняется в rollback. Ошибка удаления попадает в `cleanup_issues`, а таймаут cleanup — в `possible_resource_leak`. Успешный запуск возможен только при соблюдении адаптером ownership-контракта.
+
+Для attached-сессии `profile_data` и antidetect по умолчанию пропускаются. `configure_attached=True` явно разрешает изменять внешний браузер; proxy при этом всё равно не применяется к чужому браузеру. `profile_data` поддержан nodriver, Playwright, Selenium и Camoufox; BiDi отклоняет его с `UnsupportedProviderCapabilityError` до открытия браузера.
+
+---
+
+## 3. Гигиена профилей и защита от блокировок (`hygiene`)
 
 При неожиданном завершении процесса браузера (SIGKILL, падение системы) в каталоге профиля остаются lock-файлы (`SingletonLock`, `lockfile`) и маркеры аварийного завершения (`exit_type: "Crashed"`). 
 
@@ -64,7 +82,7 @@
 
 ---
 
-## 3. Безопасное хранение и миграция `.chprofile`
+## 4. Безопасное хранение и миграция `.chprofile`
 
 `ProfileManager.save()` и `save_profile_after_warmup()` сохраняют `BrowserProfile`
 в ZIP-архив с единственным членом `profile.json`. Архив сначала полностью
@@ -121,7 +139,7 @@ ZIP-шифрование, дубликаты, лишние члены, ZIP64 и 
 
 ---
 
-## 4. Прогрев профиля (`ProfileWarmer`)
+## 5. Прогрев профиля (`ProfileWarmer`)
 
 Имитация естественной истории посещений и куки для свежесозданного профиля:
 

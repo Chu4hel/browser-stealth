@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib
 import pkgutil
+import subprocess
+import sys
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType
@@ -41,6 +43,117 @@ def test_root_is_in_public_package_inventory() -> None:
 
     assert package_names[0] == "browser_stealth"
     assert len(package_names) == len(set(package_names))
+
+
+@pytest.mark.parametrize(
+    ("module_name", "required"),
+    [
+        pytest.param(
+            "browser_stealth",
+            {
+                "BrowserSession",
+                "BrowserSessionDisconnectedError",
+                "BrowserSessionTimeoutError",
+                "BrowserSessionProfileError",
+                "BrowserSessionAntidetectError",
+                "AntidetectPlan",
+                "AntidetectApplyReport",
+                "build_antidetect_plan",
+                "CapabilityReport",
+                "SafeCause",
+                "CleanupIssue",
+                "ProfileApplicationReport",
+            },
+            id="root",
+        ),
+        pytest.param(
+            "browser_stealth.session",
+            {
+                "BrowserSession",
+                "BrowserSessionError",
+                "BrowserSessionClosedError",
+                "BrowserSessionConfigurationError",
+                "BrowserSessionDisconnectedError",
+                "BrowserSessionTimeoutError",
+                "BrowserSessionProfileError",
+                "BrowserSessionAntidetectError",
+                "UnsupportedProviderCapabilityError",
+                "AntidetectPlan",
+                "AntidetectApplyReport",
+                "build_antidetect_plan",
+                "CapabilityOperation",
+                "CapabilityReport",
+                "SafeCause",
+                "CleanupIssue",
+            },
+            id="session",
+        ),
+        pytest.param(
+            "browser_stealth.antidetect",
+            {"AntidetectPlan", "AntidetectApplyReport", "build_antidetect_plan"},
+            id="antidetect",
+        ),
+        pytest.param(
+            "browser_stealth.profiles",
+            {
+                "BrowserProfile",
+                "ProfileApplicationCategory",
+                "ProfileApplicationItem",
+                "ProfileApplicationReport",
+            },
+            id="profiles",
+        ),
+    ],
+)
+def test_required_public_exports(module_name: str, required: set[str]) -> None:
+    package = importlib.import_module(module_name)
+
+    assert required <= set(package.__all__)
+    assert all(hasattr(package, name) for name in required)
+
+
+def test_fresh_import_does_not_require_optional_browser_dependencies() -> None:
+    script = """
+import builtins
+import importlib.util
+import sys
+
+BLOCKED = {"playwright", "nodriver", "selenium", "camoufox"}
+original_find_spec = importlib.util.find_spec
+original_import = builtins.__import__
+
+def find_spec(name, *args, **kwargs):
+    if name.split(".", 1)[0] in BLOCKED:
+        return None
+    return original_find_spec(name, *args, **kwargs)
+
+def guarded_import(name, *args, **kwargs):
+    level = kwargs.get("level", args[3] if len(args) > 3 else 0)
+    if level == 0 and name.split(".", 1)[0] in BLOCKED:
+        raise ModuleNotFoundError(name)
+    return original_import(name, *args, **kwargs)
+
+importlib.util.find_spec = find_spec
+builtins.__import__ = guarded_import
+import browser_stealth
+import browser_stealth.session
+import browser_stealth.antidetect
+import browser_stealth.profiles
+
+assert browser_stealth.BrowserSession is browser_stealth.session.BrowserSession
+assert browser_stealth.build_antidetect_plan is browser_stealth.antidetect.build_antidetect_plan
+assert not BLOCKED.intersection(sys.modules)
+"""
+
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
 
 
 def _load_star_import(package: ModuleType, tmp_path: Path) -> ModuleType:
