@@ -38,6 +38,14 @@ _JS_COLLECT = r"""
     return String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
   }
 
+  function isServiceOverlay(el) {
+    while (el && el.nodeType === 1) {
+      if (el.getAttribute && el.getAttribute('data-bs-overlay') === 'virtual-cursor') return true;
+      el = el.parentElement;
+    }
+    return false;
+  }
+
   function cut(value) {
     var text = norm(value);
     return text.length > textLimit ? text.slice(0, textLimit) + '…' : text;
@@ -175,7 +183,7 @@ _JS_COLLECT = r"""
   for (var i = 0; i < candidates.length; i++) {
     var el = candidates[i];
     var tag = String(el.tagName || '').toLowerCase();
-    if (!tag) continue;
+    if (!tag || isServiceOverlay(el)) continue;
 
     var type = String(el.getAttribute('type') || '').toLowerCase();
     if (type === 'hidden') continue;

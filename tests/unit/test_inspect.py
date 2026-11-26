@@ -914,7 +914,8 @@ def test_collect_js_returns_semantic_snapshot() -> None:
       makeEl('input', {{ attrs: {{ type: 'hidden', name: 'csrf' }} }}),
       makeEl('button', {{ text: 'Скрытая', hidden: true }}),
       makeEl('iframe', {{ attrs: {{ src: 'https://widget.example.com', title: 'Виджет' }} }}),
-      makeEl('div', {{ text: 'Редактируемый', attrs: {{ contenteditable: 'true' }} }})
+      makeEl('div', {{ text: 'Редактируемый', attrs: {{ contenteditable: 'true' }} }}),
+      makeEl('svg', {{ attrs: {{ 'data-bs-overlay': 'virtual-cursor' }} }})
     ];
 
     global.window = {{
@@ -946,6 +947,9 @@ def test_collect_js_returns_semantic_snapshot() -> None:
     assert.strictEqual(page.nodes[4].attrs.contenteditable, 'true');
     assert.strictEqual(page.truncated, false);
     assert.strictEqual(page.total, 5);
+
+    const withHidden = collect({{ includeHidden: true, maxNodes: 10, textLimit: 50 }});
+    assert(!withHidden.nodes.some((node) => node.tag === 'svg'));
 
     const limited = collect({{ maxNodes: 2 }});
     assert.strictEqual(limited.nodes.length, 2);
