@@ -18,6 +18,8 @@ jobs:
           enable-cache: true
       - name: Set up Python
         run: uv python install 3.12
+      - name: Install dependencies
+        run: uv sync --locked
       - name: Run Ruff Check
         run: uv run ruff check .
       - name: Run Ruff Format Check
@@ -35,6 +37,8 @@ jobs:
           enable-cache: true
       - name: Set up Python
         run: uv python install 3.12
+      - name: Install dependencies
+        run: uv sync --locked
       - name: Run mypy
         run: uv run mypy src/browser_stealth
       # .env не коммитится, но EnvSyncRule требует его наличия для проверки.
@@ -61,9 +65,88 @@ jobs:
       - name: Set up Python ${{ matrix.python-version }}
         run: uv python install ${{ matrix.python-version }}
       - name: Install dependencies
-        run: uv sync --all-extras
+        run: uv sync --locked --all-extras
       - name: Run unit tests
         run: uv run pytest -m "not e2e"
+
+  coverage:
+    name: Coverage
+    needs: [lint, quality]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Install dependencies
+        run: uv sync --locked --all-extras
+      - name: Run tests with coverage
+        run: >-
+          uv run pytest -m "not e2e"
+          --cov=browser_stealth --cov-report=term-missing --cov-report=xml:coverage.xml
+          --cov-fail-under=80
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+          if-no-files-found: warn
+
+  package-smoke:
+    name: Package smoke (${{ matrix.os }}, ${{ matrix.artifact }}, ${{ matrix.extras }})
+    needs: [lint, quality]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        artifact: [wheel, sdist]
+        extras: [base, testing]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install 3.11
+      - name: Build distributions
+        run: uv build --out-dir "${{ runner.temp }}/browser-stealth-dist"
+      - name: Create isolated virtual environment
+        run: uv venv "${{ runner.temp }}/browser-stealth-smoke" --python 3.11
+      - name: Locate isolated Python
+        id: isolated-python
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            temp_dir="$(cygpath -u "$RUNNER_TEMP")"
+            echo "path=$temp_dir/browser-stealth-smoke/Scripts/python.exe" >> "$GITHUB_OUTPUT"
+          else
+            temp_dir="$RUNNER_TEMP"
+            echo "path=$temp_dir/browser-stealth-smoke/bin/python" >> "$GITHUB_OUTPUT"
+          fi
+          echo "temp=$temp_dir" >> "$GITHUB_OUTPUT"
+      - name: Install built artifact
+        shell: bash
+        run: |
+          if [[ "${{ matrix.artifact }}" == "wheel" ]]; then
+            artifacts=("${{ steps.isolated-python.outputs.temp }}/browser-stealth-dist/"*.whl)
+          else
+            artifacts=("${{ steps.isolated-python.outputs.temp }}/browser-stealth-dist/"*.tar.gz)
+          fi
+          extra=""
+          if [[ "${{ matrix.extras }}" == "testing" ]]; then
+            extra="[testing]"
+          fi
+          uv pip install --python "${{ steps.isolated-python.outputs.path }}" "${artifacts[0]}${extra}"
+      - name: Run isolated public API smoke
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: '"${{ steps.isolated-python.outputs.path }}" -I "${{ github.workspace }}/tests/smoke/public_api_smoke.py" "${{ matrix.extras }}"'
 
   e2e:
     name: E2E tests
@@ -85,9 +168,19 @@ jobs:
       - name: Allow unprivileged user namespaces (AppArmor)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Install dependencies
-        run: uv sync --all-extras
+        run: uv sync --locked --all-extras
+      - name: Install Chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+      - name: Install Firefox
+        uses: browser-actions/setup-firefox@v1
+        with:
+          firefox-version: latest
+      - name: Install Playwright Chromium
+        run: uv run playwright install --with-deps chromium
       - name: Run E2E tests
-        run: uv run pytest -m "e2e and not bidi"
+        run: uv run pytest -m "e2e and not heavy and not bidi"
 
   e2e-bidi:
     name: E2E BiDi (${{ matrix.browser }})
@@ -126,7 +219,7 @@ jobs:
         with:
           firefox-version: latest
       - name: Install dependencies
-        run: uv sync --all-extras
+        run: uv sync --locked --all-extras
       - name: Resolve browser driver with Selenium Manager
         run: >-
           uv run python -c "from selenium.webdriver.common.selenium_manager import SeleniumManager;
