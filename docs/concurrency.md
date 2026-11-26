@@ -39,14 +39,7 @@
 
 Общие настройки бэкендов:
 
-```python
-queue = PersistentTaskQueue(
-    "scraping_queue.db",
-    lease_ttl=30.0,
-    dedup_ttl=3600.0,
-    max_pending=1000,  # None — без лимита
-)
-```
+--8<-- "examples/concurrency_persistent_queue.py"
 
 Dedup-ключ удерживается до terminal state (`completed` или `dead`), затем живёт
 `dedup_ttl`. При переполнении `enqueue` выбрасывает `QueueFullError`.
@@ -56,26 +49,7 @@ Dedup-ключ удерживается до terminal state (`completed` или 
 Для долгой обработки heartbeat нужно вызывать периодически, примерно раз в
 `lease_ttl / 3`. `WorkerPool` делает это автоматически.
 
-```python
-from browser_stealth.concurrency import Job, PersistentTaskQueue
-
-queue = PersistentTaskQueue("jobs.db")
-
-
-async def consume() -> None:
-    await queue.enqueue(Job(payload={"url": "https://example.com"}, priority=10))
-    claim = await queue.claim()
-    if claim is None:
-        return
-    try:
-        if not await queue.heartbeat(claim):
-            return
-        await process(claim.job.payload)
-        if not await queue.ack(claim):
-            return  # Lease уже потерян: задание получит другой воркер.
-    except Exception as exc:
-        await queue.nack(claim, str(exc))
-```
+--8<-- "examples/concurrency_claim.py"
 
 При отмене обработчика используйте `release`, чтобы не расходовать попытку.
 Не вызывайте `ack` повторно после успешного завершения: CAS отклонит устаревший
@@ -112,13 +86,7 @@ uv run pytest tests/integration -q --redis-url redis://127.0.0.1:6379/0
 
 Старые методы сохранены через адаптеры над claim API:
 
-```python
-queue = InMemoryTaskQueue()
-await queue.push(ScrapingTask(url="https://example.com/1", priority=10))
-task = await queue.pop()
-if task is not None:
-    await queue.complete(task)
-```
+--8<-- "examples/concurrency_legacy_queue.py"
 
 Адаптер регистрирует lease-токен в возвращённом `ScrapingTask`. Неизвестный или
 устаревший токен не изменяет задачу. Legacy `pop()` сам не запускает heartbeat;
@@ -130,27 +98,7 @@ if task is not None:
 sync/async-обработчик и выполняет ACK/NACK/release. Ошибки повторяются с
 ограниченным экспоненциальным backoff и джиттером.
 
-```python
-from browser_stealth.concurrency import (
-    DomainRateLimiter,
-    InMemoryTaskQueue,
-    WorkerPool,
-)
-
-
-async def handle(task) -> None:
-    await process(task)
-
-
-pool = WorkerPool(
-    queue=InMemoryTaskQueue(),
-    handler=handle,
-    limiter=DomainRateLimiter(default_delay=1.0),
-    max_workers=5,
-    retry_backoff=2.0,
-)
-await pool.run_until_complete()
-```
+--8<-- "examples/concurrency_worker_pool.py"
 
 Для generic `Job` handler получает `Job`; для legacy `ScrapingTask` получает
 `ScrapingTask`. `completed_count` увеличивается только при успешном ACK,
@@ -165,20 +113,7 @@ Sync handler выполняется через `asyncio.to_thread`. Отмена
 `BrowserProcessPool` — супервизор тяжёлых воркеров: по одному на ключ, с
 LRU-вытеснением свободных воркеров и интеграцией с `IdleBrowserReaper`.
 
-```python
-pool = BrowserProcessPool(
-    worker_factory=lambda profile: launch_nodriver(profile=profile),
-    worker_closer=lambda browser: browser.stop(),
-    max_parallel_workers=2,
-    max_waiting=32,
-    acquire_timeout=None,
-    idle_timeout_seconds=120,
-    scale_to_zero_seconds=300,
-)
-
-async with pool.get_worker_lock("profile-a"):
-    browser = await pool.get_or_create_worker("profile-a")
-```
+--8<-- "examples/concurrency_browser_pool.py"
 
 Инвариант `живые + создаваемые + закрываемые <= max_parallel_workers`
 соблюдается reservation слота до вызова фабрики. Параллельные запросы одного
@@ -195,11 +130,7 @@ async with pool.get_worker_lock("profile-a"):
 
 `SessionTabPool` удерживает вкладки по `session_id` с TTL и LRU-вытеснением:
 
-```python
-tabs = SessionTabPool(max_tabs=5, session_ttl_seconds=600)
-tab = await tabs.get_or_create_tab("session-1", factory=open_tab)
-await tabs.close_session("session-1")
-```
+--8<-- "examples/concurrency_tab_pool.py"
 
 Метод `is_tab_alive` проверяет отзывчивость вкладки, `close_all_sessions` —
 закрывает всё при завершении.
@@ -208,18 +139,7 @@ await tabs.close_session("session-1")
 
 `DomainRateLimiter` ограничивает частоту и параллельность по домену:
 
-```python
-limiter = DomainRateLimiter(
-    default_delay=1.0,
-    domain_rules={"*.wikipedia.org": 2.0},
-    max_domain_concurrency={"example.com": 2},
-)
-await limiter.acquire("https://example.com/page")
-try:
-    await process_page()
-finally:
-    limiter.release("https://example.com/page")
-```
+--8<-- "examples/concurrency_rate_limiter.py"
 
 Semaphore освобождается только после успешного `acquire`; отмена во время
 ожидания не увеличивает capacity следующих запросов.
@@ -230,18 +150,7 @@ Semaphore освобождается только после успешного 
 и все воркеры после `scale_to_zero_seconds`. Используется внутри
 `BrowserProcessPool`, но может подключаться отдельно:
 
-```python
-from browser_stealth.concurrency import IdleBrowserReaper, IdleReaperConfig
-
-async with IdleBrowserReaper(
-    close_worker_fn=close_browser,
-    is_worker_busy_fn=lambda key: False,
-    get_active_workers_fn=lambda: ["profile-a"],
-    get_last_used_fn=lambda key: time.time(),
-    config=IdleReaperConfig(),
-) as reaper:
-    await reaper.reap()
-```
+--8<-- "examples/concurrency_idle_reaper.py"
 
 `QueueMetricsCollector` собирает размер очереди, активных воркеров и длительность
 обработки, если `enable_metrics=True`.

@@ -16,14 +16,7 @@ uv add "browser-stealth[selenium,bidi]"
 
 Для Selenium включите BiDi при создании опций. Обычно используется capability `webSocketUrl`; актуальный синтаксис зависит от версии Selenium:
 
-```python
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-
-options = Options()
-options.enable_bidi = True
-driver = webdriver.Chrome(options=options)
-```
+--8<-- "examples/bidi_selenium_options.py"
 
 Библиотека получает endpoint из `driver.capabilities["webSocketUrl"]`. Selenium Manager подбирает совместимый драйвер.
 
@@ -97,35 +90,7 @@ W3C WebDriver BiDi связывает сессию с WebSocket одним из 
 
 Сессия, полученная из Selenium `webSocketUrl`, считается **borrowed**: классическую WebDriver-сессию создал и завершает Selenium. `BiDiSession.close()` закрывает только свой WebSocket и не отправляет `session.end`.
 
-```python
-import asyncio
-
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-
-from browser_stealth.bidi import bidi_session
-
-
-async def main() -> None:
-    options = Options()
-    options.enable_bidi = True
-    driver = webdriver.Chrome(options=options)
-    try:
-        async with bidi_session(driver) as session:
-            assert session.owns_session is False
-            await session.navigate("https://example.com")
-            title = await session.evaluate_value("document.title")
-            print(title)
-
-        # borrowed BiDiSession уже закрыл свой WebSocket, но driver остаётся рабочим
-        driver.get("https://example.com/after-bidi")
-        print(driver.current_url)
-    finally:
-        driver.quit()
-
-
-asyncio.run(main())
-```
+--8<-- "examples/bidi_borrowed_session.py"
 
 `bidi_session(endpoint_or_driver, *, auto_create_session=False)` — асинхронный контекстный менеджер. При ошибке `start()` ресурсы очищаются, а исходное исключение пробрасывается. Успешный старт обязательно подтверждает endpoint командой `browsingContext.getTree(max_depth=0)`: пустой список контекстов допустим, ошибка команды означает неуспешный старт.
 
@@ -133,24 +98,7 @@ asyncio.run(main())
 
 Endpoint `/session` можно использовать для создания отдельной BiDi-only сессии. Для этого явно включите `auto_create_session=True`:
 
-```python
-from browser_stealth.bidi import bidi_session
-
-
-async def main() -> None:
-    async with bidi_session(
-        "ws://127.0.0.1:4444/session",
-        auto_create_session=True,
-    ) as session:
-        assert session.owns_session is True
-        # Если контекстов нет, navigate() создаст вкладку автоматически
-        await session.navigate("about:blank")
-        value = await session.evaluate_value("1 + 1")
-        print(value)  # 2
-
-
-asyncio.run(main())
-```
+--8<-- "examples/bidi_owned_session.py"
 
 При закрытии owned-сессии `BiDiSession` отправляет `session.end`, затем всегда закрывает транспорт и очищает `session_id` и `active_context_id`.
 
@@ -164,18 +112,7 @@ asyncio.run(main())
 
 Прямой pre-associated URL использует borrowed-поведение по умолчанию:
 
-```python
-from browser_stealth.bidi import bidi_session
-
-
-async def main() -> None:
-    endpoint = "wss://bidi.example/session/123e4567-e89b-12d3-a456-426614174000"
-    async with bidi_session(endpoint) as session:
-        await session.navigate("about:blank")
-
-
-asyncio.run(main())
-```
+--8<-- "examples/bidi_preassociated_session.py"
 
 Важно: `BiDiClient.close()` сам не отправляет `session.end`, даже если клиент создал сессию через `session_new()`. Для owned lifecycle используйте `BiDiSession` либо явно вызовите `session_end()` перед закрытием клиента.
 
@@ -183,30 +120,7 @@ asyncio.run(main())
 
 `BiDiClient` не поддерживает `async with`; используйте `try/finally` или высокоуровневый `bidi_session`.
 
-```python
-import asyncio
-
-from browser_stealth.bidi import BiDiClient
-
-
-async def main() -> None:
-    client = BiDiClient("ws://127.0.0.1:4444/session")
-    try:
-        await client.connect()
-        await client.session_status()
-        await client.session_new({"alwaysMatch": {}})
-        contexts = await client.browsing_context_get_tree(max_depth=0)
-        print(len(contexts))
-    finally:
-        try:
-            if client.session_bound and client.is_connected:
-                await client.session_end()
-        finally:
-            await client.close()
-
-
-asyncio.run(main())
-```
+--8<-- "examples/bidi_low_level_client.py"
 
 `send_command(method, params=None, timeout=30.0)` возвращает содержимое поля `result`; пустой результат возвращается как `{}`. Ошибка браузера превращается в `BiDiCommandError`.
 
@@ -249,81 +163,23 @@ asyncio.run(main())
 
 Обработчик регистрируется до подписки и может быть синхронным или асинхронным:
 
-```python
-import asyncio
-
-from browser_stealth.bidi import bidi_session
-
-
-async def main(driver) -> None:
-    loaded = asyncio.Event()
-
-    def on_load(params: dict[str, object]) -> None:
-        print(params.get("url"))
-        loaded.set()
-
-    async with bidi_session(driver) as session:
-        session.client.on("browsingContext.load", on_load)
-        try:
-            await session.client.session_subscribe(["browsingContext.load"])
-            await session.navigate("https://example.com")
-            await asyncio.wait_for(loaded.wait(), timeout=5.0)
-        finally:
-            await session.client.session_unsubscribe(["browsingContext.load"])
-            session.client.remove_listener("browsingContext.load", on_load)
-
-
-# main(driver) вызывается из асинхронного приложения с активным Selenium driver
-```
+--8<-- "examples/bidi_events.py"
 
 `on(event_name, handler)` и `remove_listener(event_name, handler)` управляют локальными обработчиками. Они не заменяют BiDi-подписку `session.subscribe`/`session.unsubscribe`.
 
 ## Антидетект через preload script
 
-```python
-from browser_stealth import AntidetectConfig
-from browser_stealth.bidi import apply_antidetect_bidi, bidi_session
-
-
-async def main(driver) -> None:
-    async with bidi_session(driver) as session:
-        script_id = await apply_antidetect_bidi(
-            session,
-            AntidetectConfig.preset_stealth_selenium(),
-        )
-        # Preload применяется к новым документам и вкладкам
-        tab_id = await session.new_tab()
-        await session.navigate("https://example.com", context_id=tab_id)
-
-        # Когда маскировка больше не нужна
-        await session.remove_preload_script(script_id)
-
-
-# main(driver) вызывается из асинхронного приложения с активным Selenium driver
-```
+--8<-- "examples/bidi_antidetect.py"
 
 Фактическая сигнатура: `apply_antidetect_bidi(session_or_client, config=None, *, contexts=None, sandbox=None) -> str`. Функция принимает активный `BiDiSession` или `BiDiClient` и возвращает идентификатор preload script. Уже загруженный документ preload script не изменяет: для применения маскировки создайте новую вкладку или выполните новую навигацию после регистрации.
 
 ## Capability report
 
-```python
-from browser_stealth.bidi import bidi_session, get_bidi_capability_report
-
-
-async def main(driver) -> None:
-    async with bidi_session(driver) as session:
-        report = await get_bidi_capability_report(session)
-        print(report.model_dump_json(indent=2))
-        for operation in report.operations:
-            print(operation.method, operation.status)
-
-
-# main(driver) вызывается из асинхронного приложения с активным Selenium driver
-```
+--8<-- "examples/bidi_capability_report.py"
 
 Сигнатура:
 
-```python
+```text
 async def get_bidi_capability_report(
     target: BiDiSession | BiDiClient,
     *,

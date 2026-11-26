@@ -29,84 +29,24 @@ pip install "browser-stealth[all]"
 ## 1. Запуск nodriver с маскировкой
 
 `nodriver` запускает Chromium напрямую через протокол Chrome DevTools (CDP), минуя WebDriver-бинарники.
+Конфигурация передаётся явно через `config=config`; фабрика применяет нужные флаги и CDP-инъекции.
 
-```python
-import asyncio
-from browser_stealth import launch_nodriver, nodriver_session
-from browser_stealth.humanize.actions import async_click, async_type_text
+--8<-- "examples/quickstart_nodriver.py"
 
-
-async def main():
-    async with nodriver_session(headless=False) as browser:
-        page = await browser.get("https://bot.sannysoft.com")
-
-        # Эмуляция естественного клика
-        await async_click(page, "#some-button", algorithm="windmouse")
-
-        # Биомеханический ввод текста с опечатками
-        await async_type_text(page, "#input-field", "Hello world!", error_rate=0.08)
-
-        await asyncio.sleep(5)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
-```
+Пример использует локальную `data:` страницу. В приложении замените её на защищённый сайт и добавляйте человекоподобные действия из [humanize.md](humanize.md).
 
 ---
 
 ## 2. Использование с Playwright
 
-```python
-import asyncio
-from playwright.async_api import async_playwright
-from browser_stealth import AntidetectConfig, apply_antidetect_playwright
-from browser_stealth.humanize.actions import async_click, async_type_text
+Маскировка регистрируется в `BrowserContext` **до** `context.new_page()`, чтобы init script успел выполниться при создании документа.
 
-
-async def main():
-    async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=False)
-        context = await browser.new_context()
-        page = await context.new_page()
-
-        # Применяем полную маскировку рантайма
-        config = AntidetectConfig.preset_stealth_playwright()
-        await apply_antidetect_playwright(page, config)
-
-        await page.goto("https://nowecure.com")
-
-        # Естественные действия
-        await async_click(page, "button#login")
-        await async_type_text(page, "input#email", "user@example.com")
-
-        await browser.close()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
-```
+--8<-- "examples/quickstart_playwright.py"
 
 ---
 
 ## 3. Использование с Selenium
 
-```python
-from selenium import webdriver
-from browser_stealth import AntidetectConfig, apply_antidetect_selenium
-from browser_stealth.humanize.actions import click, type_text
+Для Selenium используйте общий реальный пресет `preset_aggressive()` и keyword-only аргумент `config=config`.
 
-driver = webdriver.Chrome()
-
-# Применяем CDP скрипты маскировки
-config = AntidetectConfig.preset_stealth_selenium()
-apply_antidetect_selenium(driver, config)
-
-driver.get("https://bot.sannysoft.com")
-
-# Синхронные человекоподобные действия
-click(driver, "#submit-btn", algorithm="windmouse")
-type_text(driver, "#search-query", "Синхронный поиск", error_rate=0.08)
-
-driver.quit()
-```
+--8<-- "examples/quickstart_selenium.py"

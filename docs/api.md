@@ -4,12 +4,32 @@
 
 ---
 
-## 1. Модуль `browser_stealth.antidetect`
+## 1. Корневой фасад `browser_stealth`
+
+Корневой пакет реэкспортирует наиболее распространённые адаптеры, модели генераторов, запуск nodriver, профили, прокси, crypto и read-only функции инспекции. Например:
+
+--8<-- "examples/api_facade.py"
+
+Корневой фасад **не** экспортирует `FingerprintSynthesizer`, `BrowserForgeProvider`, `SmartProxyResolver`, очереди и пулы `concurrency`, `MockPlaywrightPage`, `LocalTestServer` или `apply_antidetect_bidi`. Для них используйте конкретные подпакеты из разделов ниже; наличие модуля в `__all__` корня не следует предполагать.
+
+| Группа | Примеры имён корневого фасада |
+|---|---|
+| Антидетект | `AntidetectConfig`, `apply_antidetect_playwright`, `apply_antidetect_nodriver`, `apply_antidetect_selenium`, `FlagPolicy`, `UnsupportedBrowserFlagError` |
+| Поведение | `WindMouseGenerator`, `BezierCurveGenerator`, `click`, `async_type_text`, `estimate_typing_duration`, `ProfileWarmer` |
+| Запуск | `launch_nodriver`, `nodriver_session`, `resolve_profile_dir`, `discover_active_cdp_endpoint` |
+| Профили и прокси | `BrowserProfile`, `ProfileManager`, `ProxyConfig`, `ProxyPool`, `parse_proxy` |
+| Инспекция и ошибки | `async_find_cascade`, `audit_selectors`, `collect_page_failure_context`, `InspectionError` |
+| BiDi | `BiDiClient`, `BiDiSession`, `bidi_session`, `get_bidi_capability_report`; `apply_antidetect_bidi` доступен только из `browser_stealth.bidi` |
+| Crypto | `encrypt_portable`, `decrypt_portable`, `inspect_portable_envelope` |
+
+---
+
+## 2. Подпакет `browser_stealth.antidetect`
 
 | Имя | Описание |
 |---|---|
-| `AntidetectConfig` | Конфигурационный класс антидетекта (navigator, WebGL, Audio, Screen, Plugins) |
-| `apply_antidetect_playwright` | Внедрение CDP-скриптов и настроек в Playwright Page / Context |
+| `AntidetectConfig` | Конфигурация экрана, WebGL, оборудования, locale и timezone |
+| `apply_antidetect_playwright` | Добавление init script в Playwright `BrowserContext` до `new_page()` |
 | `apply_antidetect_nodriver` | Применение антидетекта к вкладке Chromium через nodriver |
 | `apply_antidetect_selenium` | Применение CDP-маскировки в Selenium WebDriver |
 | `extract_clearance_cookies` | Извлечение cookies и User-Agent для авторизованных TLS-запросов |
@@ -21,7 +41,7 @@
 
 ---
 
-## 2. Модуль `browser_stealth.humanize`
+## 3. Подпакет `browser_stealth.humanize`
 
 | Имя | Описание |
 |---|---|
@@ -41,7 +61,7 @@
 
 ---
 
-## 3. Модуль `browser_stealth.launchers`
+## 4. Подпакет `browser_stealth.launchers`
 
 | Имя | Описание |
 |---|---|
@@ -56,19 +76,19 @@
 
 ---
 
-## 4. Модуль `browser_stealth.profiles`
+## 5. Подпакет `browser_stealth.profiles`
 
 | Имя | Описание |
 |---|---|
-| `ProfileManager` | Менеджер постоянных директорий профилей |
-| `BrowserProfile` | Модель профиля с метаданными и путями к хранилищу |
+| `ProfileManager` | Статический фасад экспорта/импорта cookies и storage, сохранения и загрузки `.chprofile`, проверки совместимости и миграции |
+| `BrowserProfile` | Переносимая модель: `version`, `engine_origin`, `cookies`, `storage`, `headers`, `metadata`; не содержит пути user-data-dir |
 | `is_profile_locked` | Проверка наличия блокирующих lock-файлов в директории профиля |
 | `sanitize_profile` | Полная очистка lock-файлов, кэша шейдеров и крэш-маркеров |
 | `sanitize_profile_crash_state` | Сброс статуса `Crashed` в JSON-файлах Preferences браузера |
 
 ---
 
-## 5. Модуль `browser_stealth.proxy`
+## 6. Подпакет `browser_stealth.proxy`
 
 | Имя | Описание |
 |---|---|
@@ -80,17 +100,17 @@
 
 ---
 
-## 6. Модуль `browser_stealth.fingerprint`
+## 7. Подпакет `browser_stealth.fingerprint`
 
 | Имя | Описание |
 |---|---|
-| `FingerprintSynthesizer` | Процедурный генератор непротиворечивых аппаратных профилей |
+| `FingerprintSynthesizer` | Процедурный генератор непротиворечивых аппаратных профилей; импорт из `browser_stealth.fingerprint` |
 | `FingerprintProfile` | Структурированная модель цифровой личности |
-| `BrowserForgeProvider` | Интеграция с ML-генератором `browserforge` |
+| `BrowserForgeProvider` | Опциональный ML-провайдер; импорт только из `browser_stealth.fingerprint.external`, не из `browser_stealth.fingerprint` |
 
 ---
 
-## 7. Модуль `browser_stealth.inspect`
+## 8. Подпакет `browser_stealth.inspect`
 
 Read-only инспекция страницы для ИИ-агентов и отладки. Подробнее — [Инспекция страницы](inspection.md).
 
@@ -104,11 +124,12 @@ Read-only инспекция страницы для ИИ-агентов и от
 | `audit_selectors` | Selector Doctor: отчёт `ok`/`fallback`/`missing` с latency |
 | `collect_page_failure_context` | URL, заголовок, модалки, капча и архивный маркер при сбое |
 | `capture_page_snapshot_mhtml` | Сырые байты MHTML-снимка без записи файла |
-| `InspectionError` | Общее исключение чтения страницы (вкладка недоступна, CDP-ошибка, неверный ответ) |
+
+`InspectionError` определяется в `browser_stealth.exceptions` и реэкспортируется корневым фасадом: `from browser_stealth import InspectionError`. В `browser_stealth.inspect.__all__` его нет.
 
 ---
 
-## 8. Модуль `browser_stealth.redaction`
+## 9. Подпакет `browser_stealth.redaction`
 
 Общие helpers для secret-safe диагностики, снимков и артефактов.
 
@@ -125,7 +146,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 9. Модуль `browser_stealth.concurrency`
+## 10. Подпакет `browser_stealth.concurrency`
 
 Очереди, пулы и ограничители нагрузки. Подробнее — [Конкурентность и пулы](concurrency.md).
 
@@ -148,7 +169,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 10. Модуль `browser_stealth.crypto`
+## 11. Подпакет `browser_stealth.crypto`
 
 Портативное шифрование строк детерминированным ключом. Подробнее — [Портативное шифрование](crypto.md).
 
@@ -159,7 +180,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 11. Модуль `browser_stealth.testing`
+## 12. Подпакет `browser_stealth.testing`
 
 Моки, фикстуры и запись сценариев. Подробнее — [Автотестирование и моки](testing.md).
 
@@ -175,7 +196,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 12. Модуль `browser_stealth.connection`
+## 13. Подпакет `browser_stealth.connection`
 
 Диагностика WebSocket, процесса и состояния CDP-сессии.
 
@@ -191,7 +212,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 13. Модуль `browser_stealth.env`
+## 14. Подпакет `browser_stealth.env`
 
 Защита локальных CDP-адресов от системного прокси.
 
@@ -202,7 +223,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 14. Модуль `browser_stealth.forms`
+## 15. Подпакет `browser_stealth.forms`
 
 Извлечение и стелс-заполнение Google Forms, Яндекс.Форм, Typeform, Tally и обычных форм.
 
@@ -215,7 +236,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 15. Модуль `browser_stealth.captcha`
+## 16. Подпакет `browser_stealth.captcha`
 
 Снимок графической капчи без повторного HTTP-запроса и HITL-ожидание.
 
@@ -229,7 +250,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 16. Модуль `browser_stealth.bidi`
+## 17. Подпакет `browser_stealth.bidi`
 
 Асинхронное управление W3C WebDriver BiDi. Полное руководство — [WebDriver BiDi](bidi.md).
 
@@ -277,7 +298,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ### Capability report
 
-```python
+```text
 report = await get_bidi_capability_report(
     session,  # активный BiDiSession или BiDiClient
     probe_side_effects=False,

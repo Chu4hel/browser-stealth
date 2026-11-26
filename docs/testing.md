@@ -8,16 +8,7 @@
 
 Быстрый легковесный HTTP-сервер для изолированного тестирования страниц и API в рамках тестов:
 
-```python
-from browser_stealth.testing.server import LocalTestServer
-
-with LocalTestServer() as server:
-    # Публикация статического HTML
-    url = server.serve_html("/login", "<h1>Вход в систему</h1><button id='btn'>OK</button>")
-
-    # Теперь можно переходить по url в браузере или через HTTP-клиент
-    print("Адрес тестовой страницы:", url)
-```
+--8<-- "examples/testing_local_server.py"
 
 ---
 
@@ -28,12 +19,7 @@ with LocalTestServer() as server:
 * `MockNodriverTab` — мок вкладки nodriver.
 * `MockSeleniumDriver` — мок Selenium WebDriver.
 
-```python
-from browser_stealth.testing.mocks.playwright import MockPlaywrightPage
-
-mock_page = MockPlaywrightPage()
-mock_page.set_content("<div class='item'>Данные</div>")
-```
+--8<-- "examples/testing_mock_playwright.py"
 
 ---
 
@@ -41,24 +27,13 @@ mock_page.set_content("<div class='item'>Данные</div>")
 
 Утилиты проверки качества извлеченных данных:
 
-```python
-from browser_stealth.testing.assertions import (
-    assert_extraction_complete,
-    assert_schema_match,
-    assert_valid_url,
-)
-
-data = {"title": "Товар", "price": 1200, "url": "https://example.com/p1"}
-
-assert_extraction_complete(data, required_fields=["title", "price", "url"])
-assert_valid_url(data["url"])
-```
+--8<-- "examples/testing_assertions.py"
 
 ---
 
 ## 4. Готовые pytest-фикстуры (`browser_stealth.testing.fixtures`)
 
-Модуль поставляется как pytest-плагин и требует `pytest` — установите extra:
+Модуль предоставляет pytest-фикстуры, но не регистрируется автоматически через entry point `pytest11`. Потребитель обязан явно указать плагин в `conftest.py`; для этого установите extra `testing`:
 
 ```bash
 uv add "browser-stealth[testing]"
@@ -66,9 +41,7 @@ uv add "browser-stealth[testing]"
 
 Подключение в `conftest.py` проекта:
 
-```python
-pytest_plugins = ["browser_stealth.testing.fixtures"]
-```
+--8<-- "examples/testing_pytest_plugins.py"
 
 Доступные фикстуры: `local_test_server`, `live_browser_session`,
 `html_snapshot_recorder`, `mock_nodriver_tab`, `mock_playwright_page`,
@@ -94,26 +67,12 @@ uv run pytest -m "e2e and bidi"         # только реальнобрауз�
 
 `SnapshotRecorder` сохраняет/читает HTML страницы и избавляет тесты от похода в сеть:
 
-```python
-from browser_stealth.testing import SnapshotRecorder
-
-recorder = SnapshotRecorder("tests/snapshots")
-path = recorder.save("login", "<html><body>...</body></html>")
-html = recorder.load("login")
-```
+--8<-- "examples/testing_snapshot_recorder.py"
 
 `use_html_snapshot` — контекстный менеджер и декоратор, который подменяет
 страницу мок-объектом:
 
-```python
-from browser_stealth.testing import use_html_snapshot
-
-with use_html_snapshot("login", as_mock="nodriver") as page:
-    ...
-
-with use_html_snapshot("login", as_mock="playwright", record=True, fetcher=fetch_page) as page:
-    ...  # запись и обновление снапшота
-```
+--8<-- "examples/testing_html_snapshot.py"
 
 Параметр `as_mock` принимает `raw`, `nodriver`, `playwright` или `selenium`.
 
@@ -124,17 +83,7 @@ with use_html_snapshot("login", as_mock="playwright", record=True, fetcher=fetch
 Регистратор показывает в странице плавающий HUD с чек-листом, собирает клики,
 ввод, скроллы и мутации DOM, а затем отдаёт структурированный отчёт:
 
-```python
-from browser_stealth.testing import DOMActionRecorder
-
-recorder = DOMActionRecorder(
-    checklist_items=[{"id": "login", "label": "Войти в аккаунт"}],
-    widget_title="Запись сценария",
-)
-await recorder.inject(tab)
-report = await recorder.wait_for_finish(tab, timeout=120)
-print(report.actions)
-```
+--8<-- "examples/testing_dom_recorder.py"
 
 `inject` возвращает `bool` — удалось ли внедрить перехватчик; `poll` забирает
 накопленные действия без ожидания.
@@ -146,12 +95,7 @@ print(report.actions)
 Изолированный профиль во временном каталоге с гарантированным уничтожением
 процессов и очисткой:
 
-```python
-from browser_stealth.testing import LiveBrowserSession
-
-with LiveBrowserSession(browser_name="chromium") as session:
-    print(session.user_data_dir)
-```
+--8<-- "examples/testing_live_session.py"
 
 Параметры: `user_data_dir`, `auto_cleanup_dir`, `keep_profile_on_failure`
 (сохранить профиль упавшего теста для отладки).
@@ -165,11 +109,7 @@ Chrome и Firefox, а не на CDP-моках. Тесты используют 
 `options.enable_bidi = True`, Selenium Manager и `LocalTestServer` для локальных
 страниц. Каждый conformance-тест помечается парой маркеров:
 
-```python
-@pytest.mark.e2e
-@pytest.mark.bidi
-async def test_bidi_example(): ...
-```
+--8<-- "examples/testing_bidi_markers.py"
 
 Маркер `bidi` выделяет этот набор из обычных E2E. Быстрый job остаётся без
 браузеров и не запускает маркированные тесты.

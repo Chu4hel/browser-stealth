@@ -7,12 +7,7 @@ cookies, JSON-настройки) ключом, выведенным из seed. 
 Новые токены используют версионированный конверт `BSENC1`, AES-256-GCM и KDF с
 случайной солью. Старые токены Fernet по-прежнему читаются, но больше не создаются.
 
-```python
-from browser_stealth import decrypt_portable, encrypt_portable
-
-token = encrypt_portable('{"cookies": []}', seed="profile-a")
-data = decrypt_portable(token, seed="profile-a")
-```
+--8<-- "examples/crypto_roundtrip.py"
 
 ## Установка
 
@@ -42,13 +37,7 @@ KDF `argon2id` использует `cryptography.hazmat.primitives.kdf.argon2.A
 `PortableEnvelopeInfo` — неизменяемый (`frozen`) объект с полями `version`, `kdf`,
 `cipher`, `supported` и `dependency_available=True`.
 
-```python
-from browser_stealth import inspect_portable_envelope
-
-info = inspect_portable_envelope(token)
-if info is not None:
-    print(info.version, info.kdf, info.cipher, info.supported)
-```
+--8<-- "examples/crypto_roundtrip.py"
 
 `inspect_portable_envelope` возвращает `None`, только если строка **не начинается**
 с `BSENC`. Для поддерживаемой версии `supported=True`; для неизвестной версии
@@ -60,9 +49,7 @@ if info is not None:
 
 В строгом режиме ошибка расшифровки вызывается как `ValueError`:
 
-```python
-plain = decrypt_portable(token, seed="profile-a", raise_on_error=True)
-```
+--8<-- "examples/crypto_roundtrip.py"
 
 По умолчанию повреждённый токен или неверный seed дают `None`. Отсутствие
 обязательной опциональной зависимости всегда вызывает `OptionalDependencyError`,

@@ -68,7 +68,7 @@ async def main():
     config = AntidetectConfig.preset_stealth_nodriver(
         session_seed="user_account_42",
     )
-    browser = await launch_nodriver(antidetect_config=config, headless=False)
+    browser = await launch_nodriver(config=config, headless=False)
     page = await browser.get("https://bot.sannysoft.com")
     await asyncio.sleep(5)
     await browser.stop()

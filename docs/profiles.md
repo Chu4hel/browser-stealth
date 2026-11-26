@@ -4,25 +4,15 @@
 
 ---
 
-## 1. Менеджер профилей (`ProfileManager`)
+## 1. Экспорт, сохранение и загрузка профилей (`ProfileManager`)
 
-Позволяет создавать, загружать и удалять постоянные профили пользователей:
+`ProfileManager` — статический фасад для переноса cookies, storage и headers между браузерными сессиями и для файлов `.chprofile`. Он не создаёт постоянные user-data-dir и не хранит путь в `BrowserProfile`. Каталог профиля отдельно передаётся фабрике запуска через `user_data_dir=profile`.
 
-```python
-from browser_stealth import ProfileManager
+Доступны пары `export_from_playwright` / `import_to_playwright`, `export_from_nodriver` / `import_to_nodriver` и `export_from_selenium` / `import_to_selenium`. Пример ниже экспортирует активный Playwright `BrowserContext`, сохраняет результат и загружает его обратно:
 
-manager = ProfileManager(storage_dir="~/.local/share/browser_profiles")
+--8<-- "examples/profile_exports.py"
 
-# Создание нового профиля с привязкой прокси и фингерпринта
-profile = manager.create_profile(
-    name="account_01",
-    proxy="http://user:pass@1.2.3.4:8080",
-    tags=["finance", "google"],
-)
-
-# Получение пути к user-data-dir
-user_data_path = profile.path
-```
+`BrowserProfile` содержит `version`, `engine_origin`, `cookies`, `storage`, `headers` и `metadata`; поля `.path` у него нет.
 
 ---
 
@@ -34,32 +24,7 @@ user_data_path = profile.path
 
 Функции гигиены устраняют эту проблему автоматически:
 
-```python
-from browser_stealth.profiles.hygiene import (
-    clean_profile_cache,
-    is_profile_locked,
-    sanitize_profile,
-    sanitize_profile_crash_state,
-)
-
-profile_path = "/path/to/profile"
-
-# 1. Проверка, не заблокирован ли профиль другим активным процессом
-if is_profile_locked(profile_path):
-    print("Профиль сейчас занят другим процессом!")
-
-# 2. Сброс crash-состояний в Preferences и Local State
-sanitize_profile_crash_state(profile_path)
-
-# 3. Сброс флагов и очистка Sessions, Session_*, Tabs_*
-sanitize_profile(profile_path)
-
-# 4. Очистка временных кэшей без удаления Cookies и настроек
-freed_bytes = clean_profile_cache(
-    profile_path,
-    extra_subdirs=["Default/Storage Cache"],
-)
-```
+--8<-- "examples/profile_hygiene.py"
 
 `sanitize_profile` проверяет `Preferences`, `Local State`, каталоги `Sessions`
 и каждый найденный артефакт `Session_*`/`Tabs_*`. Аргумент `profile_dir_name="Default"`
@@ -92,20 +57,7 @@ freed_bytes = clean_profile_cache(
 При подключении к существующему окну лишние пустые вкладки (`about:blank`,
 `chrome://newtab`) закрываются, а основная рабочая страница сохраняется.
 
-```python
-from browser_stealth import (
-    discover_active_cdp_endpoint,
-    launch_nodriver,
-    resolve_profile_dir,
-)
-
-profile = resolve_profile_dir("/path/to/profile")
-endpoint = discover_active_cdp_endpoint(profile)
-if endpoint is not None:
-    host, port = endpoint
-
-browser = await launch_nodriver(user_data_dir=profile)
-```
+--8<-- "examples/profile_launch.py"
 
 Для UNC-путей Windows (`\\\\server\\share\\profile`) `resolve_profile_dir`
 автоматически перенаправляет профиль в `%LOCALAPPDATA%/browser-stealth`.
@@ -123,19 +75,7 @@ browser = await launch_nodriver(user_data_dir=profile)
 неизменным. Это гарантия атомарности при ошибках записи, но не отдельная гарантия
 durability при отключении питания.
 
-```python
-from browser_stealth import BrowserProfile, ProfileManager
-
-profile = BrowserProfile(engine_origin="playwright")
-
-path = ProfileManager.save(
-    profile,
-    "account.chprofile",
-    password="profile-password",
-    kdf="scrypt",
-)
-loaded = ProfileManager.load(path, password="profile-password")
-```
+--8<-- "examples/profile_storage.py"
 
 `password=None` и `password=""` сохраняют профиль открытым. Для нового шифрования
 доступны `kdf="scrypt"` (по умолчанию), `kdf="pbkdf2"` и `kdf="argon2id"`;
@@ -161,13 +101,7 @@ ZIP-шифрование, дубликаты, лишние члены, ZIP64 и 
 
 Перед изменением формата можно получить отчёт без записи:
 
-```python
-report = ProfileManager.check_compatibility(
-    path,
-    password="profile-password",
-)
-print(report.status, report.encryption, report.kdf, report.migration_required)
-```
+--8<-- "examples/profile_compatibility.py"
 
 Основные статусы: `current`, `migration_required`, `password_required`,
 `wrong_password`, `password_not_required`, `unsupported_version`,
@@ -178,14 +112,7 @@ print(report.status, report.encryption, report.kdf, report.migration_required)
 
 Миграция выполняется явно и только для legacy-Fernet:
 
-```python
-result = ProfileManager.migrate(
-    path,
-    password="profile-password",
-    kdf="scrypt",
-)
-assert result.migrated
-```
+--8<-- "examples/profile_compatibility.py"
 
 Открытые и уже текущие профили возвращают `migrated=False` без изменения байт
 и mtime. Для текущего `BSENC1` пароль не требуется: достаточно подтверждения
@@ -198,15 +125,4 @@ assert result.migrated
 
 Имитация естественной истории посещений и куки для свежесозданного профиля:
 
-```python
-from browser_stealth.humanize.warmer import ProfileWarmer
-
-warmer = ProfileWarmer(
-    target_domains=["google.com", "wikipedia.org", "github.com"],
-    min_page_sleep=3.0,
-    max_page_sleep=8.0,
-)
-
-# Прогрев сессии
-await warmer.warm_playwright(page)
-```
+--8<-- "examples/profile_warmer.py"

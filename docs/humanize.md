@@ -12,30 +12,7 @@
 * **Инерция и максимальный шаг (`max_step`):** Ограничение максимальной скорости перемещения.
 * **Зона замедления (`target_area`):** Физиологическое притормаживание кисти при приближении к элементу.
 
-```python
-from browser_stealth.humanize.math_utils import WindMouseGenerator
-
-generator = WindMouseGenerator(
-    gravity=9.0,
-    wind=3.0,
-    max_step=12.0,
-    target_area=8.0,
-)
-
-# Генерация точек траектории с задержками между ними
-start = (100, 100)
-end = (800, 500)
-trajectory = generator.generate(start, end)
-
-for x, y, delay in trajectory:
-    # x, y - экранные координаты
-    # delay - микропауза перед следующим шагом (в секундах)
-    pass
-
-# bounds удерживает боковой дрейф внутри прямоугольника
-# (x_min, y_min, x_max, y_max) — курсор не уходит в соседний элемент
-trajectory = generator.generate(start, end, bounds=(100, 95, 800, 105))
-```
+--8<-- "examples/humanize_windmouse.py"
 
 Параметр `bounds` пробрасывают `async_move_mouse`, `async_click`,
 Selenium `move_mouse` и `click`, поэтому защита работает и на уровне готовых
@@ -47,12 +24,7 @@ Selenium `move_mouse` и `click`, поэтому защита работает �
 
 Альтернативный генератор гладких сглаженных кривых с динамическим разбросом контрольных точек.
 
-```python
-from browser_stealth.humanize.math_utils import BezierCurveGenerator
-
-bezier = BezierCurveGenerator(deviation=50, num_points=35)
-points = bezier.generate((50, 50), (600, 400))
-```
+--8<-- "examples/humanize_bezier.py"
 
 ---
 
@@ -63,26 +35,12 @@ points = bezier.generate((50, 50), (600, 400))
 * Случайные опечатки на соседних клавишах раскладки клавиатуры (`KeyboardTypoGenerator`).
 * Естественная реакция на опечатку: пауза осознания, стирание клавишей `Backspace` и ввод верного символа.
 
-```python
-from browser_stealth.humanize.actions import async_type_text
-
-# Асинхронный набор текста в Playwright / nodriver
-await async_type_text(
-    page,
-    "input[name='q']",
-    "Купить авиабилеты онлайн",
-    error_rate=0.08,
-)
-```
+--8<-- "examples/humanize_typing.py"
 
 Заранее оценить время ввода позволяет `estimate_typing_duration()` — её удобно
 использовать для расчёта внешних таймаутов:
 
-```python
-from browser_stealth import estimate_typing_duration
-
-timeout = estimate_typing_duration("Купить авиабилеты онлайн") * 1.5
-```
+--8<-- "examples/humanize_typing_duration.py"
 
 Если `paste_threshold=None` и расчётное время посимвольного набора превышает
 60 секунд, библиотека пишет информационное сообщение в лог.
@@ -95,20 +53,7 @@ timeout = estimate_typing_duration("Купить авиабилеты онлай
 * `async_touch_tap` — тап пальцем с учетом пятна контакта и микросмещения.
 * `async_touch_swipe` — свайп по экрану с ускорением и замедлением (инерция тачпада).
 
-```python
-from browser_stealth.humanize.actions import async_touch_swipe, async_touch_tap
-
-# Тап пальцем по экрану
-await async_touch_tap(page, x=200, y=450)
-
-# Свайп снизу вверх (скролл ленты)
-await async_touch_swipe(page, start=(250, 700), end=(250, 200), steps=25)
-
-# Тап/свайп внутри компактного элемента: bounds не даёт
-# микросдвигу и изгибу траектории выйти в соседний пункт меню
-await async_touch_tap(page, x=200, y=163, bounds=(100, 135, 300, 165))
-await async_touch_swipe(page, start=(110, 150), end=(290, 150), bounds=(100, 135, 300, 165))
-```
+--8<-- "examples/humanize_touch.py"
 
 ---
 
@@ -119,15 +64,7 @@ await async_touch_swipe(page, start=(110, 150), end=(290, 150), bounds=(100, 135
 функция берёт нативный setter из прототипа, отправляет `beforeinput` с
 `insertFromPaste`, затем `input` и `change`.
 
-```python
-from browser_stealth import async_safe_insert_text, async_type_text
-
-await async_safe_insert_text(tab, "textarea[name='answer']", "Текст ответа")
-
-# Для обычного набора оставьте react_fallback=True (по умолчанию),
-# чтобы после ввода выполнялась DOM-сверка controlled input.
-await async_type_text(tab, "input[name='email']", "user@example.com")
-```
+--8<-- "examples/humanize_controlled_inputs.py"
 
 `react_fallback=False` отключает финальную DOM-сверку и оставляет только
 посимвольный ввод.
@@ -140,11 +77,4 @@ await async_type_text(tab, "input[name='email']", "user@example.com")
 3. Плавное наведение курсора через `WindMouseGenerator`.
 4. Естественный клик и подтверждение прохождения проверки (`is_cf_turnstile_solved`).
 
-```python
-from browser_stealth.humanize.turnstile import solve_cf_turnstile
-
-# Решение Turnstile на странице
-solved = await solve_cf_turnstile(page, timeout=15.0)
-if solved:
-    print("Turnstile успешно пройден!")
-```
+--8<-- "examples/humanize_turnstile.py"
