@@ -130,11 +130,24 @@ apply_antidetect_selenium(driver, config)
 Поддержка W3C WebDriver BiDi протокола для двунаправленного управления через WebSockets:
 
 ```python
-from browser_stealth.bidi import BiDiClient, apply_antidetect_bidi
+from browser_stealth import AntidetectConfig
+from browser_stealth.bidi import apply_antidetect_bidi, bidi_session
 
-async with BiDiClient("ws://localhost:9222/session") as client:
-    await apply_antidetect_bidi(client, config)
+
+async def mask_bidi_session(driver):
+    # Сессия из Selenium считается borrowed: её WebSocket закроется,
+    # но классический WebDriver-сеанс driver останется рабочим.
+    async with bidi_session(driver) as session:
+        return await apply_antidetect_bidi(
+            session,
+            AntidetectConfig.preset_stealth_selenium(),
+        )
 ```
+
+BiDi включается в опциях Selenium через `options.enable_bidi = True`; endpoint
+извлекается из `driver.capabilities["webSocketUrl"]`. Маскировка регистрируется
+как preload script и применяется к новым документам и вкладкам. Подробнее —
+[WebDriver BiDi](bidi.md).
 
 ---
 

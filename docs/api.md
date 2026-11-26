@@ -226,3 +226,72 @@ Read-only инспекция страницы для ИИ-агентов и от
 | `save_captcha_snapshot` | Сохранение PNG-снимка капчи на диск |
 | `wait_for_manual_captcha_resolution` | Ожидание ручного решения с sync/async колбэком |
 | `CaptchaSnapshot` | Модель снимка: байты, размеры, `src`, `sha256` |
+
+---
+
+## 16. Модуль `browser_stealth.bidi`
+
+Асинхронное управление W3C WebDriver BiDi. Полное руководство — [WebDriver BiDi](bidi.md).
+
+| Имя | Описание |
+|---|---|
+| `BiDiClient` | Stateful WebSocket-клиент: один клиент работает максимум с одной привязанной сессией |
+| `BiDiSession` | Высокоуровневый lifecycle, контексты, навигация, JavaScript и preload scripts |
+| `bidi_session` | Асинхронный контекстный менеджер `BiDiSession` |
+| `extract_bidi_url` | Извлечение и проверка BiDi URL из строки или Selenium WebDriver |
+| `BiDiEndpoint` | Неизменяемая модель endpoint с `url`, `session_id` и `is_pre_associated` |
+| `parse_bidi_url` | Строгая проверка стандартных путей `/session` и `/session/{sessionId}` |
+| `resolve_bidi_endpoint` | Разрешение endpoint из Selenium capabilities, `bidi_connection` или строки |
+| `get_bidi_capability_report` | Безопасный отчёт о фактической поддержке операций конкретным браузером |
+| `BiDiCapabilityReport`, `BiDiOperationReport` | Неизменяемые Pydantic v2-модели отчёта |
+| `apply_antidetect_bidi` | Регистрация антидетект-маскировки как BiDi preload script |
+
+### Endpoint semantics
+
+`/session/{sessionId}` — pre-associated endpoint: после успешного WebSocket handshake сессия считается привязанной, `session.new` не вызывается. `/session` требует явного `session.new`; идентификатор берётся из `result.sessionId`. Исходящие команды используют стандартный конверт `{id, method, params}` без добавления `sessionId`. CDP-пути `/devtools/browser` и `/devtools/page` отклоняются, fallback на CDP не выполняется.
+
+Для Selenium приоритет источников: `capabilities["webSocketUrl"]`, затем `bidi_connection` как строка либо объект с `.url`/`.ws_url`. При наличии `webSocketUrl` его ошибка валидации не маскируется другим источником. Идентификатор endpoint сверяется с `driver.session_id`, если оба доступны. Формат sessionId зависит от backend: допускаются UUID и opaque-идентификаторы из букв, цифр, `_` и `-`, включая 32-символьные ID ChromeDriver.
+
+### Lifecycle
+
+`BiDiClient` различает состояния `new`, `connecting`, `connected`, `ready`, `closing` и `closed`. В `connected` клиент непривязан: команды, требующие сессии, блокируются, а штатный сценарий — `session.status()` и `session_new()`. В `ready` доступны остальные обёртки. Повторный `session.new()` на привязанном клиенте запрещён. `session.end()` снимает привязку и переводит клиент в `closing`; закрытый клиент нельзя переподключить.
+
+`BiDiSession(endpoint_or_driver, *, auto_create_session=False)` и `bidi_session(...)` имеют тот же параметр режима:
+
+- `/session` с `auto_create_session=True` создаёт owned BiDi-only сессию; `close()` отправляет `session.end`;
+- Selenium driver или `/session/{sessionId}` с `auto_create_session=False` даёт borrowed-сессию; `close()` закрывает только свой WebSocket и не завершает классическую WebDriver-сессию;
+- `/session` без создания сессии и pre-associated endpoint с `auto_create_session=True` отклоняются с `BiDiSessionError`.
+
+`BiDiSession.start()` подтверждает привязку через `browsingContext.getTree(max_depth=0)`. Пустой список допустим; ошибка команды приводит к cleanup и неуспешному старту. `BiDiClient.close()` сам не отправляет `session.end`.
+
+### Исключения
+
+| Исключение | Назначение |
+|---|---|
+| `BiDiError` | Базовый класс ошибок подсистемы |
+| `BiDiConnectionError` | Ошибка подключения, обрыв транспорта или закрытый клиент |
+| `BiDiTimeoutError` | Превышение timeout команды |
+| `BiDiSessionError` | Нарушение lifecycle или отсутствие подтверждённой привязки |
+| `BiDiProtocolError` | Некорректный ответ либо отсутствующий обязательный идентификатор |
+| `BiDiCommandError` | Ошибка команды от браузера; поля `error_code`, `message`, `data` |
+
+### Capability report
+
+```python
+report = await get_bidi_capability_report(
+    session,  # активный BiDiSession или BiDiClient
+    probe_side_effects=False,
+    timeout=5.0,
+)
+```
+
+По умолчанию выполняются только безопасные проверки `session.status`, `browsingContext.getTree` и JavaScript `1 + 1` при наличии контекста. `probe_side_effects=True` разрешает временные вкладки, навигацию, подписки и preload scripts. `session.new` не вызывается как проба: успех подтверждается lifecycle-фактом, а ошибка уже выполненного вызова сохраняется как `unsupported`/`failed`. `session.end` как проба не используется.
+
+Статусы разделены:
+
+- `supported` — операция успешно выполнена или подтверждена lifecycle;
+- `unsupported` — только явные `unknown command`/`unsupported operation`;
+- `unknown` — проверка не проводилась из-за безопасности, отсутствия контекста или prerequisite;
+- `failed` — проверка проводилась, но завершилась ошибкой аргументов, frame/session, timeout, disconnect или протокола.
+
+`invalid argument`, `no such frame` и `invalid session id` не означают `unsupported`. Отчёт не содержит сырой WebSocket URL, `sessionId`, credentials, query, fragment, stacktrace и произвольных capabilities; declared metadata ограничена `browserName`, `browserVersion`, `platformName`.

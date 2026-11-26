@@ -52,6 +52,7 @@ nav:
   - Быстрый старт: quickstart.md
   - Биомеханика и действия (humanize): humanize.md
   - Антидетект и маскировка (antidetect): antidetect.md
+  - WebDriver BiDi (bidi): bidi.md
   - Инспекция страницы (inspect): inspection.md
   - Конкурентность и пулы (concurrency): concurrency.md
   - Портативное шифрование (crypto): crypto.md
