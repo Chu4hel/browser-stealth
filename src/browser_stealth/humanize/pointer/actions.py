@@ -18,9 +18,11 @@ from .._actions_helpers import (
     _run_with_timeout,
     _safe_get_async_url,
     async_human_sleep,
+    async_safe_clear_text,
     async_safe_insert_text,
     click,
     human_sleep,
+    safe_dom_clear_text,
     safe_dom_insert_text,
 )
 from ..input.typing_actions import async_type_text, estimate_typing_duration, type_text
@@ -50,6 +52,7 @@ __all__ = [
     "async_click",
     "async_human_sleep",
     "async_move_mouse",
+    "async_safe_clear_text",
     "async_safe_insert_text",
     "async_scroll_to",
     "async_touch_swipe",
@@ -59,6 +62,7 @@ __all__ = [
     "estimate_typing_duration",
     "human_sleep",
     "move_mouse",
+    "safe_dom_clear_text",
     "safe_dom_insert_text",
     "scroll_to",
     "type_text",

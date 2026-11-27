@@ -75,6 +75,35 @@ JS_DOM_HEAL_SCRIPT = (
 )
 
 
+JS_DOM_CLEAR_SCRIPT = (
+    "(function(sel) {"
+    "  var el = document.querySelector(sel);"
+    "  if (!el) return false;"
+    "  var proto = Object.getPrototypeOf(el);"
+    "  var desc = Object.getOwnPropertyDescriptor(proto, 'value') || "
+    "             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value') || "
+    "             Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');"
+    "  try {"
+    "    el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'deleteContentBackward', data: null }));"
+    "  } catch (e) {}"
+    "  if (desc && desc.set) {"
+    "    desc.set.call(el, '');"
+    "  } else if ('value' in el) {"
+    "    el.value = '';"
+    "  } else {"
+    "    el.textContent = '';"
+    "  }"
+    "  try {"
+    "    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward', data: null }));"
+    "  } catch (e) {"
+    "    el.dispatchEvent(new Event('input', { bubbles: true }));"
+    "  }"
+    "  el.dispatchEvent(new Event('change', { bubbles: true }));"
+    "  return true;"
+    "})"
+)
+
+
 async def _dom_safe_paste(page: Any, selector: str, text: str) -> bool:
     """Безопасно вставляет текст через DOM Prototype Setter с диспатчем input/change.
 
@@ -142,6 +171,71 @@ async def safe_dom_insert_text(
 
 async_safe_insert_text = safe_dom_insert_text
 """Алиас :func:`safe_dom_insert_text` для явного асинхронного вызова."""
+
+
+async def _dom_safe_clear(page: Any, selector: str) -> bool:
+    """Очищает поле через DOM Prototype Setter с диспатчем beforeinput/input/change."""
+    if hasattr(page, "evaluate") and callable(page.evaluate):
+        try:
+            res = await page.evaluate(f"({JS_DOM_CLEAR_SCRIPT})({json.dumps(selector)})")
+            return bool(res)
+        except Exception:
+            return False
+    return False
+
+
+async def safe_dom_clear_text(
+    page: Any,
+    selector: str,
+    *,
+    timeout: float | None = None,
+) -> bool:
+    """Очищает controlled input React/Vue/Angular через нативный value setter.
+
+    Сначала отправляет ``beforeinput`` (``deleteContentBackward``), затем
+    вызывает дескриптор ``value`` из прототипа элемента с пустой строкой и
+    диспатчит ``input`` и ``change``. Для ``contenteditable`` очищает
+    ``textContent``.
+
+    Args:
+        page: Объект страницы Playwright или вкладки nodriver с ``evaluate``.
+        selector: CSS-селектор поля ввода или contenteditable-элемента.
+        timeout: Максимальное время выполнения JavaScript в секундах.
+
+    Returns:
+        True, если очистка выполнена успешно, иначе False.
+    """
+    if not isinstance(selector, str) or not selector.strip():
+        return False
+
+    coroutine = _dom_safe_clear(page, selector)
+    if timeout is None:
+        return await coroutine
+    try:
+        return await asyncio.wait_for(coroutine, timeout=timeout)
+    except TimeoutError:
+        logger.debug("Таймаут безопасной DOM-очистки поля %s", selector)
+        return False
+
+
+async_safe_clear_text = safe_dom_clear_text
+"""Алиас :func:`safe_dom_clear_text` для явного асинхронного вызова."""
+
+
+async def _dom_verify_value(page: Any, selector: str, expected_text: str) -> bool:
+    """Проверяет, что итоговое значение поля ввода совпадает с ожидаемым текстом."""
+    if not (hasattr(page, "evaluate") and callable(page.evaluate)):
+        return False
+    try:
+        res = await page.evaluate(
+            f"((sel, exp) => {{ var el = document.querySelector(sel); "
+            f"if (!el) return false; "
+            f"var cur = el.value !== undefined ? el.value : (el.textContent || ''); "
+            f"return cur === exp; }})({json.dumps(selector)}, {json.dumps(expected_text)})"
+        )
+        return bool(res)
+    except Exception:
+        return False
 
 
 async def _dom_safe_heal(page: Any, selector: str, expected_text: str) -> None:

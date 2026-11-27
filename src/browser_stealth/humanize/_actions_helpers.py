@@ -19,17 +19,21 @@ from ._deps import (
     _is_playwright,
 )
 from .input.typing_engine import (
+    JS_DOM_CLEAR_SCRIPT,
     JS_DOM_HEAL_SCRIPT,
     JS_DOM_PASTE_SCRIPT,
     _async_type_nodriver,
     _async_type_playwright,
+    async_safe_clear_text,
     async_safe_insert_text,
+    safe_dom_clear_text,
     safe_dom_insert_text,
 )
 
 # Реэкспорт проверок зависимостей, JS-скриптов и движка ввода для обратной совместимости.
 
 __all__ = [
+    "JS_DOM_CLEAR_SCRIPT",
     "JS_DOM_HEAL_SCRIPT",
     "JS_DOM_PASTE_SCRIPT",
     "_async_type_nodriver",
@@ -46,9 +50,11 @@ __all__ = [
     "_run_with_timeout",
     "_safe_get_async_url",
     "async_human_sleep",
+    "async_safe_clear_text",
     "async_safe_insert_text",
     "click",
     "human_sleep",
+    "safe_dom_clear_text",
     "safe_dom_insert_text",
 ]
 

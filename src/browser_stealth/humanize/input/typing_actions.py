@@ -8,6 +8,7 @@ import time
 from typing import Any, cast
 
 from browser_stealth._click_types import ActionResult
+from browser_stealth.exceptions import BrowserStealthError
 from browser_stealth.logging import get_logger as setup_logger
 
 from .._actions_helpers import (
@@ -22,6 +23,7 @@ from .._actions_helpers import (
     _run_with_timeout,
 )
 from ..math_utils import JitterDelayGenerator, KeyboardTypoGenerator
+from .typing_engine import _dom_verify_value, safe_dom_clear_text, safe_dom_insert_text
 
 logger = setup_logger(__name__)
 
@@ -45,6 +47,8 @@ async def async_type_text(
     jitter_mouse: bool = True,
     timeout: float | None = None,
     react_fallback: bool = True,
+    clear_before: bool = False,
+    verify_value: bool = False,
 ) -> ActionResult:
     """Имитирует ввод текста с опечатками Playwright или nodriver.
 
@@ -92,6 +96,9 @@ async def async_type_text(
     started_at = time.monotonic()
 
     async def _type() -> ActionResult:
+        if clear_before:
+            await safe_dom_clear_text(page, selector, timeout=timeout)
+
         delay_gen = JitterDelayGenerator(strategy="lognormal", jitter=0.25)
         typo_gen = KeyboardTypoGenerator()
 
@@ -139,6 +146,17 @@ async def async_type_text(
         # Пауза восприятия после окончания ввода
         if post_typing_delay and post_typing_delay[1] > 0:
             await asyncio.sleep(random.uniform(*post_typing_delay))
+
+        if verify_value:
+            verified = await _dom_verify_value(page, selector, text)
+            if not verified and react_fallback:
+                await safe_dom_insert_text(page, selector, text, timeout=timeout)
+                verified = await _dom_verify_value(page, selector, text)
+            if not verified:
+                raise BrowserStealthError(
+                    "Введённый текст не закрепился в поле ввода после верификации.",
+                    code="input_verification_failed",
+                )
 
         # Микроджиттер мыши после набора текста (смещение руки на 2-6 px от текущей позиции курсора)
         if jitter_mouse:
