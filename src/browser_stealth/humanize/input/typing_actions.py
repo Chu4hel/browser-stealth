@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import random
 import time
-from typing import Any
+from typing import Any, cast
 
+from browser_stealth._click_types import ActionResult
 from browser_stealth.logging import get_logger as setup_logger
 
 from .._actions_helpers import (
@@ -44,7 +45,7 @@ async def async_type_text(
     jitter_mouse: bool = True,
     timeout: float | None = None,
     react_fallback: bool = True,
-) -> None:
+) -> ActionResult:
     """Имитирует ввод текста с опечатками Playwright или nodriver.
 
     Поддерживает адаптивный ввод: если длина текста превышает paste_threshold,
@@ -88,7 +89,9 @@ async def async_type_text(
                 estimated_time,
             )
 
-    async def _type() -> None:
+    started_at = time.monotonic()
+
+    async def _type() -> ActionResult:
         delay_gen = JitterDelayGenerator(strategy="lognormal", jitter=0.25)
         typo_gen = KeyboardTypoGenerator()
 
@@ -172,7 +175,13 @@ async def async_type_text(
                 except Exception:
                     pass
 
-    await _run_with_timeout(_type(), timeout)
+        return ActionResult(
+            action="type",
+            status="typed",
+            elapsed_ms=(time.monotonic() - started_at) * 1000.0,
+        )
+
+    return cast(ActionResult, await _run_with_timeout(_type(), timeout))
 
 
 def type_text(

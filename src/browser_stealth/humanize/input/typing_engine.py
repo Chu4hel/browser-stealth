@@ -473,12 +473,176 @@ async def _async_type_playwright(
             await page.keyboard.type(action.char)
         elif action.action == "backspace":
             await page.keyboard.press("Backspace")
-        elif action.action == "key":
-            await page.keyboard.press(action.char)
-
         delay = delay_gen.generate(char_delay)
         if delay > 0:
             await asyncio.sleep(delay)
 
     if react_fallback:
         await _dom_safe_heal(page, selector, text)
+
+
+JS_DOM_PASTE_ELEMENT_SCRIPT = (
+    "(el, val) => {"
+    "  if (!el) return false;"
+    "  const proto = Object.getPrototypeOf(el);"
+    "  const desc = Object.getOwnPropertyDescriptor(proto, 'value') || "
+    "               Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value') || "
+    "               Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');"
+    "  try { el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertFromPaste', data: val })); } catch (e) {}"
+    "  if (desc && desc.set) { desc.set.call(el, val); } else if ('value' in el) { el.value = val; } else { el.textContent = val; }"
+    "  try { el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: val })); } catch (e) { el.dispatchEvent(new Event('input', { bubbles: true })); }"
+    "  el.dispatchEvent(new Event('change', { bubbles: true }));"
+    "  return true;"
+    "}"
+)
+
+JS_DOM_HEAL_ELEMENT_SCRIPT = (
+    "(el, expected) => {"
+    "  if (!el) return;"
+    "  const current = el.value !== undefined ? el.value : el.textContent;"
+    "  if (current !== expected) {"
+    "    const proto = Object.getPrototypeOf(el);"
+    "    const desc = Object.getOwnPropertyDescriptor(proto, 'value') || "
+    "                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value') || "
+    "                 Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');"
+    "    try { el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertReplacementText', data: expected })); } catch (e) {}"
+    "    if (desc && desc.set) { desc.set.call(el, expected); } else if ('value' in el) { el.value = expected; } else { el.textContent = expected; }"
+    "    try { el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: expected })); } catch (e) { el.dispatchEvent(new Event('input', { bubbles: true })); }"
+    "    el.dispatchEvent(new Event('change', { bubbles: true }));"
+    "  }"
+    "}"
+)
+
+
+async def _async_type_nodriver_focused(
+    page: Any,
+    text: str,
+    *,
+    error_rate: float = 0.05,
+    speed_wpm: float = 40.0,
+    key_hold_time: tuple[float, float] = (0.04, 0.09),
+    layout_error_rate: float = 0.0,
+    delayed_fix_rate: float = 0.0,
+    paste_threshold: int | None = None,
+    paste_delay_before: tuple[float, float] = (0.4, 1.0),
+    paste_delay_after: tuple[float, float] = (0.3, 0.8),
+    paste_mode: str = "cdp_insert",
+) -> None:
+    """Выполняет ввод текста в уже сфокусированный элемент nodriver без повторного поиска."""
+    from ..math_utils import JitterDelayGenerator, KeyboardTypoGenerator
+
+    _ensure_nodriver()
+    from nodriver.cdp import input_ as cdp_input
+
+    if paste_threshold is not None and len(text) >= paste_threshold:
+        if paste_delay_before and paste_delay_before[1] > 0:
+            await asyncio.sleep(random.uniform(*paste_delay_before))
+        await page.send(cdp_input.insert_text(text=text))
+        if paste_delay_after and paste_delay_after[1] > 0:
+            await asyncio.sleep(random.uniform(*paste_delay_after))
+        return
+
+    delay_gen = JitterDelayGenerator(strategy="lognormal", jitter=0.25)
+    typo_gen = KeyboardTypoGenerator()
+    char_delay = 60.0 / (speed_wpm * 5)
+    sequence = typo_gen.generate_sequence(
+        text,
+        error_rate=error_rate,
+        layout_error_rate=layout_error_rate,
+        delayed_fix_rate=delayed_fix_rate,
+    )
+    for action in sequence:
+        if action.action == "type":
+            await page.send(cdp_input.insert_text(text=action.char))
+        elif action.action == "backspace":
+            await page.send(
+                cdp_input.dispatch_key_event(
+                    type_="rawKeyDown",
+                    key="Backspace",
+                    code="Backspace",
+                    windows_virtual_key_code=8,
+                    native_virtual_key_code=8,
+                    commands=["deleteContentBackward"],
+                )
+            )
+            await page.send(
+                cdp_input.dispatch_key_event(
+                    type_="keyUp",
+                    key="Backspace",
+                    code="Backspace",
+                    windows_virtual_key_code=8,
+                    native_virtual_key_code=8,
+                )
+            )
+        elif action.action == "key":
+            await page.send(cdp_input.insert_text(text=action.char))
+        delay = delay_gen.generate(char_delay)
+        if delay > 0:
+            await asyncio.sleep(delay)
+
+
+async def _async_type_playwright_handle(
+    page: Any,
+    handle: Any,
+    text: str,
+    *,
+    error_rate: float = 0.05,
+    speed_wpm: float = 40.0,
+    layout_error_rate: float = 0.0,
+    delayed_fix_rate: float = 0.0,
+    paste_threshold: int | None = None,
+    paste_delay_before: tuple[float, float] = (0.4, 1.0),
+    paste_delay_after: tuple[float, float] = (0.3, 0.8),
+    paste_mode: str = "cdp_insert",
+    react_fallback: bool = True,
+) -> None:
+    """Выполняет ввод текста в уже разрешённый ElementHandle Playwright."""
+    from ..math_utils import JitterDelayGenerator, KeyboardTypoGenerator
+
+    _ensure_playwright()
+    await handle.focus()
+
+    if paste_threshold is not None and len(text) >= paste_threshold:
+        if paste_delay_before and paste_delay_before[1] > 0:
+            await asyncio.sleep(random.uniform(*paste_delay_before))
+        if paste_mode == "cdp_paste":
+            try:
+                from browser_stealth.antidetect.clipboard import set_isolated_clipboard_text
+
+                await set_isolated_clipboard_text(page, text)
+                mod = "Meta" if sys.platform == "darwin" else "Control"
+                await page.keyboard.press(f"{mod}+KeyV")
+            except Exception:
+                await page.keyboard.insert_text(text)
+        elif paste_mode == "dom":
+            pasted = await handle.evaluate(JS_DOM_PASTE_ELEMENT_SCRIPT, text)
+            if not pasted:
+                await page.keyboard.insert_text(text)
+        else:
+            await page.keyboard.insert_text(text)
+        if paste_delay_after and paste_delay_after[1] > 0:
+            await asyncio.sleep(random.uniform(*paste_delay_after))
+        return
+
+    delay_gen = JitterDelayGenerator(strategy="lognormal", jitter=0.25)
+    typo_gen = KeyboardTypoGenerator()
+    char_delay = 60.0 / (speed_wpm * 5)
+    sequence = typo_gen.generate_sequence(
+        text,
+        error_rate=error_rate,
+        layout_error_rate=layout_error_rate,
+        delayed_fix_rate=delayed_fix_rate,
+    )
+    for action in sequence:
+        if action.action == "type":
+            await page.keyboard.type(action.char)
+        elif action.action == "backspace":
+            await page.keyboard.press("Backspace")
+        elif action.action == "key":
+            await page.keyboard.press(action.char)
+        delay = delay_gen.generate(char_delay)
+        if delay > 0:
+            await asyncio.sleep(delay)
+
+    if react_fallback:
+        await handle.evaluate(JS_DOM_HEAL_ELEMENT_SCRIPT, text)

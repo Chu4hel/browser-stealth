@@ -1,4 +1,5 @@
 from .actions import (
+    ActionResult,
     ClickResult,
     ClickStatus,
     TouchGestureGenerator,
@@ -40,6 +41,13 @@ from .safe_find import (
     install_safe_find,
     safe_find_element,
 )
+from .target_actions import (
+    human_click,
+    human_drag,
+    human_hover,
+    human_scroll_to,
+    human_type,
+)
 from .turnstile import (
     detect_cf_turnstile,
     is_cf_turnstile_solved,
@@ -58,6 +66,7 @@ from .warmer import (
 __all__ = [
     "DEFAULT_SEARCH_QUERIES",
     "MATCH_ATTRIBUTE",
+    "ActionResult",
     "AntidetectConfig",
     "BehavioralProfile",
     "BezierCurveGenerator",
@@ -90,7 +99,12 @@ __all__ = [
     "get_client_hints",
     "get_random_search_queries",
     "get_search_engine_config",
+    "human_click",
+    "human_drag",
+    "human_hover",
+    "human_scroll_to",
     "human_sleep",
+    "human_type",
     "install_safe_find",
     "is_cf_turnstile_solved",
     "is_organic_url",

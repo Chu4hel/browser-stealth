@@ -1,6 +1,7 @@
 """Совместимый фасад действий мыши, клавиатуры и сенсорного ввода."""
 
 from .pointer.actions import (
+    ActionResult,
     ClickResult,
     ClickStatus,
     TouchGestureGenerator,
@@ -31,6 +32,7 @@ from .pointer.actions import (
 )
 
 __all__ = [
+    "ActionResult",
     "ClickResult",
     "ClickStatus",
     "TouchGestureGenerator",

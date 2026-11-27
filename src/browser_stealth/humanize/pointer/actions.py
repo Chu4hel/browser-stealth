@@ -4,7 +4,7 @@ import random
 import time
 from typing import Any, Literal, cast
 
-from ..._click_types import ClickResult, ClickStatus
+from ..._click_types import ActionResult, ClickResult, ClickStatus
 from ...exceptions import BrowserStealthError, ClickInterceptedError
 from .._actions_helpers import (
     _build_selenium_key_map,
@@ -34,6 +34,7 @@ from ..touch.actions import (
 from .scripts import build_hit_test_script
 
 __all__ = [
+    "ActionResult",
     "ClickResult",
     "ClickStatus",
     "TouchGestureGenerator",
@@ -419,7 +420,7 @@ async def async_click(
     *,
     hit_test: bool = False,
     on_intercept: Literal["raise", "return"] = "raise",
-) -> ClickResult | None:
+) -> ClickResult:
     """Имитирует реалистичный клик мышью (с плавным наведением, микропаузами и удержанием кнопки).
 
     Args:
@@ -439,13 +440,15 @@ async def async_click(
         on_intercept: Режим отказа hit-test: исключение или возврат результата.
 
     Returns:
-        ClickResult при включённом hit-test, иначе None.
+        ClickResult с координатами, статусом и candidate_count.
     """
+    started_at = time.monotonic()
 
-    async def _click() -> ClickResult | None:
+    async def _click() -> ClickResult:
         target_x = x
         target_y = y
         expected_selector = selector or ""
+        candidate_count: int | None = None
 
         if on_intercept not in ("raise", "return"):
             raise ValueError("on_intercept должен быть 'raise' или 'return'.")
@@ -471,6 +474,16 @@ async def async_click(
         # 2. Пауза перед нажатием
         await asyncio.sleep(random.uniform(0.04, 0.12))
 
+        if selector is not None and hasattr(page, "evaluate") and callable(page.evaluate):
+            try:
+                raw_count = await page.evaluate(
+                    f"document.querySelectorAll({json.dumps(selector)}).length"
+                )
+                if isinstance(raw_count, int) and not isinstance(raw_count, bool):
+                    candidate_count = raw_count
+            except Exception:
+                pass
+
         hit_result: ClickResult | None = None
         if hit_test:
             script = build_hit_test_script(
@@ -481,11 +494,21 @@ async def async_click(
             if _is_nodriver(page):
                 script = f"JSON.stringify({script})"
             raw = await page.evaluate(script)
-            hit_result = _parse_hit_test_response(
+            parsed = _parse_hit_test_response(
                 raw,
                 x=target_x,
                 y=target_y,
                 selector=expected_selector,
+            )
+            hit_result = ClickResult(
+                parsed.status,
+                parsed.x,
+                parsed.y,
+                parsed.selector,
+                reason=parsed.reason,
+                top_element=parsed.top_element,
+                candidate_count=candidate_count,
+                elapsed_ms=(time.monotonic() - started_at) * 1000.0,
             )
             if not hit_result.clicked:
                 if on_intercept == "raise":
@@ -530,9 +553,18 @@ async def async_click(
 
         # 4. Пауза после клика
         await asyncio.sleep(random.uniform(0.03, 0.08))
-        return hit_result
+        if hit_result is not None:
+            return hit_result
+        return ClickResult(
+            "clicked",
+            target_x,
+            target_y,
+            expected_selector,
+            candidate_count=candidate_count,
+            elapsed_ms=(time.monotonic() - started_at) * 1000.0,
+        )
 
     result = await _run_with_timeout(_click(), timeout)
     if hit_test and result is None:
         raise BrowserStealthError("Не удалось подтвердить результат клика после hit-test.")
-    return cast(ClickResult | None, result)
+    return cast(ClickResult, result)

@@ -53,7 +53,9 @@ async def test_hit_test_disabled_preserves_default_contract(
 
     result = await async_click(page, x=10, y=20)
 
-    assert result is None
+    assert result is not None
+    assert result.clicked is True
+    assert (result.x, result.y) == (10, 20)
     page.evaluate.assert_not_awaited()
     page.mouse.down.assert_awaited_once_with(button="left")
     page.mouse.up.assert_awaited_once_with(button="left")
