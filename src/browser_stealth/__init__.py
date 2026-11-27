@@ -155,6 +155,7 @@ from .humanize.math_utils import (
     KeyboardTypoGenerator,
     WindMouseGenerator,
 )
+from .humanize.page.ready import PageReadyResult, wait_for_page_ready
 from .humanize.target_actions import (
     human_click,
     human_drag,
@@ -338,6 +339,7 @@ __all__ = [
     "Observer",
     "OptionalDependencyError",
     "PageNodeInfo",
+    "PageReadyResult",
     "PageSnapshot",
     "PixelSpace",
     "PortabilityManifest",
@@ -484,4 +486,5 @@ __all__ = [
     "type_text",
     "verify_cdp_endpoint",
     "wait_for_manual_captcha_resolution",
+    "wait_for_page_ready",
 ]
