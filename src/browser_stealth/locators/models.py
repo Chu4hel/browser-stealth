@@ -300,6 +300,7 @@ class RequestedDescriptor(_StrictLocatorModel):
 class ResolutionMetadata(_StrictLocatorModel):
     """Метаданные разрешения элемента."""
 
+    schema_version: Literal[1] = 1
     requested: RequestedDescriptor
     resolved_by: str
     healed: bool = False
@@ -311,6 +312,7 @@ class ResolutionMetadata(_StrictLocatorModel):
 class ResolvedElement(_StrictLocatorModel):
     """Сериализуемый снимок разрешённого элемента без backend handle."""
 
+    schema_version: Literal[1] = 1
     ref: ElementRef
     resolution: ResolutionMetadata
 

@@ -40,10 +40,16 @@ class ActionResult:
     elapsed_ms: float = 0.0
     diagnostic: dict[str, JSONValue] | None = None
     candidate_count: int | None = None
+    schema_version: Literal[1] = 1
 
     def to_dict(self) -> dict[str, JSONValue]:
-        """Возвращает безопасное сериализуемое представление без сырых DOM/селекторов."""
+        """Возвращает безопасное сериализуемое представление без сырых DOM/селекторов.
+
+        Returns:
+            Безопасный словарь результата действия.
+        """
         payload: dict[str, JSONValue] = {
+            "schema_version": self.schema_version,
             "action": self.action,
             "status": self.status,
             "target": self.target.model_dump(mode="json") if self.target is not None else None,
@@ -74,6 +80,7 @@ class ClickResult(ActionResult):
     elapsed_ms: float = field(default=0.0, kw_only=True, compare=False)
     diagnostic: dict[str, JSONValue] | None = field(default=None, kw_only=True, compare=False)
     candidate_count: int | None = field(default=None, kw_only=True, compare=False)
+    schema_version: Literal[1] = field(default=1, kw_only=True, compare=False)
 
     @property
     def clicked(self) -> bool:

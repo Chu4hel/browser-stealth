@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from browser_stealth.antidetect.config import AntidetectConfig
 from browser_stealth.antidetect.flags import FlagPolicy
@@ -15,6 +15,7 @@ from browser_stealth.fingerprint.models import FingerprintProfile
 from browser_stealth.launchers._cdp_discovery import CDPEndpoint
 from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationReport
 from browser_stealth.proxy.models import ProxyConfig
+from browser_stealth.redaction import safe_url
 
 BrowserProvider = Literal["nodriver", "playwright", "selenium", "camoufox", "bidi"]
 BrowserMode = Literal["launch", "attach", "auto"]
@@ -189,14 +190,27 @@ class NavigationRequest(BaseModel):
 class NavigationResult(BaseModel):
     """Нормализованный результат навигации."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
+    schema_version: Literal[1] = 1
     requested_url: str = Field(repr=False)
     final_url: str | None = Field(default=None, repr=False)
     http_status: int | None = None
     wait_until: WaitUntil = "load"
     wait_exact: bool = False
     target_id: str | None = None
+
+    @field_validator("requested_url")
+    @classmethod
+    def _sanitize_requested_url(cls, value: str) -> str:
+        return safe_url(value)
+
+    @field_validator("final_url")
+    @classmethod
+    def _sanitize_final_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return safe_url(value)
 
 
 __all__ = [
