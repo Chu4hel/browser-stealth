@@ -157,6 +157,12 @@ from .humanize.math_utils import (
     KeyboardTypoGenerator,
     WindMouseGenerator,
 )
+from .humanize.page.overlays import (
+    OverlayDismissResult,
+    OverlayPolicy,
+    async_dismiss_overlays,
+    dismiss_overlays,
+)
 from .humanize.page.ready import PageReadyResult, wait_for_page_ready
 from .humanize.target_actions import (
     human_click,
@@ -340,6 +346,8 @@ __all__ = [
     "NavigationTimeoutError",
     "Observer",
     "OptionalDependencyError",
+    "OverlayDismissResult",
+    "OverlayPolicy",
     "PageNodeInfo",
     "PageReadyResult",
     "PageSnapshot",
@@ -403,6 +411,7 @@ __all__ = [
     "apply_antidetect_playwright",
     "apply_antidetect_selenium",
     "async_click",
+    "async_dismiss_overlays",
     "async_find_cascade",
     "async_human_sleep",
     "async_move_mouse",
@@ -435,6 +444,7 @@ __all__ = [
     "detect_image_captcha",
     "discover_active_cdp_endpoint",
     "discover_browser_executable",
+    "dismiss_overlays",
     "encrypt_portable",
     "ensure_local_no_proxy",
     "env",

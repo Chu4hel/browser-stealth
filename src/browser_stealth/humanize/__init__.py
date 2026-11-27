@@ -37,6 +37,12 @@ from .math_utils import (
     KeyboardTypoGenerator,
     WindMouseGenerator,
 )
+from .page.overlays import (
+    OverlayDismissResult,
+    OverlayPolicy,
+    async_dismiss_overlays,
+    dismiss_overlays,
+)
 from .page.ready import PageReadyResult, wait_for_page_ready
 from .safe_find import (
     MATCH_ATTRIBUTE,
@@ -77,6 +83,8 @@ __all__ = [
     "ClickStatus",
     "JitterDelayGenerator",
     "KeyboardTypoGenerator",
+    "OverlayDismissResult",
+    "OverlayPolicy",
     "PageReadyResult",
     "ProfileWarmer",
     "SyncProfileWarmer",
@@ -88,6 +96,7 @@ __all__ = [
     "apply_antidetect_playwright",
     "apply_antidetect_selenium",
     "async_click",
+    "async_dismiss_overlays",
     "async_find_by_text",
     "async_human_sleep",
     "async_move_mouse",
@@ -99,6 +108,7 @@ __all__ = [
     "async_type_text",
     "click",
     "detect_cf_turnstile",
+    "dismiss_overlays",
     "estimate_typing_duration",
     "get_browser_launch_args",
     "get_client_hints",
