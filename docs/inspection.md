@@ -48,9 +48,11 @@
 * `name` — доступное имя: `aria-label`, `alt`, `title`, `placeholder`,
   подпись кнопки или текст ссылки.
 * `selector` — CSS-путь: `#id`, если он безопасен, иначе цепочка тегов с
-  `:nth-child` до 4 уровней. Его можно сразу передать в `tab.select` или
-  `humanize.async_click(tab, selector=...)`; для проверки перекрытия перед
-  физическим кликом добавьте `hit_test=True`.
+  `:nth-child` до 4 уровней. Для строгого действия с проверкой уникальности,
+  актуальности документа и контролируемым healing используйте
+  [`LocatorSpec`](humanize.md) и `human_click` / `human_type`.
+  В legacy-режиме селектор можно передать в `humanize.async_click(tab, selector=...)`
+  с `hit_test=True`.
 * `box` — `[x, y, width, height]` в координатах viewport.
 * `visible`, `enabled` — видимость и доступность элемента.
 

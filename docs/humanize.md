@@ -25,18 +25,7 @@ Selenium `move_mouse` и `click`, поэтому защита работает �
 физическим нажатием. Цель считается доступной, если верхний элемент — это
 `selector` или его потомок.
 
-```python
-from browser_stealth import async_click
-
-result = await async_click(
-    page,
-    selector="#submit",
-    hit_test=True,
-    on_intercept="return",
-)
-if not result.clicked:
-    print(result.status, result.reason, result.top_element)
-```
+--8<-- "examples/humanize_hit_test.py"
 
 При `on_intercept="raise"` отказ поднимает `ClickInterceptedError`, а результат
 доступен в `exc.result`. Статусы отказа: `intercepted`, `target_not_found` и
@@ -164,3 +153,23 @@ tombstone, и исходный preload может остаться неакти�
 `data-bs-overlay="virtual-cursor"`, mutation или стили и удалить узел. Скрыть
 overlay от страницы нельзя. `inspect.snapshot()` и `inspect.find()` исключают
 служебный курсор из семантических результатов, но скриншоты его сохраняют.
+
+---
+
+## 8. Строгие локаторы и действия (`LocatorSpec`, `human_*`)
+
+Для безопасного и предсказуемого взаимодействия используйте типизированные
+локаторы [`LocatorSpec`](api.md) и строгие действия `human_click`, `human_type`,
+`human_hover`, `human_drag`, `human_scroll_to`. Они проверяют уникальность
+кандидата, поддерживают контролируемый healing, явные `FrameSpec` и возвращают
+структурированный `ActionResult` без раскрытия чувствительных данных.
+
+--8<-- "examples/humanize_locators.py"
+
+### Поиск через `VisionProvider`
+
+При передаче `VisualQuery` резолвер снимает viewport, вызывает явный
+`VisionProvider` в пределах общего deadline и подтверждает центр совпадения
+через DOM hit-test:
+
+--8<-- "examples/humanize_vision.py"
