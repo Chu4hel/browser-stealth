@@ -95,10 +95,16 @@ class NodriverAdapter:
         return
 
     async def goto(self, lease: AdapterLease, request: NavigationRequest) -> NavigationResult:
-        """Выполняет безопасную навигацию в основной tab."""
+        """Выполняет безопасную навигацию в выбранной вкладке lease.page."""
         timeout = request.timeout or 30.0
-        tab = await safe_get_or_open_tab(lease.native, request.url, timeout=timeout)
-        lease.page = tab
+        tab = lease.page
+        if tab is None:
+            tab = await safe_get_or_open_tab(lease.native, request.url, timeout=timeout)
+            lease.page = tab
+        else:
+            import asyncio
+
+            await asyncio.wait_for(tab.get(request.url), timeout=timeout)
         target = getattr(tab, "target", None)
         final_url = getattr(target, "url", None)
         if not isinstance(final_url, str):

@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 import inspect
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal, Self, TypeVar
 from urllib.parse import urlsplit, urlunsplit
+from uuid import uuid4
 
 from pydantic import ValidationError
 
@@ -31,11 +32,13 @@ from browser_stealth.exceptions import (
     BrowserSessionTimeoutError,
     BrowserStealthError,
     NavigationDeniedError,
+    StaleTargetError,
     UnsupportedProviderCapabilityError,
 )
 from browser_stealth.fingerprint.models import FingerprintProfile
 from browser_stealth.fs import create_temp_dir, remove_path
 from browser_stealth.launchers._cdp_discovery import CDPEndpoint
+from browser_stealth.locators._registry import SessionTargetRegistry
 from browser_stealth.logging import get_logger
 from browser_stealth.profiles.hygiene import is_profile_locked
 from browser_stealth.profiles.models import (
@@ -115,6 +118,10 @@ class BrowserSession:
         self._hook_counter = 0
         self._event_sequence = 0
         self._startup_error_type: str | None = None
+        self._session_id = uuid4().hex
+        self._target_registry = SessionTargetRegistry(self._session_id)
+        self._target_generation = 0
+        self._target_unavailable = False
 
     @classmethod
     def open(
@@ -305,13 +312,52 @@ class BrowserSession:
         )
         await self._emit("ready")
 
+    async def _action_target_snapshot(self) -> Any:
+        """Возвращает атомарный снимок активной цели под lock для locators/actions."""
+
+        @dataclass(frozen=True, slots=True)
+        class _SessionTargetSnapshot:
+            session_id: str
+            provider: BrowserProvider
+            page: Any
+            target_key: str
+            generation: int
+            registry: SessionTargetRegistry
+
+        async with self._lock:
+            if self.state == "disconnected":
+                raise BrowserSessionDisconnectedError("Сессия отключена от браузера")
+            lease = self._require_ready_lease()
+            if self._target_unavailable:
+                raise StaleTargetError(
+                    "Цель временно недоступна во время навигации", operation="resolve"
+                )
+            page = lease.page
+            if page is None:
+                raise UnsupportedProviderCapabilityError(
+                    f"Провайдер {self.config.provider} не предоставил активную страницу",
+                    operation="resolve",
+                )
+            return _SessionTargetSnapshot(
+                session_id=self._session_id,
+                provider=self.config.provider,
+                page=page,
+                target_key=f"{self.config.provider}:{id(page)}",
+                generation=self._target_generation,
+                registry=self._target_registry,
+            )
+
     async def new_page(self) -> Any:
         """Создаёт новую страницу в готовой сессии."""
         async with self._lock:
             lease = self._require_ready_lease()
             self._ensure_capability("new_page")
+            old_page = lease.page
             page = await self._call_adapter("new_page", lambda: self._adapter.new_page(lease))
             lease.page = page
+            self._target_generation += 1
+            if old_page is not None:
+                self._target_registry.invalidate_target(f"{self.config.provider}:{id(old_page)}")
             return page
 
     async def pages(self) -> tuple[Any, ...]:
@@ -365,6 +411,11 @@ class BrowserSession:
                         message=decision.reason,
                     )
                     raise NavigationDeniedError(decision.reason or "Навигация запрещена")
+            old_page = lease.page
+            self._target_unavailable = True
+            self._target_generation += 1
+            if old_page is not None:
+                self._target_registry.invalidate_target(f"{self.config.provider}:{id(old_page)}")
             try:
                 result = await self._call_adapter(
                     "navigation",
@@ -376,6 +427,9 @@ class BrowserSession:
                     "navigation_failed", url=safe_navigation_url, message=safe_message(exc)
                 )
                 raise
+            finally:
+                self._target_unavailable = False
+                self._target_generation += 1
             result = result.model_copy(
                 update={
                     "requested_url": self._safe_url(result.requested_url),
@@ -854,6 +908,7 @@ class BrowserSession:
     async def _cleanup_impl(self, phase: Literal["rollback", "close", "detach"]) -> None:
         runner = CleanupRunner(timeout=self.config.close_timeout)
         self._cleanup_timed_out = False
+        self._target_registry.clear()
         try:
             for cleanup in reversed(tuple(self._native_cleanups.values())):
                 await runner.run("native_hook", cleanup)
