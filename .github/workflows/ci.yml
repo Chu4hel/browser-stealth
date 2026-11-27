@@ -179,6 +179,8 @@ jobs:
           firefox-version: latest
       - name: Install Playwright Chromium
         run: uv run playwright install --with-deps chromium
+      - name: Install Camoufox browser
+        run: uv run camoufox fetch
       - name: Run E2E tests
         run: uv run pytest -m "e2e and not heavy and not bidi"
 
