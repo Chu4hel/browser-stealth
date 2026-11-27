@@ -222,7 +222,14 @@ class InMemoryTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
     async def _ack_legacy(self, claim: ClaimedJob[Any]) -> bool:
         return await self.ack(claim)
 
-    async def nack(self, claim: ClaimedJob[Any], error: str, retry_at: float | None = None) -> bool:
+    async def nack(
+        self,
+        claim: ClaimedJob[Any],
+        error: str,
+        retry_at: float | None = None,
+        *,
+        retryable: bool = True,
+    ) -> bool:
         message = safe_error(error)
         async with self._lock:
             record = self._owned(claim, time.time())
@@ -232,7 +239,7 @@ class InMemoryTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
             record.last_error = message
             record.lease_token = None
             record.lease_expires_at = None
-            if record.attempts >= record.job.max_attempts:
+            if (not retryable) or record.attempts >= record.job.max_attempts:
                 record.status = "dead"
                 record.finished_at = time.time()
                 self._seen.set(record.job.dedup_key, record.job.job_id, ttl=self._dedup_ttl)

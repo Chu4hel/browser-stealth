@@ -429,12 +429,25 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
     async def _ack_legacy(self, claim: ClaimedJob[Any]) -> bool:
         return await self.ack(claim)
 
-    async def nack(self, claim: ClaimedJob[Any], error: str, retry_at: float | None = None) -> bool:
+    async def nack(
+        self,
+        claim: ClaimedJob[Any],
+        error: str,
+        retry_at: float | None = None,
+        *,
+        retryable: bool = True,
+    ) -> bool:
         message = safe_error(error)
         async with self._lock:
-            return await asyncio.to_thread(self._nack_sync, claim, message, retry_at)
+            return await asyncio.to_thread(self._nack_sync, claim, message, retry_at, retryable)
 
-    def _nack_sync(self, claim: ClaimedJob[Any], error: str, retry_at: float | None) -> bool:
+    def _nack_sync(
+        self,
+        claim: ClaimedJob[Any],
+        error: str,
+        retry_at: float | None,
+        retryable: bool = True,
+    ) -> bool:
         with self._db_lock:
             assert self._conn is not None
             self._conn.execute("BEGIN IMMEDIATE")
@@ -445,7 +458,7 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
                     self._conn.rollback()
                     return False
                 attempts = int(row["attempts"]) + 1
-                dead = attempts >= int(row["max_attempts"])
+                dead = (not retryable) or (attempts >= int(row["max_attempts"]))
                 self._conn.execute(
                     """
                     UPDATE jobs SET attempts=?, last_error=?, retry_at=?, status=?, finished_at=?,

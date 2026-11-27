@@ -342,7 +342,15 @@ class RedisTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
     async def _ack_legacy(self, claim: ClaimedJob[Any]) -> bool:
         return await self.ack(claim)
 
-    async def nack(self, claim: ClaimedJob[Any], error: str, retry_at: float | None = None) -> bool:
+    async def nack(
+        self,
+        claim: ClaimedJob[Any],
+        error: str,
+        retry_at: float | None = None,
+        *,
+        retryable: bool = True,
+    ) -> bool:
+        del retryable
         return await self._finish(claim, "nack", safe_error(error), retry_at)
 
     async def _nack_legacy(self, claim: ClaimedJob[Any], error: str) -> bool:

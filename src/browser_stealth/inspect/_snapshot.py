@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from browser_stealth.dto import PageSnapshot
 from browser_stealth.inspect._collect import collect
 from browser_stealth.inspect._nodes import normalize_snapshot
 from browser_stealth.inspect._redact import redact_snapshot
@@ -63,4 +64,41 @@ async def snapshot(
     return redact_snapshot(normalize_snapshot(payload), policy=redaction_policy)
 
 
-__all__ = ["DEFAULT_MAX_NODES", "snapshot"]
+async def snapshot_typed(
+    tab: Any,
+    *,
+    max_nodes: int = DEFAULT_MAX_NODES,
+    include_hidden: bool = False,
+    text_limit: int = 120,
+    timeout: float = 10.0,
+    redaction_policy: RedactionPolicy | None = None,
+    session_id: str | None = None,
+    page_id: str | None = None,
+) -> PageSnapshot:
+    """Возвращает версионированный типизированный снимок страницы PageSnapshot.
+
+    Args:
+        tab: Вкладка или страница с корутинным методом ``evaluate``.
+        max_nodes: Максимальное число узлов в ответе.
+        include_hidden: Включать ли невидимые элементы.
+        text_limit: Максимальная длина текста узла в символах.
+        timeout: Таймаут чтения DOM в секундах.
+        redaction_policy: Политика безопасности данных.
+        session_id: Необязательный идентификатор сессии.
+        page_id: Необязательный идентификатор страницы.
+
+    Returns:
+        Типизированный и безопасный объект ``PageSnapshot``.
+    """
+    raw = await snapshot(
+        tab,
+        max_nodes=max_nodes,
+        include_hidden=include_hidden,
+        text_limit=text_limit,
+        timeout=timeout,
+        redaction_policy=redaction_policy,
+    )
+    return PageSnapshot.from_raw_dict(raw, session_id=session_id, page_id=page_id)
+
+
+__all__ = ["DEFAULT_MAX_NODES", "snapshot", "snapshot_typed"]

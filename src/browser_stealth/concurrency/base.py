@@ -41,7 +41,14 @@ class JobQueue(ABC, Generic[T]):
         """Завершает задание при совпадении fencing-токена."""
 
     @abstractmethod
-    async def nack(self, claim: ClaimedJob[T], error: str, retry_at: float | None = None) -> bool:
+    async def nack(
+        self,
+        claim: ClaimedJob[T],
+        error: str,
+        retry_at: float | None = None,
+        *,
+        retryable: bool = True,
+    ) -> bool:
         """Регистрирует ошибку и планирует retry или dead-letter."""
 
     @abstractmethod

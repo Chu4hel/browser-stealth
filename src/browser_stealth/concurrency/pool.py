@@ -188,16 +188,42 @@ class WorkerPool:
         except _LeaseLostError:
             status = "failed"
         except Exception as exc:
+            from browser_stealth.exceptions import BrowserStealthError
+
             status = "failed"
+            retryable = exc.retryable if isinstance(exc, BrowserStealthError) else True
+            safe_reason = (
+                f"{exc.code}: {exc.safe_message}"
+                if isinstance(exc, BrowserStealthError)
+                else safe_error(str(exc))
+            )
             if item.claim is not None:
                 delay = retry_delay(self.retry_backoff, item.claim.attempt)
                 delay += random.uniform(0.0, delay * 0.1)
-                failed = await cast(JobQueue[Any], self.queue).nack(
-                    item.claim, str(exc), retry_at=time.time() + delay
-                )
+                queue_obj = cast(JobQueue[Any], self.queue)
+                if retryable:
+                    failed = await queue_obj.nack(
+                        item.claim,
+                        safe_reason,
+                        retry_at=time.time() + delay,
+                    )
+                else:
+                    try:
+                        failed = await queue_obj.nack(
+                            item.claim,
+                            safe_reason,
+                            retry_at=time.time() + delay,
+                            retryable=False,
+                        )
+                    except TypeError:
+                        failed = await queue_obj.nack(
+                            item.claim,
+                            safe_reason,
+                            retry_at=time.time() + delay,
+                        )
             else:
                 assert item.legacy_task is not None
-                await cast(BaseTaskQueue, self.queue).fail(item.legacy_task, str(exc))
+                await cast(BaseTaskQueue, self.queue).fail(item.legacy_task, safe_reason)
                 failed = True
             if failed:
                 self._failed_count += 1
