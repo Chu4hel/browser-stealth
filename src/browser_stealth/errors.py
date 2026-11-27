@@ -2,26 +2,36 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypeAlias
+from typing import TYPE_CHECKING, Literal, TypeAlias
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, JsonValue
 
-JSONValue: TypeAlias = None | bool | int | float | str | list["JSONValue"] | dict[str, "JSONValue"]
+JSONScalar: TypeAlias = str | int | float | bool | None
+if TYPE_CHECKING:
+    JSONValue: TypeAlias = JSONScalar | list["JSONValue"] | dict[str, "JSONValue"]
+else:
+    JSONValue = JsonValue
 
 ErrorKind: TypeAlias = Literal[
     "configuration",
+    "capability",
     "unsupported_capability",
-    "timeout",
-    "disconnected",
-    "connection",
-    "protocol",
     "navigation",
+    "locator",
+    "timeout",
+    "browser_disconnected",
+    "disconnected",
+    "proxy",
     "profile",
     "antidetect",
+    "storage",
+    "queue",
+    "cancelled",
+    "connection",
+    "protocol",
     "cleanup",
     "dependency",
     "closed",
-    "locator",
     "stale",
     "obscured",
     "unknown",
@@ -71,6 +81,8 @@ class CapabilityReport(_DiagnosticModel):
     supported: bool
     required: tuple[str, ...] = ()
     missing: tuple[str, ...] = ()
+    operations: dict[str, Literal["supported", "unsupported", "unknown"]] | None = None
+    details: dict[str, JSONValue] | None = None
 
 
 class CleanupIssue(_DiagnosticModel):
@@ -88,6 +100,7 @@ __all__ = [
     "CapabilityReport",
     "CleanupIssue",
     "ErrorKind",
+    "JSONScalar",
     "JSONValue",
     "SafeCause",
 ]

@@ -89,6 +89,11 @@ class BrowserStealthError(Exception):
         else:
             super().__init__(message)
 
+    @property
+    def safe_message(self) -> str:
+        """Безопасное сообщение об ошибке без сырых backend-данных."""
+        return self.message
+
     def to_dict(self) -> dict[str, JSONValue]:
         """Возвращает безопасную диагностику без сырых backend-исключений.
 
@@ -376,8 +381,78 @@ class NavigationDeniedError(BrowserSessionError):
     KIND: ErrorKind = "navigation"
 
 
+class NavigationTimeoutError(BrowserSessionTimeoutError):
+    """Таймаут навигации."""
+
+    CODE: str = "navigation_timeout"
+    KIND: ErrorKind = "timeout"
+    RETRYABLE: bool = True
+
+
+class ElementTimeoutError(ElementNotFoundError):
+    """Таймаут ожидания элемента."""
+
+    CODE: str = "resolution_timeout"
+    KIND: ErrorKind = "timeout"
+    RETRYABLE: bool = True
+
+
+class ProxyError(BrowserStealthError):
+    """Некорректный или недоступный proxy."""
+
+    CODE: str = "proxy_error"
+    KIND: ErrorKind = "proxy"
+    RETRYABLE: bool = False
+
+
+class ProfileLeaseLostError(BrowserSessionProfileError):
+    """Утерян lease/блокировка профиля."""
+
+    CODE: str = "profile_lease_lost"
+    KIND: ErrorKind = "profile"
+    RETRYABLE: bool = False
+
+
+class StorageError(BrowserStealthError):
+    """Ошибка хранилища данных или профилей."""
+
+    CODE: str = "storage_error"
+    KIND: ErrorKind = "storage"
+    RETRYABLE: bool = False
+
+
+class QueueError(BrowserStealthError):
+    """Ошибка очереди задач."""
+
+    CODE: str = "queue_error"
+    KIND: ErrorKind = "queue"
+    RETRYABLE: bool = False
+
+
+class BrowserCancelledError(BrowserStealthError):
+    """Операция отменена."""
+
+    CODE: str = "cancelled"
+    KIND: ErrorKind = "cancelled"
+    RETRYABLE: bool = False
+
+
+def is_retryable_error(exc: BaseException) -> bool:
+    """Определяет политику повтора по классу ошибки без анализа текста."""
+    import asyncio
+
+    if isinstance(exc, asyncio.CancelledError):
+        return False
+    if isinstance(exc, BrowserStealthError):
+        return exc.retryable
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+        return True
+    return False
+
+
 __all__ = [
     "AmbiguousElementError",
+    "BrowserCancelledError",
     "BrowserSessionAntidetectError",
     "BrowserSessionClosedError",
     "BrowserSessionConfigurationError",
@@ -389,12 +464,19 @@ __all__ = [
     "ClickInterceptedError",
     "ElementNotFoundError",
     "ElementObscuredError",
+    "ElementTimeoutError",
     "InspectionError",
     "LocatorError",
     "NavigationDeniedError",
+    "NavigationTimeoutError",
     "OptionalDependencyError",
+    "ProfileLeaseLostError",
+    "ProxyError",
+    "QueueError",
     "StaleTargetError",
+    "StorageError",
     "UnsupportedBrowserFlagError",
     "UnsupportedCapabilityError",
     "UnsupportedProviderCapabilityError",
+    "is_retryable_error",
 ]
