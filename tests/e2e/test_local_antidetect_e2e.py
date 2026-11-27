@@ -181,4 +181,7 @@ def test_local_antidetect_selenium_e2e(
         _assert_destination_cookie_header(local_test_server)
     finally:
         if driver is not None:
-            driver.quit()
+            try:
+                driver.quit()
+            except Exception:
+                driver.service.stop()

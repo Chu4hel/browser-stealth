@@ -400,7 +400,10 @@ async def test_selenium_borrowed_session_keeps_external_driver_alive(
         assert driver.title == "external selenium alive"
         assert driver.execute_script("return 6 * 7") == 42
     finally:
-        driver.quit()
+        try:
+            driver.quit()
+        except Exception:
+            driver.service.stop()
 
 
 @pytest.mark.e2e

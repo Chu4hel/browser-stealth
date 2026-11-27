@@ -154,12 +154,41 @@ def browser_factory(
         yield create
 
 
+def _kill_process_sync(process_id: int) -> None:
+    """Синхронно завершает процесс браузера/сервиса и его дерево."""
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(process_id)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    else:
+        try:
+            os.kill(process_id, signal.SIGKILL)
+        except OSError:
+            pass
+
+
 def _close_browser(handle: _BrowserHandle) -> None:
-    """Завершает браузер или только его service после аварийного убийства."""
+    """Завершает браузер или принудительно чистит дерево процессов при сбое."""
     if handle.killed:
         handle.driver.service.stop()
-    else:
+        return
+    try:
         handle.driver.quit()
+    except Exception:
+        moz_pid = handle.driver.capabilities.get("moz:processID")
+        if isinstance(moz_pid, int) and not isinstance(moz_pid, bool):
+            _kill_process_sync(moz_pid)
+        service_proc = getattr(handle.driver.service, "process", None)
+        service_pid = getattr(service_proc, "pid", None)
+        if isinstance(service_pid, int) and not isinstance(service_pid, bool):
+            _kill_process_sync(service_pid)
+        try:
+            handle.driver.service.stop()
+        except Exception:
+            pass
 
 
 def _resolve_browser_paths(browser_name: str) -> tuple[str, str]:
@@ -1007,7 +1036,16 @@ async def test_bidi_only_owned_session_core_chrome(
             try:
                 if client.session_bound and client.is_connected:
                     await client.session_end()
+            except Exception:
+                pass
             finally:
-                await client.close()
+                try:
+                    await client.close()
+                finally:
+                    if client.session_created and client.session_bound:
+                        proc = getattr(service, "process", None)
+                        pid = getattr(proc, "pid", None)
+                        if isinstance(pid, int) and not isinstance(pid, bool):
+                            _kill_process_sync(pid)
     finally:
         service.stop()
