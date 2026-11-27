@@ -10,7 +10,7 @@ from browser_stealth.antidetect.plan import AntidetectApplyReport, AntidetectPla
 from browser_stealth.launchers._cdp_discovery import CDPEndpoint
 from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationReport
 from browser_stealth.proxy.models import ProxyConfig
-from browser_stealth.session._resources import Cleanup
+from browser_stealth.session._resources import Cleanup, ResourceScope
 from browser_stealth.session.hooks import Observer, RouteGuard
 from browser_stealth.session.models import (
     BrowserSessionConfig,
@@ -39,6 +39,7 @@ class SessionOpenRequest:
     proxy_status: ProxyStatus = field(default_factory=ProxyStatus)
     antidetect_plan: AntidetectPlan | None = None
     warnings: tuple[str, ...] = ()
+    cleanup_scope: ResourceScope | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(slots=True)

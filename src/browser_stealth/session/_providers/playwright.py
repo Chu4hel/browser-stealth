@@ -17,7 +17,7 @@ from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationRe
 from browser_stealth.proxy.adapters import get_playwright_proxy
 from browser_stealth.proxy.models import ProxyConfig
 from browser_stealth.redaction import safe_url
-from browser_stealth.session._common import prepare_cdp_request, profile_path
+from browser_stealth.session._common import prepare_cdp_request, profile_path, rollback_open
 from browser_stealth.session.hooks import Observer, RouteGuard
 from browser_stealth.session.models import (
     BrowserSessionConfig,
@@ -166,7 +166,7 @@ class PlaywrightAdapter:
                     profile_directory=request.config.temporary_profile,
                 )
         except BaseException:
-            await cleanup()
+            await rollback_open(request, "provider_open", cleanup)
             raise
 
         proxy_status = request.proxy_status

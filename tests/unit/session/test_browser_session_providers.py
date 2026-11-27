@@ -724,6 +724,7 @@ async def test_selenium_worker_cancelled_wait_is_bounded() -> None:
     assert await worker.wait_cancelled(timeout=0.02) == []
     assert loop.time() - before < 0.5
     release.set()
+    assert await worker.wait_cancelled(timeout=0.5) == [True]
     await worker.stop()
 
 

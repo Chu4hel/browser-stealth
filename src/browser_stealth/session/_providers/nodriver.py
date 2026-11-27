@@ -23,7 +23,7 @@ from browser_stealth.profiles.adapters.nodriver import import_nodriver_profile
 from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationReport
 from browser_stealth.proxy.adapters import NodriverProxyResources, acquire_nodriver_proxy
 from browser_stealth.proxy.models import ProxyConfig
-from browser_stealth.session._common import prepare_cdp_request, profile_path
+from browser_stealth.session._common import prepare_cdp_request, profile_path, rollback_open
 from browser_stealth.session.hooks import Observer, RouteGuard
 from browser_stealth.session.models import (
     BrowserSessionConfig,
@@ -176,6 +176,15 @@ class NodriverAdapter:
         config = request.config
         proxy_resources: NodriverProxyResources | None = None
         browser: Any = None
+
+        async def cleanup() -> None:
+            try:
+                if browser is not None:
+                    await _close_browser(browser, timeout=config.close_timeout, strict=True)
+            finally:
+                if proxy_resources is not None:
+                    await proxy_resources.close()
+
         try:
             if request.proxy is not None:
                 proxy_resources = await acquire_nodriver_proxy(request.proxy)
@@ -197,22 +206,8 @@ class NodriverAdapter:
                 **config.provider_options,
             )
         except BaseException:
-            try:
-                if browser is not None:
-                    await _close_browser(browser, timeout=config.close_timeout)
-            finally:
-                if proxy_resources is not None:
-                    await proxy_resources.close()
+            await rollback_open(request, "provider_open", cleanup)
             raise
-
-        timeout = config.close_timeout
-
-        async def cleanup() -> None:
-            try:
-                await _close_browser(browser, timeout=timeout, strict=True)
-            finally:
-                if proxy_resources is not None:
-                    await proxy_resources.close()
 
         proxy_status = request.proxy_status.model_copy(
             update={"method": proxy_resources.method if proxy_resources else "none"}

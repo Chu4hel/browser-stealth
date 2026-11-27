@@ -14,7 +14,7 @@ from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationRe
 from browser_stealth.proxy.adapters import get_playwright_proxy
 from browser_stealth.proxy.models import ProxyConfig
 from browser_stealth.redaction import safe_url
-from browser_stealth.session._common import configured_proxy_status, profile_path
+from browser_stealth.session._common import configured_proxy_status, profile_path, rollback_open
 from browser_stealth.session.hooks import Observer, RouteGuard
 from browser_stealth.session.models import (
     BrowserSessionConfig,
@@ -121,19 +121,17 @@ class CamoufoxAdapter:
             options["proxy"] = get_playwright_proxy(request.proxy)
 
         manager = camoufox_cls(**options)
+
+        async def cleanup() -> None:
+            await manager.__aexit__(None, None, None)
+
         try:
             yielded = await manager.__aenter__()
             context = self._resolve_context(yielded)
             page = context.pages[0] if context.pages else await context.new_page()
         except BaseException:
-            try:
-                await manager.__aexit__(None, None, None)
-            except Exception:
-                pass
+            await rollback_open(request, "provider_open", cleanup)
             raise
-
-        async def cleanup() -> None:
-            await manager.__aexit__(None, None, None)
 
         return AdapterLease(
             native=yielded,

@@ -11,7 +11,7 @@ from browser_stealth.exceptions import (
 )
 from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationReport
 from browser_stealth.proxy.models import ProxyConfig
-from browser_stealth.session._common import inherited_proxy_status
+from browser_stealth.session._common import inherited_proxy_status, rollback_open
 from browser_stealth.session.hooks import Observer, RouteGuard
 from browser_stealth.session.models import (
     BrowserSessionConfig,
@@ -120,14 +120,15 @@ class BiDiAdapter:
         if target is None:
             raise BrowserSessionConfigurationError("BiDi target не указан")
         session = BiDiSession(target, auto_create_session=False)
-        try:
-            await session.start()
-        except BaseException:
-            await session.close()
-            raise
 
         async def cleanup() -> None:
             await session.close()
+
+        try:
+            await session.start()
+        except BaseException:
+            await rollback_open(request, "provider_open", cleanup)
+            raise
 
         return AdapterLease(
             native=session,

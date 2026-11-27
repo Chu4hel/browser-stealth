@@ -25,6 +25,7 @@ from browser_stealth.session._common import (
     configured_proxy_status,
     inherited_proxy_status,
     profile_path,
+    rollback_open,
 )
 from browser_stealth.session.hooks import Observer, RouteGuard
 from browser_stealth.session.models import (
@@ -73,9 +74,9 @@ class _SyncWorker:
         if not pending:
             return []
         if timeout is not None and timeout <= 0:
-            self._cancelled.difference_update(pending)
-            return []
-        done, _ = await asyncio.wait(pending, timeout=timeout)
+            done = {future for future in pending if future.done()}
+        else:
+            done, _ = await asyncio.wait(pending, timeout=timeout)
         results = [self._future_result(future) for future in done]
         self._cancelled.difference_update(done)
         return results
@@ -198,23 +199,26 @@ class SeleniumAdapter:
         worker = _SyncWorker()
         owned = request.connection_mode == "launch"
         driver: Any = request.config.driver
+
+        async def rollback() -> None:
+            try:
+                late_results = await worker.wait_cancelled()
+                for result in late_results:
+                    if isinstance(result, BaseException):
+                        continue
+                    if hasattr(result, "quit"):
+                        driver = result
+                if owned and driver is not None:
+                    await worker.run(driver.quit)
+            finally:
+                await worker.stop()
+
         try:
             if owned:
                 options = self._build_options(webdriver, request)
                 driver = await worker.run(lambda: webdriver.Chrome(options=options))
         except BaseException:
-            late_results = await worker.wait_cancelled(timeout=request.config.close_timeout)
-            for result in late_results:
-                if isinstance(result, BaseException):
-                    continue
-                if hasattr(result, "quit"):
-                    driver = result
-            if owned and driver is not None:
-                try:
-                    await worker.run(driver.quit)
-                except Exception:
-                    pass
-            await worker.stop()
+            await rollback_open(request, "provider_open", rollback)
             raise
 
         async def cleanup() -> None:

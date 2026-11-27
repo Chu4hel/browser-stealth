@@ -15,6 +15,7 @@ from browser_stealth.launchers._cdp_discovery import (
 )
 from browser_stealth.profiles.hygiene import is_profile_locked
 from browser_stealth.proxy.models import ProxyConfig
+from browser_stealth.session._resources import Cleanup, CleanupRunner
 from browser_stealth.session.models import (
     BrowserSessionConfig,
     ProviderCapabilities,
@@ -198,11 +199,21 @@ def profile_path(config: BrowserSessionConfig) -> Path | None:
     return resolve_profile_dir(config.profile_dir, create=False)
 
 
+async def rollback_open(request: SessionOpenRequest, label: str, cleanup: Cleanup) -> None:
+    """Передаёт частичный rollback в session scope или выполняет его локально."""
+    if request.cleanup_scope is not None:
+        request.cleanup_scope.defer(label, cleanup)
+        return
+    runner = CleanupRunner(timeout=request.config.close_timeout)
+    await runner.run(label, cleanup)
+
+
 __all__ = [
     "configured_proxy_status",
     "inherited_proxy_status",
     "prepare_cdp_request",
     "profile_path",
     "proxy_summary",
+    "rollback_open",
     "validate_cdp_config",
 ]

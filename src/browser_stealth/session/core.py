@@ -265,6 +265,7 @@ class BrowserSession:
             request,
             config=request.config.model_copy(update={"antidetect": plan.config}),
             antidetect_plan=plan,
+            cleanup_scope=self._resources,
         )
         lease = await self._call_adapter(
             "launch" if request.connection_mode == "launch" else "attach",
