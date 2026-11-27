@@ -1,10 +1,26 @@
-"""Типы результата физического клика с проверкой перекрытия."""
+"""Типы результата человеко-подобных действий и физического клика."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
+from browser_stealth.errors import JSONValue
+
+if TYPE_CHECKING:
+    from browser_stealth.locators.models import ElementRef, ResolutionMetadata
+
+ActionType = Literal["click", "type", "hover", "drag", "scroll"]
+ActionStatus = Literal[
+    "clicked",
+    "typed",
+    "hovered",
+    "dragged",
+    "scrolled",
+    "intercepted",
+    "target_not_found",
+    "outside_viewport",
+]
 ClickStatus = Literal[
     "clicked",
     "intercepted",
@@ -13,8 +29,37 @@ ClickStatus = Literal[
 ]
 
 
-@dataclass(frozen=True, slots=True)
-class ClickResult:
+@dataclass(frozen=True)
+class ActionResult:
+    """Общий безопасный результат выполнения человеко-подобного действия."""
+
+    action: ActionType
+    status: ActionStatus
+    target: ElementRef | None = None
+    resolution: ResolutionMetadata | None = None
+    elapsed_ms: float = 0.0
+    diagnostic: dict[str, JSONValue] | None = None
+    candidate_count: int | None = None
+
+    def to_dict(self) -> dict[str, JSONValue]:
+        """Возвращает безопасное сериализуемое представление без сырых DOM/селекторов."""
+        payload: dict[str, JSONValue] = {
+            "action": self.action,
+            "status": self.status,
+            "target": self.target.model_dump(mode="json") if self.target is not None else None,
+            "resolution": (
+                self.resolution.model_dump(mode="json") if self.resolution is not None else None
+            ),
+            "elapsed_ms": self.elapsed_ms,
+            "diagnostic": self.diagnostic,
+        }
+        if self.candidate_count is not None:
+            payload["candidate_count"] = self.candidate_count
+        return payload
+
+
+@dataclass(frozen=True)
+class ClickResult(ActionResult):
     """Результат физического клика с предварительным hit-test."""
 
     status: ClickStatus
@@ -23,6 +68,12 @@ class ClickResult:
     selector: str = field(repr=False)
     reason: str | None = None
     top_element: str | None = None
+    action: ActionType = field(default="click", kw_only=True, compare=False)
+    target: ElementRef | None = field(default=None, kw_only=True, compare=False)
+    resolution: ResolutionMetadata | None = field(default=None, kw_only=True, compare=False)
+    elapsed_ms: float = field(default=0.0, kw_only=True, compare=False)
+    diagnostic: dict[str, JSONValue] | None = field(default=None, kw_only=True, compare=False)
+    candidate_count: int | None = field(default=None, kw_only=True, compare=False)
 
     @property
     def clicked(self) -> bool:
@@ -30,4 +81,4 @@ class ClickResult:
         return self.status == "clicked"
 
 
-__all__ = ["ClickResult", "ClickStatus"]
+__all__ = ["ActionResult", "ActionStatus", "ActionType", "ClickResult", "ClickStatus"]

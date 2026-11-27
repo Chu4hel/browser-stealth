@@ -21,6 +21,9 @@ ErrorKind: TypeAlias = Literal[
     "cleanup",
     "dependency",
     "closed",
+    "locator",
+    "stale",
+    "obscured",
     "unknown",
 ]
 
@@ -37,6 +40,9 @@ CapabilityOperation: TypeAlias = Literal[
     "antidetect",
     "rollback",
     "detach",
+    "resolve",
+    "action",
+    "vision",
 ]
 
 
