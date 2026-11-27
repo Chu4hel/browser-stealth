@@ -13,6 +13,7 @@ from browser_stealth.antidetect.plan import AntidetectApplyReport
 from browser_stealth.errors import CapabilityOperation, CapabilityReport, CleanupIssue, SafeCause
 from browser_stealth.fingerprint.models import FingerprintProfile
 from browser_stealth.launchers._cdp_discovery import CDPEndpoint
+from browser_stealth.profiles._registry_models import ProfileRef
 from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationReport
 from browser_stealth.proxy.models import ProxyConfig
 from browser_stealth.redaction import safe_url
@@ -154,6 +155,7 @@ class BrowserSessionConfig(BaseModel):
     provider: BrowserProvider = "nodriver"
     mode: BrowserMode = "auto"
     profile_dir: str | Path | None = None
+    profile_ref: ProfileRef | None = None
     endpoint: str | CDPEndpoint | None = Field(default=None, repr=False)
     proxy: ProxyConfig | str | dict[str, object] | None = Field(default=None, repr=False)
     headless: bool | None = None

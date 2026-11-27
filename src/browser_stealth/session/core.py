@@ -32,6 +32,7 @@ from browser_stealth.exceptions import (
     BrowserSessionTimeoutError,
     BrowserStealthError,
     NavigationDeniedError,
+    ProfileLeaseLostError,
     StaleTargetError,
     UnsupportedProviderCapabilityError,
 )
@@ -40,6 +41,7 @@ from browser_stealth.fs import create_temp_dir, remove_path
 from browser_stealth.launchers._cdp_discovery import CDPEndpoint
 from browser_stealth.locators._registry import SessionTargetRegistry
 from browser_stealth.logging import get_logger
+from browser_stealth.profiles._registry_models import ProfileRef
 from browser_stealth.profiles.hygiene import is_profile_locked
 from browser_stealth.profiles.models import (
     BrowserProfile,
@@ -49,6 +51,7 @@ from browser_stealth.profiles.models import (
     _ProfileApplicationError,
     _safe_profile_error,
 )
+from browser_stealth.profiles.registry import verify_lease_active_sync
 from browser_stealth.proxy.models import ProxyConfig
 from browser_stealth.proxy.parser import parse_proxy
 from browser_stealth.redaction import safe_message, safe_url
@@ -130,6 +133,7 @@ class BrowserSession:
         provider: BrowserProvider = "nodriver",
         mode: BrowserMode = "auto",
         profile_dir: str | Path | None = None,
+        profile_ref: ProfileRef | None = None,
         endpoint: str | CDPEndpoint | None = None,
         proxy: ProxyConfig | str | dict[str, object] | None = None,
         headless: bool | None = None,
@@ -155,7 +159,10 @@ class BrowserSession:
             config = BrowserSessionConfig(
                 provider=provider,
                 mode=mode,
-                profile_dir=profile_dir,
+                profile_dir=profile_dir
+                if profile_dir is not None
+                else (profile_ref.profile_dir if profile_ref is not None else None),
+                profile_ref=profile_ref,
                 endpoint=endpoint,
                 proxy=proxy,
                 headless=headless,
@@ -222,6 +229,7 @@ class BrowserSession:
                 raise BrowserSessionError("Сессия уже открывается")
 
             try:
+                await self._ensure_profile_lease_valid(close_on_loss=False)
                 proxy = self._normalize_proxy()
                 plan = self._preflight(proxy)
                 self._antidetect_plan = plan
@@ -312,8 +320,29 @@ class BrowserSession:
         )
         await self._emit("ready")
 
+    async def _ensure_profile_lease_valid(self, *, close_on_loss: bool = True) -> None:
+        """Проверяет актуальность аренды profile_ref и закрывает owned-ресурсы при потере."""
+        ref = self.config.profile_ref
+        if ref is None or ref.registry_db_path is None:
+            return
+        active = await asyncio.to_thread(
+            verify_lease_active_sync,
+            ref.registry_db_path,
+            profile_id=ref.profile_id,
+            lease_token=ref.lease_token,
+            fencing_token=ref.fencing_token,
+        )
+        if not active:
+            if close_on_loss and self.state not in {"closing", "closed", "failed"}:
+                await self.close()
+            raise ProfileLeaseLostError(
+                f"Аренда профиля {ref.profile_id!r} утрачена",
+                operation="profile_data",
+            )
+
     async def _action_target_snapshot(self) -> Any:
         """Возвращает атомарный снимок активной цели под lock для locators/actions."""
+        await self._ensure_profile_lease_valid()
 
         @dataclass(frozen=True, slots=True)
         class _SessionTargetSnapshot:
@@ -349,6 +378,7 @@ class BrowserSession:
 
     async def new_page(self) -> Any:
         """Создаёт новую страницу в готовой сессии."""
+        await self._ensure_profile_lease_valid()
         async with self._lock:
             lease = self._require_ready_lease()
             self._ensure_capability("new_page")
@@ -381,6 +411,7 @@ class BrowserSession:
         timeout: float | None = None,
     ) -> NavigationResult:
         """Выполняет навигацию через route guards и адаптер."""
+        await self._ensure_profile_lease_valid()
         async with self._lock:
             lease = self._require_ready_lease()
             if wait_until not in lease.capabilities.wait_modes:
@@ -581,6 +612,10 @@ class BrowserSession:
         await self.close()
 
     def _preflight(self, proxy: ProxyConfig | None) -> AntidetectPlan:
+        if self.config.profile_ref is not None and self.config.temporary_profile:
+            raise BrowserSessionConfigurationError(
+                "profile_ref нельзя использовать одновременно с temporary_profile=True"
+            )
         if self.config.fingerprint is not None and self.config.antidetect is not None:
             raise BrowserSessionConfigurationError(
                 "fingerprint и antidetect нельзя задавать одновременно"
