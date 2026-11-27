@@ -195,3 +195,65 @@ async def test_wait_for_page_ready_invalid_tab_returns_false() -> None:
     res = await wait_for_page_ready(None, check_anti_bot=False)
     assert res.ready is False
     assert res.timed_out is False
+
+
+@pytest.mark.asyncio
+async def test_wait_for_page_ready_detects_image_captcha_and_recovers() -> None:
+    """check_anti_bot=True обнаруживает image-капчу и ждёт её исчезновения или падает при raise_on_anti_bot."""
+    tab = AsyncMock()
+    tab.evaluate = AsyncMock(
+        return_value={
+            "readyState": "complete",
+            "hasBody": True,
+            "matchedSelector": "#app",
+        }
+    )
+
+    with (
+        patch(
+            "browser_stealth.humanize.page.ready.detect_cf_turnstile",
+            new_callable=AsyncMock,
+            return_value=None,
+        ),
+        patch(
+            "browser_stealth.humanize.page.ready.detect_image_captcha",
+            new_callable=AsyncMock,
+            return_value={"found": True, "captcha_key": "abc"},
+        ),
+        pytest.raises(BrowserStealthError) as exc_info,
+    ):
+        await wait_for_page_ready(
+            tab,
+            expected_selectors="#app",
+            check_anti_bot=True,
+            raise_on_anti_bot=True,
+        )
+
+    assert exc_info.value.code == "anti_bot_detected"
+
+    with (
+        patch(
+            "browser_stealth.humanize.page.ready.detect_cf_turnstile",
+            new_callable=AsyncMock,
+            return_value=None,
+        ),
+        patch(
+            "browser_stealth.humanize.page.ready.detect_image_captcha",
+            new_callable=AsyncMock,
+            side_effect=[
+                {"found": True, "captcha_key": "abc"},
+                {"found": False, "captcha_key": ""},
+            ],
+        ),
+    ):
+        res = await wait_for_page_ready(
+            tab,
+            expected_selectors="#app",
+            check_anti_bot=True,
+            timeout=2.0,
+            poll_interval=0.01,
+            anti_bot_check_interval=0.0,
+        )
+
+    assert res.ready is True
+    assert res.anti_bot_detected is False

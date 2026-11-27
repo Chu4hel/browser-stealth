@@ -56,7 +56,9 @@ from .captcha import (
     captcha_snapshot,
     capture_captcha_snapshot,
     detect_hh_captcha,
+    detect_image_captcha,
     save_captcha_snapshot,
+    verify_captcha_key,
     wait_for_manual_captcha_resolution,
 )
 from .connection import (
@@ -430,6 +432,7 @@ __all__ = [
     "detach_for_restart",
     "detect_cf_turnstile",
     "detect_hh_captcha",
+    "detect_image_captcha",
     "discover_active_cdp_endpoint",
     "discover_browser_executable",
     "encrypt_portable",
@@ -484,6 +487,7 @@ __all__ = [
     "solve_cf_turnstile",
     "testing",
     "type_text",
+    "verify_captcha_key",
     "verify_cdp_endpoint",
     "wait_for_manual_captcha_resolution",
     "wait_for_page_ready",

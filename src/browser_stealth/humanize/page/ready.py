@@ -11,6 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from browser_stealth.captcha import detect_image_captcha
 from browser_stealth.exceptions import BrowserSessionTimeoutError, BrowserStealthError
 from browser_stealth.logging import get_logger
 
@@ -192,8 +193,23 @@ async def wait_for_page_ready(
                         code="anti_bot_detected",
                     )
             else:
-                anti_bot_detected = False
-                anti_bot_kind = None
+                try:
+                    image_captcha = await detect_image_captcha(tab)
+                except Exception as exc:
+                    logger.debug("Ошибка проверки image-капчи в wait_for_page_ready: %s", exc)
+                    image_captcha = None
+
+                if isinstance(image_captcha, dict) and image_captcha.get("found"):
+                    anti_bot_detected = True
+                    anti_bot_kind = "image_captcha"
+                    if raise_on_anti_bot:
+                        raise BrowserStealthError(
+                            "Обнаружена графическая капча (anti-bot).",
+                            code="anti_bot_detected",
+                        )
+                else:
+                    anti_bot_detected = False
+                    anti_bot_kind = None
 
         eval_timeout = (
             max(0.5, min(5.0, effective_timeout - elapsed_sec)) if effective_timeout > 0 else 1.0

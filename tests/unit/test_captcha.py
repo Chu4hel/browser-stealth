@@ -12,8 +12,10 @@ from browser_stealth.captcha import (
     CaptchaSnapshot,
     captcha_snapshot,
     detect_hh_captcha,
+    detect_image_captcha,
     extract_captcha_key,
     save_captcha_snapshot,
+    verify_captcha_key,
     wait_for_manual_captcha_resolution,
 )
 
@@ -139,3 +141,49 @@ async def test_wait_for_manual_captcha_resolution_returns_false_on_timeout() -> 
     )
 
     assert resolved is False
+
+
+@pytest.mark.asyncio
+async def test_detect_image_captcha_and_verify_captcha_key() -> None:
+    """Универсальный детектор и verify_captcha_key проверяют совпадение key."""
+    tab = FakeCaptchaTab(
+        [
+            json.dumps(_payload(src="https://hh.ru/captcha/picture?key=key-1")),
+            json.dumps(_payload(src="https://hh.ru/captcha/picture?key=key-1")),
+            json.dumps(_payload(src="https://hh.ru/captcha/picture?key=key-2")),
+        ]
+    )
+
+    detected = await detect_image_captcha(tab)
+    assert detected["found"] is True
+    assert detected["captcha_key"] == "key-1"
+
+    assert await verify_captcha_key(tab, "key-1") is True
+    assert await verify_captcha_key(tab, "key-1") is False
+    assert await verify_captcha_key(tab, "") is False
+
+
+@pytest.mark.asyncio
+async def test_wait_for_manual_captcha_resolution_detects_key_change() -> None:
+    """При stop_on_key_change=True смена captcha_key прерывает ожидание с False."""
+    tab = FakeCaptchaTab(
+        [
+            json.dumps(_payload(src="https://hh.ru/captcha/picture?key=k1")),
+            json.dumps(_payload(src="https://hh.ru/captcha/picture?key=k2")),
+        ]
+    )
+    statuses: list[dict[str, Any]] = []
+
+    resolved = await wait_for_manual_captcha_resolution(
+        tab,
+        timeout=2.0,
+        poll_interval=0.0,
+        on_status=statuses.append,
+        stop_on_key_change=True,
+    )
+
+    assert resolved is False
+    assert len(statuses) == 2
+    assert statuses[0]["key_changed"] is False
+    assert statuses[1]["initial_captcha_key"] == "k1"
+    assert statuses[1]["key_changed"] is True
