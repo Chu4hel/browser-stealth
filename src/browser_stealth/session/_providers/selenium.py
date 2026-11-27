@@ -200,16 +200,27 @@ class SeleniumAdapter:
         owned = request.connection_mode == "launch"
         driver: Any = request.config.driver
 
+        async def close_driver(target_driver: Any) -> None:
+            try:
+                await worker.run(target_driver.quit)
+            except Exception:
+                service = getattr(target_driver, "service", None)
+                stop = getattr(service, "stop", None)
+                if callable(stop):
+                    await worker.run(stop)
+                raise
+
         async def rollback() -> None:
             try:
+                target_driver = driver
                 late_results = await worker.wait_cancelled()
                 for result in late_results:
                     if isinstance(result, BaseException):
                         continue
                     if hasattr(result, "quit"):
-                        driver = result
-                if owned and driver is not None:
-                    await worker.run(driver.quit)
+                        target_driver = result
+                if owned and target_driver is not None:
+                    await close_driver(target_driver)
             finally:
                 await worker.stop()
 
@@ -224,7 +235,7 @@ class SeleniumAdapter:
         async def cleanup() -> None:
             try:
                 if owned and driver is not None:
-                    await worker.run(driver.quit)
+                    await close_driver(driver)
             finally:
                 await worker.wait_cancelled(timeout=0)
                 await worker.stop()

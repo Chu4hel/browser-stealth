@@ -827,3 +827,58 @@ async def test_nodriver_proxy_cleanup_runs_when_browser_stop_fails(
     acquire.assert_awaited_once()
     resources.close.assert_awaited_once()
     assert lease.ownership.proxy_resources is True
+
+
+@pytest.mark.asyncio
+async def test_selenium_rollback_without_late_driver_does_not_raise_unbound_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Отмена открытия Selenium до возврата драйвера не вызывает UnboundLocalError в rollback."""
+    import sys
+    import types
+
+    def failing_chrome(*, options: object) -> object:
+        raise RuntimeError("chrome-launch-failed")
+
+    fake_webdriver = types.SimpleNamespace(
+        Chrome=failing_chrome,
+        ChromeOptions=lambda: MagicMock(arguments=[]),
+    )
+    fake_selenium = types.SimpleNamespace(webdriver=fake_webdriver)
+    monkeypatch.setitem(sys.modules, "selenium", fake_selenium)
+    monkeypatch.setitem(sys.modules, "selenium.webdriver", fake_webdriver)
+
+    adapter = SeleniumAdapter()
+    with pytest.raises(RuntimeError, match="chrome-launch-failed"):
+        await adapter.open(request_for("selenium", mode="launch"))
+
+
+@pytest.mark.asyncio
+async def test_selenium_close_stops_service_when_quit_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """При ошибке driver.quit() адаптер Selenium принудительно останавливает service."""
+    import sys
+    import types
+
+    service = MagicMock()
+    service.stop = MagicMock()
+    driver = MagicMock()
+    driver.quit = MagicMock(side_effect=RuntimeError("quit-failed"))
+    driver.service = service
+
+    fake_webdriver = types.SimpleNamespace(
+        Chrome=lambda *, options: driver,
+        ChromeOptions=lambda: MagicMock(arguments=[]),
+    )
+    fake_selenium = types.SimpleNamespace(webdriver=fake_webdriver)
+    monkeypatch.setitem(sys.modules, "selenium", fake_selenium)
+    monkeypatch.setitem(sys.modules, "selenium.webdriver", fake_webdriver)
+
+    adapter = SeleniumAdapter()
+    lease = await adapter.open(request_for("selenium", mode="launch"))
+    with pytest.raises(RuntimeError, match="quit-failed"):
+        await adapter.close(lease)
+
+    driver.quit.assert_called_once()
+    service.stop.assert_called_once()

@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import inspect
 import os
+import signal
+import subprocess
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -184,6 +186,62 @@ async def _reattach_browser(
     return browser
 
 
+def _extract_browser_process(browser: Any) -> tuple[Any | None, int | None]:
+    """Извлекает реальный процесс и PID из экземпляра nodriver.Browser."""
+    proc = getattr(browser, "_process", None)
+    raw_pid = getattr(proc, "pid", None)
+    pid = raw_pid if isinstance(raw_pid, int) and not isinstance(raw_pid, bool) else None
+    if pid is None:
+        fallback_pid = getattr(browser, "_process_pid", None)
+        if isinstance(fallback_pid, int) and not isinstance(fallback_pid, bool):
+            pid = fallback_pid
+    if not isinstance(proc, (subprocess.Popen, asyncio.subprocess.Process)):
+        proc = None
+    return proc, pid
+
+
+def _is_process_running(proc: Any | None) -> bool:
+    """Проверяет, работает ли ещё процесс Chromium."""
+    if isinstance(proc, asyncio.subprocess.Process):
+        return proc.returncode is None
+    if isinstance(proc, subprocess.Popen):
+        return proc.poll() is None
+    return False
+
+
+async def _wait_process_exit(proc: Any | None, timeout: float) -> None:
+    """Ожидает завершения процесса в пределах заданного таймаута."""
+    if not _is_process_running(proc):
+        return
+    wait_timeout = max(0.1, min(timeout, 2.0))
+    if isinstance(proc, asyncio.subprocess.Process):
+        await asyncio.wait_for(proc.wait(), timeout=wait_timeout)
+    elif isinstance(proc, subprocess.Popen):
+        await asyncio.to_thread(proc.wait, wait_timeout)
+
+
+async def _force_kill_process(proc: Any | None, pid: int | None) -> None:
+    """Принудительно завершает процесс браузера и его дочерние процессы."""
+    if pid is not None and os.name == "nt":
+        await asyncio.to_thread(
+            subprocess.run,
+            ["taskkill", "/F", "/T", "/PID", str(pid)],
+            check=False,
+            capture_output=True,
+        )
+        return
+    if _is_process_running(proc):
+        try:
+            proc.kill()  # type: ignore[union-attr]
+        except OSError:
+            pass
+    if pid is not None and os.name != "nt":
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
 async def _close_browser(browser: Any, *, timeout: float, strict: bool = False) -> None:
     """Закрывает соединение с браузером, не останавливая чужой процесс.
 
@@ -218,23 +276,36 @@ async def _close_browser(browser: Any, *, timeout: float, strict: bool = False) 
                     logger.debug(f"Ошибка при закрытии CDP-соединения: {exc}")
         return
 
+    proc, pid = _extract_browser_process(browser)
+    stop_error: BaseException | None = None
     stop_method = getattr(browser, "stop", None)
     if callable(stop_method):
-        res = stop_method()
-        if inspect.isawaitable(res):
-            try:
+        try:
+            res = stop_method()
+            if inspect.isawaitable(res):
                 await asyncio.wait_for(res, timeout=timeout)
-            except TimeoutError:
-                if strict:
-                    raise
-                logger.debug(
-                    "Таймаут (%.1fс) при остановке браузера nodriver, принудительное завершение.",
-                    timeout,
-                )
-            except Exception as exc:
-                if strict:
-                    raise
-                logger.debug(f"Ошибка при остановке браузера nodriver: {exc}")
+        except TimeoutError as exc:
+            stop_error = exc
+            logger.debug(
+                "Таймаут (%.1fс) при остановке браузера nodriver, принудительное завершение.",
+                timeout,
+            )
+        except Exception as exc:
+            stop_error = exc
+            logger.debug(f"Ошибка при остановке браузера nodriver: {exc}")
+
+    if stop_error is not None:
+        await _force_kill_process(proc, pid)
+        if strict:
+            raise stop_error
+        return
+
+    if _is_process_running(proc):
+        try:
+            await _wait_process_exit(proc, timeout)
+        except (TimeoutError, subprocess.TimeoutExpired):
+            logger.debug("Процесс nodriver не завершился после stop(), принудительное завершение.")
+            await _force_kill_process(proc, pid)
 
 
 async def launch_nodriver(
