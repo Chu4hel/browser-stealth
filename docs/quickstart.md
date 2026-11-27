@@ -46,7 +46,7 @@ pip install "browser-stealth[all]"
 
 Закрытие или `detach()` attached-сессии не завершает внешний браузер; `detach()` доступен только для attached-сессии. Owned-ресурсы закрываются вместе с сессией. Переданный при attach proxy не применяется к чужому браузеру: статус сообщает `proxy.source == "inherited"`. Изменение antidetect-состояния или применение `profile_data` к внешнему браузеру требуют явного `configure_attached=True`. Временный профиль и его удаление описаны в [profiles.md](profiles.md).
 
-`status()` возвращает кэшированный снимок без сетевого запроса. `refresh()` явно проверяет связь без reconnect; при подтверждённой потере связи сессия переходит в терминальное `disconnected`. `close_timeout` ограничивает весь cleanup одним дедлайном. После закрытия проверяйте `cleanup_complete`, `cleanup_issues` и `possible_resource_leak`: незавершённый cleanup (таймаут или отмена) отмечается `cleanup_complete=False` и `possible_resource_leak=True`, а обычные ошибки перечисляются в `cleanup_issues` и могут присутствовать при `cleanup_complete=True`.
+`status()` возвращает кэшированный снимок без сетевого запроса. `refresh()` явно проверяет связь без reconnect; при подтверждённой потере связи сессия переходит в `disconnected`, запрещающем навигацию и новые страницы, но сохраняющем `close()` и attached `detach()` для освобождения ресурсов. `close_timeout` ограничивает весь cleanup одним дедлайном. После закрытия проверяйте `cleanup_complete`, `cleanup_issues` и `possible_resource_leak`: незавершённый cleanup (таймаут или отмена) отмечается `cleanup_complete=False` и `possible_resource_leak=True`, а обычные ошибки перечисляются в `cleanup_issues` и могут присутствовать при `cleanup_complete=True`.
 
 ---
 

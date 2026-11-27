@@ -97,7 +97,7 @@
 | `session.native`, `session.context` | Read-only свойства для `ready`; требуют `native` и `native_context` соответственно и не создают и не закрывают ресурсы |
 | `await session.goto(...)` | Применяет route guards и возвращает `NavigationResult` с безопасными URL и семантикой ожидания |
 | `await session.status()` | Кэшированный `BrowserSessionStatus` без сетевого запроса |
-| `await session.refresh()` | Явная проверка связи без reconnect; подтверждённая потеря переводит сессию в терминальное `disconnected` |
+| `await session.refresh()` | Явная проверка связи без reconnect; подтверждённая потеря переводит сессию в `disconnected`, после которого доступны только `close()` и attached `detach()` |
 | `await session.detach()` | Завершает только attached-сессию, не завершая внешний браузер |
 | `await session.close()` | Идемпотентно освобождает owned-ресурсы; attached-браузер не завершается |
 
