@@ -2,24 +2,20 @@
 
 from __future__ import annotations
 
-import hashlib
-import weakref
-from typing import Any, cast
+from typing import Any
 
-from browser_stealth.exceptions import (
-    AmbiguousElementError,
-    BrowserSessionDisconnectedError,
-    ElementNotFoundError,
-    LocatorError,
-    StaleTargetError,
-    UnsupportedCapabilityError,
-)
+from browser_stealth.exceptions import BrowserSessionDisconnectedError, StaleTargetError
 from browser_stealth.locators._deadline import Deadline
 from browser_stealth.locators._registry import SessionTargetRegistry
-from browser_stealth.locators.backends._js import (
-    build_element_state_script,
-    build_hit_test_at_point_script,
-    build_probe_script,
+from browser_stealth.locators.backends._js import build_element_state_script, build_probe_script
+from browser_stealth.locators.backends._parsing import parse_probe_payload, to_candidate_kind
+from browser_stealth.locators.backends._pw_frames import (
+    attach_navigation_listener,
+    get_page_doc_states,
+    get_pw_document_identity,
+    pw_frame_content_origin,
+    pw_hit_test_top_level,
+    resolve_pw_frame_path,
 )
 from browser_stealth.locators.backends.protocol import (
     DocumentIdentity,
@@ -33,89 +29,11 @@ from browser_stealth.locators.backends.protocol import (
 )
 from browser_stealth.locators.models import (
     CandidateDescription,
-    CandidateKind,
     FrameSpec,
     LocatorSpec,
     LocatorState,
     StrategyKind,
 )
-
-_FRAME_GENERATIONS: weakref.WeakKeyDictionary[Any, int] = weakref.WeakKeyDictionary()
-_ATTACHED_LISTENERS: weakref.WeakSet[Any] = weakref.WeakSet()
-_PAGE_DOC_STATES: weakref.WeakKeyDictionary[Any, dict[tuple[str, ...], tuple[Any, str, str]]] = (
-    weakref.WeakKeyDictionary()
-)
-
-
-def _attach_navigation_listener(page_or_frame: Any) -> int:
-    """Регистрирует weak-слушатель навигации на Page/Frame и возвращает поколение."""
-    page = getattr(page_or_frame, "page", page_or_frame)
-    if page not in _FRAME_GENERATIONS:
-        _FRAME_GENERATIONS[page] = 1
-    if page not in _ATTACHED_LISTENERS:
-        page_ref = weakref.ref(page)
-
-        def _bump(*_args: Any) -> None:
-            target = page_ref()
-            if target is not None:
-                _FRAME_GENERATIONS[target] = _FRAME_GENERATIONS.get(target, 1) + 1
-
-        on_fn = getattr(page, "on", None)
-        if callable(on_fn):
-            on_fn("framenavigated", _bump)
-            _ATTACHED_LISTENERS.add(page)
-    return _FRAME_GENERATIONS.get(page, 1)
-
-
-def _to_candidate_kind(raw: object) -> CandidateKind:
-    allowed = {
-        "button",
-        "link",
-        "input",
-        "select",
-        "textarea",
-        "checkbox",
-        "radio",
-        "switch",
-        "tab",
-        "menuitem",
-        "option",
-        "combobox",
-        "interactive",
-        "element",
-    }
-    if isinstance(raw, str) and raw in allowed:
-        return cast(CandidateKind, raw)
-    return "element"
-
-
-def _parse_probe_payload(payload: dict[str, Any], *, handle: Any | None = None) -> ProbeResult:
-    error = payload.get("error")
-    if error == "invalid_selector":
-        raise LocatorError("Некорректный селектор", operation="resolve")
-    if error == "scope_not_found":
-        raise ElementNotFoundError("Корневой элемент scope не найден", operation="resolve")
-    if error == "scope_ambiguous":
-        raise AmbiguousElementError(
-            candidate_count=int(payload.get("count", 0)),
-            safe_message="Scope соответствует нескольким элементам",
-            operation="resolve",
-        )
-    raw_candidates = payload.get("candidates") or []
-    candidates = tuple(
-        ProbeMatch(
-            index=int(item["index"]),
-            kind=_to_candidate_kind(item.get("kind")),
-            attached=bool(item.get("attached", True)),
-            visible=bool(item.get("visible", False)),
-            enabled=bool(item.get("enabled", False)),
-            editable=bool(item.get("editable", False)),
-        )
-        for item in raw_candidates
-    )
-    return ProbeResult(
-        count=int(payload.get("count", len(candidates))), candidates=candidates, handle=handle
-    )
 
 
 class PlaywrightLocatorBackend:
@@ -130,6 +48,15 @@ class PlaywrightLocatorBackend:
         session_generation: int | None = None,
         registry: SessionTargetRegistry | None = None,
     ) -> None:
+        """Инициализирует адаптер Playwright для страницы или фрейма.
+
+        Args:
+            target: Объект ``Page`` или ``Frame`` Playwright.
+            session_id: Идентификатор сессии.
+            target_key: Уникальный ключ целевой вкладки.
+            session_generation: Счётчик поколений сессии.
+            registry: Реестр ``ElementRef`` текущей сессии.
+        """
         self.provider = "playwright"
         self._target = target
         self._page = getattr(target, "page", target)
@@ -137,10 +64,8 @@ class PlaywrightLocatorBackend:
         self.target_key = target_key or f"pw-{id(target)}"
         self.session_generation = session_generation
         self.registry = registry
-        if self._page not in _PAGE_DOC_STATES:
-            _PAGE_DOC_STATES[self._page] = {}
-        self._doc_handles = _PAGE_DOC_STATES[self._page]
-        _attach_navigation_listener(self._page)
+        self._doc_handles = get_page_doc_states(self._page)
+        attach_navigation_listener(self._page)
 
     async def is_target_alive(self) -> bool:
         """Проверяет, что Page/Frame не закрыты.
@@ -157,7 +82,7 @@ class PlaywrightLocatorBackend:
         return True
 
     def _generation(self) -> int:
-        base = _attach_navigation_listener(self._page)
+        base = attach_navigation_listener(self._page)
         if self.session_generation is not None:
             return base + self.session_generation * 100000
         return base
@@ -175,62 +100,8 @@ class PlaywrightLocatorBackend:
 
         Returns:
             Кортеж ``(frame_ctx, frame_path, frame_id)``.
-
-        Raises:
-            ElementNotFoundError: Если целевой фрейм не найден.
-            AmbiguousElementError: Если по шагу найдено несколько фреймов.
         """
-        current = getattr(self._target, "main_frame", self._target)
-        path: list[str] = []
-        for idx, step in enumerate(steps):
-            child_frames = getattr(current, "child_frames", ())
-            matched: list[Any] = []
-            if step.selector is not None:
-                probe = await current.evaluate_handle(
-                    """(sel) => Array.from(document.querySelectorAll(sel))""",
-                    step.selector,
-                )
-                count = int(await probe.evaluate("(arr) => arr.length"))
-                if count == 0:
-                    await probe.dispose()
-                    raise ElementNotFoundError(
-                        "Целевой iframe по селектору не найден", operation="resolve"
-                    )
-                if count > 1:
-                    await probe.dispose()
-                    raise AmbiguousElementError(
-                        candidate_count=count,
-                        safe_message="Найдено несколько iframe по селектору",
-                        operation="resolve",
-                    )
-                el = await probe.evaluate_handle("(arr) => arr[0]")
-                await probe.dispose()
-                content_frame = await el.content_frame()
-                await el.dispose()
-                if content_frame is None:
-                    raise ElementNotFoundError("Элемент не является iframe", operation="resolve")
-                matched = [content_frame]
-            elif step.name is not None:
-                matched = [f for f in child_frames if getattr(f, "name", None) == step.name]
-            elif step.url is not None:
-                matched = [f for f in child_frames if getattr(f, "url", None) == step.url]
-
-            if len(matched) == 0:
-                raise ElementNotFoundError("Целевой frame не найден", operation="resolve")
-            if len(matched) > 1:
-                raise AmbiguousElementError(
-                    candidate_count=len(matched),
-                    safe_message="Найдено несколько подходящих frame",
-                    operation="resolve",
-                )
-            current = matched[0]
-            frame_id = hashlib.sha256(
-                f"{idx}:{getattr(current, 'name', '')}:{id(current)}".encode()
-            ).hexdigest()[:12]
-            path.append(frame_id)
-
-        final_id = path[-1] if path else "main"
-        return current, tuple(path), final_id
+        return await resolve_pw_frame_path(self._target, steps)
 
     async def get_document_identity(
         self,
@@ -248,40 +119,35 @@ class PlaywrightLocatorBackend:
         Returns:
             Снимок идентичности документа ``DocumentIdentity``.
         """
-        gen = self._generation()
-        url = str(getattr(frame_ctx, "url", "") or "")
-        old = self._doc_handles.get(frame_path)
-        if old is not None:
-            old_handle, old_url, old_token = old
-            if old_url == url:
-                try:
-                    same = await frame_ctx.evaluate("(saved) => saved === document", old_handle)
-                    if same:
-                        return DocumentIdentity(
-                            target_key=self.target_key,
-                            frame_path=frame_path,
-                            frame_id=frame_id,
-                            generation=gen,
-                            url=url,
-                            document_token=old_token,
-                        )
-                except Exception:
-                    pass
-            try:
-                await old_handle.dispose()
-            except Exception:
-                pass
-        doc_handle = await frame_ctx.evaluate_handle("() => document")
-        token = f"pwdoc-{id(doc_handle)}"
-        self._doc_handles[frame_path] = (doc_handle, url, token)
-        return DocumentIdentity(
-            target_key=self.target_key,
+        return await get_pw_document_identity(
+            frame_ctx=frame_ctx,
             frame_path=frame_path,
             frame_id=frame_id,
-            generation=gen,
-            url=url,
-            document_token=token,
+            target_key=self.target_key,
+            generation=self._generation(),
+            doc_handles=self._doc_handles,
         )
+
+    async def _eval_probe_handle(
+        self,
+        frame_ctx: Any,
+        script: str,
+        select_index: int | None,
+    ) -> ProbeResult:
+        """Выполняет JS-probe скрипт и безопасно извлекает ``ElementHandle``."""
+        res_handle = await frame_ctx.evaluate_handle(script)
+        try:
+            payload = await res_handle.evaluate(
+                "(r) => ({ error: r.error, count: r.count, candidates: r.candidates })"
+            )
+            element_handle = None
+            if select_index is not None and payload.get("error") is None:
+                has_el = await res_handle.evaluate("(r) => Boolean(r.element)")
+                if has_el:
+                    element_handle = await res_handle.evaluate_handle("(r) => r.element")
+            return parse_probe_payload(payload, handle=element_handle)
+        finally:
+            await res_handle.dispose()
 
     async def probe(
         self,
@@ -321,19 +187,7 @@ class PlaywrightLocatorBackend:
             return_element=select_index is not None,
             select_index=select_index,
         )
-        res_handle = await frame_ctx.evaluate_handle(script)
-        try:
-            payload = await res_handle.evaluate(
-                "(r) => ({ error: r.error, count: r.count, candidates: r.candidates })"
-            )
-            element_handle = None
-            if select_index is not None and payload.get("error") is None:
-                has_el = await res_handle.evaluate("(r) => Boolean(r.element)")
-                if has_el:
-                    element_handle = await res_handle.evaluate_handle("(r) => r.element")
-            return _parse_probe_payload(payload, handle=element_handle)
-        finally:
-            await res_handle.dispose()
+        return await self._eval_probe_handle(frame_ctx, script, select_index)
 
     async def probe_visible_candidates(
         self,
@@ -371,19 +225,7 @@ class PlaywrightLocatorBackend:
             return_element=select_index is not None,
             select_index=select_index,
         )
-        res_handle = await frame_ctx.evaluate_handle(script)
-        try:
-            payload = await res_handle.evaluate(
-                "(r) => ({ error: r.error, count: r.count, candidates: r.candidates })"
-            )
-            element_handle = None
-            if select_index is not None and payload.get("error") is None:
-                has_el = await res_handle.evaluate("(r) => Boolean(r.element)")
-                if has_el:
-                    element_handle = await res_handle.evaluate_handle("(r) => r.element")
-            return _parse_probe_payload(payload, handle=element_handle)
-        finally:
-            await res_handle.dispose()
+        return await self._eval_probe_handle(frame_ctx, script, select_index)
 
     async def resolve_native_locator(
         self,
@@ -410,7 +252,7 @@ class PlaywrightLocatorBackend:
         state_fn = build_element_state_script()
         qualified_handles: list[Any] = []
         candidates: list[ProbeMatch] = []
-        for idx, h in enumerate(handles):
+        for h in handles:
             st = await h.evaluate(state_fn)
             ok = (
                 bool(st.get(expected_state, False))
@@ -422,7 +264,7 @@ class PlaywrightLocatorBackend:
                 candidates.append(
                     ProbeMatch(
                         index=len(candidates),
-                        kind=_to_candidate_kind(st.get("kind")),
+                        kind=to_candidate_kind(st.get("kind")),
                         attached=bool(st.get("attached", True)),
                         visible=bool(st.get("visible", False)),
                         enabled=bool(st.get("enabled", False)),
@@ -438,7 +280,7 @@ class PlaywrightLocatorBackend:
             pick = 0 if strict else (candidate_index or 0)
             if (strict and count == 1) or (not strict and pick < count):
                 selected_handle = qualified_handles[pick]
-            for i, h in enumerate(qualified_handles):
+            for h in qualified_handles:
                 if h is not selected_handle:
                     await h.dispose()
 
@@ -515,7 +357,7 @@ class PlaywrightLocatorBackend:
         st = await handle.evaluate(build_element_state_script())
         return CandidateDescription(
             index=0,
-            kind=_to_candidate_kind(st.get("kind")),
+            kind=to_candidate_kind(st.get("kind")),
             attached=bool(st.get("attached", True)),
             visible=bool(st.get("visible", False)),
             enabled=bool(st.get("enabled", False)),
@@ -561,33 +403,6 @@ class PlaywrightLocatorBackend:
         """
         await handle.scroll_into_view_if_needed(timeout=max(100, int(deadline.remaining() * 1000)))
 
-    async def _frame_content_origin(self, frame_ctx: Any) -> FrameLocalPoint:
-        """Вычисляет content origin дочернего frame относительно top-level viewport."""
-        if frame_ctx is self._page or frame_ctx == getattr(self._page, "main_frame", None):
-            return FrameLocalPoint(0.0, 0.0)
-        chain: list[Any] = []
-        cur = frame_ctx
-        while cur is not None and cur != getattr(self._page, "main_frame", None):
-            chain.append(cur)
-            cur = getattr(cur, "parent_frame", None)
-        ox, oy = 0.0, 0.0
-        for fr in reversed(chain):
-            frame_el = await fr.frame_element()
-            if frame_el is None:
-                raise UnsupportedCapabilityError(
-                    "Невозможно определить геометрию frame", operation="action"
-                )
-            origin = await frame_el.evaluate(
-                """(el) => {
-                  const r = el.getBoundingClientRect();
-                  return { x: r.left + (el.clientLeft || 0), y: r.top + (el.clientTop || 0) };
-                }"""
-            )
-            await frame_el.dispose()
-            ox += float(origin["x"])
-            oy += float(origin["y"])
-        return FrameLocalPoint(ox, oy)
-
     async def to_top_level_point(
         self,
         frame_ctx: Any,
@@ -604,7 +419,7 @@ class PlaywrightLocatorBackend:
         Returns:
             Точка ``TopLevelPoint`` в координатах top-level viewport.
         """
-        origin = await self._frame_content_origin(frame_ctx)
+        origin = await pw_frame_content_origin(self._page, frame_ctx)
         return TopLevelPoint(x=origin.x + point.x, y=origin.y + point.y)
 
     async def hit_test_top_level(
@@ -625,32 +440,7 @@ class PlaywrightLocatorBackend:
         Returns:
             Результат проверки перекрытия ``HitTestOutcome``.
         """
-        # 1. Если цель в дочернем frame, проверяем, не перекрыт ли сам iframe в родителе
-        main_frame = getattr(self._page, "main_frame", self._page)
-        if frame_ctx is not main_frame and frame_ctx is not self._page:
-            frame_el = await frame_ctx.frame_element()
-            parent_frame = getattr(frame_ctx, "parent_frame", main_frame)
-            if frame_el is not None and parent_frame is not None:
-                parent_origin = await self._frame_content_origin(parent_frame)
-                local_x = point.x - parent_origin.x
-                local_y = point.y - parent_origin.y
-                parent_res = await parent_frame.evaluate(
-                    build_hit_test_at_point_script(),
-                    {"x": local_x, "y": local_y, "target": frame_el},
-                )
-                await frame_el.dispose()
-                if parent_res.get("status") not in {"target", "descendant"}:
-                    return HitTestOutcome(
-                        status=parent_res.get("status", "overlay"),
-                        top_element=parent_res.get("top_element"),
-                    )
-
-        origin = await self._frame_content_origin(frame_ctx)
-        local_pt = {"x": point.x - origin.x, "y": point.y - origin.y, "target": handle}
-        res = await frame_ctx.evaluate(build_hit_test_at_point_script(), local_pt)
-        return HitTestOutcome(
-            status=res.get("status", "no_hit"), top_element=res.get("top_element")
-        )
+        return await pw_hit_test_top_level(self._page, frame_ctx, handle, point)
 
     async def element_at_top_level_point(
         self,
@@ -671,7 +461,7 @@ class PlaywrightLocatorBackend:
         Returns:
             Результат ``ProbeResult`` с найденным элементом.
         """
-        origin = await self._frame_content_origin(frame_ctx)
+        origin = await pw_frame_content_origin(self._page, frame_ctx)
         lx = point.x - origin.x
         ly = point.y - origin.y
         res_handle = await frame_ctx.evaluate_handle(
@@ -699,7 +489,7 @@ class PlaywrightLocatorBackend:
             )
             has_el = await res_handle.evaluate("(r) => Boolean(r.element)")
             el = await res_handle.evaluate_handle("(r) => r.element") if has_el else None
-            return _parse_probe_payload(payload, handle=el)
+            return parse_probe_payload(payload, handle=el)
         finally:
             await res_handle.dispose()
 
