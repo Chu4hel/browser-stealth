@@ -22,9 +22,9 @@ def get_async_camoufox_class() -> Any:
     if not CAMOUFOX_AVAILABLE:
         raise OptionalDependencyError(
             "Для использования Camoufox требуется библиотека 'camoufox'.\n"
-            "Установите её: pip install chutils[camoufox] или pip install camoufox",
+            'Установите её: pip install "browser-stealth[camoufox]"',
             dependency="camoufox",
-            hint="Выполните pip install camoufox",
+            hint='Выполните pip install "browser-stealth[camoufox]"',
         )
     from camoufox.async_api import AsyncCamoufox
 
@@ -52,9 +52,9 @@ async def launch_camoufox(
     if not CAMOUFOX_AVAILABLE:
         raise OptionalDependencyError(
             "Для использования Camoufox требуется библиотека 'camoufox'.\n"
-            "Установите её: pip install chutils[camoufox] или pip install camoufox",
+            'Установите её: pip install "browser-stealth[camoufox]"',
             dependency="camoufox",
-            hint="Выполните pip install camoufox",
+            hint='Выполните pip install "browser-stealth[camoufox]"',
         )
 
     camoufox_cls = get_async_camoufox_class()

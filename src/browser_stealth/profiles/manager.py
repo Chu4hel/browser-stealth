@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any
 
+from browser_stealth.crypto import KdfName
 from browser_stealth.logging import get_logger as setup_logger
 from browser_stealth.profiles.adapters.nodriver import (
     export_nodriver_profile,
@@ -17,9 +18,13 @@ from browser_stealth.profiles.adapters.selenium import (
     import_selenium_profile,
 )
 from browser_stealth.profiles.hygiene import clean_profile_cache, sanitize_profile
-from browser_stealth.profiles.models import BrowserProfile
+from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationReport
 from browser_stealth.profiles.storage import (
+    ProfileCompatibilityReport,
+    ProfileMigrationResult,
+    check_profile_compatibility,
     load_profile_from_file,
+    migrate_profile_file,
     save_profile_to_file,
 )
 
@@ -98,7 +103,33 @@ class ProfileManager:
             context: Объект playwright.async_api.BrowserContext.
             profile: Экземпляр BrowserProfile.
         """
-        await import_playwright_profile(context, profile)
+        await ProfileManager.import_to_playwright_report(context, profile)
+
+    @staticmethod
+    async def import_to_playwright_report(
+        context: Any,
+        profile: BrowserProfile,
+        *,
+        strict: bool = False,
+        provider: str = "playwright",
+    ) -> ProfileApplicationReport:
+        """Импортировать профиль в Playwright и вернуть отчёт.
+
+        Args:
+            context: Объект playwright.async_api.BrowserContext.
+            profile: Экземпляр BrowserProfile.
+            strict: Прерывать применение при первой ошибке.
+            provider: Имя провайдера в отчёте.
+
+        Returns:
+            Отчёт о применении переносимых данных профиля.
+        """
+        return await import_playwright_profile(
+            context,
+            profile,
+            strict=strict,
+            provider=provider,
+        )
 
     @staticmethod
     async def export_from_nodriver(tab: Any) -> BrowserProfile:
@@ -120,7 +151,26 @@ class ProfileManager:
             tab: Объект nodriver.Tab.
             profile: Экземпляр BrowserProfile.
         """
-        await import_nodriver_profile(tab, profile)
+        await ProfileManager.import_to_nodriver_report(tab, profile)
+
+    @staticmethod
+    async def import_to_nodriver_report(
+        tab: Any,
+        profile: BrowserProfile,
+        *,
+        strict: bool = False,
+    ) -> ProfileApplicationReport:
+        """Импортировать профиль в nodriver и вернуть отчёт.
+
+        Args:
+            tab: Объект nodriver.Tab.
+            profile: Экземпляр BrowserProfile.
+            strict: Прерывать применение при первой ошибке.
+
+        Returns:
+            Отчёт о применении переносимых данных профиля.
+        """
+        return await import_nodriver_profile(tab, profile, strict=strict)
 
     @staticmethod
     def export_from_selenium(driver: Any) -> BrowserProfile:
@@ -142,25 +192,47 @@ class ProfileManager:
             driver: Объект selenium.webdriver.
             profile: Экземпляр BrowserProfile.
         """
-        import_selenium_profile(driver, profile)
+        ProfileManager.import_to_selenium_report(driver, profile)
+
+    @staticmethod
+    def import_to_selenium_report(
+        driver: Any,
+        profile: BrowserProfile,
+        *,
+        strict: bool = False,
+    ) -> ProfileApplicationReport:
+        """Импортировать профиль в Selenium и вернуть отчёт.
+
+        Args:
+            driver: Объект selenium.webdriver.
+            profile: Экземпляр BrowserProfile.
+            strict: Прерывать применение при ошибке добавления отдельной cookie.
+
+        Returns:
+            Отчёт о применении переносимых данных профиля.
+        """
+        return import_selenium_profile(driver, profile, strict=strict)
 
     @staticmethod
     def save(
         profile: BrowserProfile,
         filepath: str | Path,
         password: str | None = None,
+        *,
+        kdf: KdfName = "scrypt",
     ) -> Path:
-        """Сохранить профиль в `.chprofile` файл с опциональным шифрованием.
+        """Атомарно сохранить профиль в `.chprofile` с опциональным шифрованием.
 
         Args:
             profile: Экземпляр BrowserProfile.
             filepath: Путь к сохраняемому файлу.
-            password: Пароль для шифрования.
+            password: Пароль для шифрования; пустая строка оставляет профиль открытым.
+            kdf: KDF для нового шифрования.
 
         Returns:
             Path к сохраненному файлу.
         """
-        return save_profile_to_file(profile, filepath, password=password)
+        return save_profile_to_file(profile, filepath, password=password, kdf=kdf)
 
     @staticmethod
     def load(
@@ -178,6 +250,41 @@ class ProfileManager:
         """
         return load_profile_from_file(filepath, password=password)
 
+    @staticmethod
+    def check_compatibility(
+        filepath: str | Path,
+        password: str | None = None,
+    ) -> ProfileCompatibilityReport:
+        """Проверить совместимость `.chprofile` без изменения файла.
+
+        Args:
+            filepath: Путь к файлу .chprofile.
+            password: Необязательный пароль для проверки.
+
+        Returns:
+            Отчёт о формате, читаемости и необходимости миграции.
+        """
+        return check_profile_compatibility(filepath, password=password)
+
+    @staticmethod
+    def migrate(
+        filepath: str | Path,
+        password: str | None = None,
+        *,
+        kdf: KdfName = "scrypt",
+    ) -> ProfileMigrationResult:
+        """Явно мигрировать legacy-профиль в текущий формат.
+
+        Args:
+            filepath: Путь к файлу .chprofile.
+            password: Пароль legacy-профиля.
+            kdf: KDF для нового шифрования.
+
+        Returns:
+            Результат миграции и итоговый отчёт.
+        """
+        return migrate_profile_file(filepath, password=password, kdf=kdf)
+
     @classmethod
     async def save_profile_after_warmup(
         cls,
@@ -186,6 +293,8 @@ class ProfileManager:
         password: str | None = None,
         metadata: dict[str, str] | None = None,
         driver_type: str | None = None,
+        *,
+        kdf: KdfName = "scrypt",
     ) -> BrowserProfile:
         """Экспортирует состояние сессии после прогрева и сохраняет в `.chprofile` файл.
 
@@ -197,13 +306,14 @@ class ProfileManager:
             password: Опциональный пароль для шифрования данных профиля.
             metadata: Дополнительные метаданные для сохранения в профиле.
             driver_type: Необязательный тип драйвера ('playwright', 'nodriver', 'selenium'). Если None, определяется автоматически.
+            kdf: KDF для нового шифрования.
 
         Returns:
             Экземпляр сохраненного BrowserProfile.
         """
         import datetime
 
-        from browser_stealth.humanize.actions import _is_nodriver
+        from browser_stealth.humanize._deps import _is_nodriver
 
         if driver_type == "selenium":
             profile = cls.export_from_selenium(browser_obj)
@@ -246,5 +356,5 @@ class ProfileManager:
         if metadata:
             profile.metadata.update(metadata)
 
-        cls.save(profile, filepath, password=password)
+        cls.save(profile, filepath, password=password, kdf=kdf)
         return profile

@@ -7,11 +7,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from browser_stealth.humanize._typing_engine import (
+from browser_stealth.humanize.actions import async_type_text
+from browser_stealth.humanize.input.typing_engine import (
     async_safe_insert_text,
     safe_dom_insert_text,
 )
-from browser_stealth.humanize.actions import async_type_text
 
 
 @pytest.mark.asyncio

@@ -79,9 +79,9 @@ def _ensure_playwright() -> None:
     except (ImportError, ValueError):
         raise OptionalDependencyError(
             "Для использования Playwright-функций требуется библиотека 'playwright'.\n"
-            "Установите её: pip install chutils[scraping]",
+            'Установите её: pip install "browser-stealth[playwright]"',
             dependency="playwright",
-            hint="Выполните pip install chutils[scraping]",
+            hint='Выполните pip install "browser-stealth[playwright]"',
         )
 
 
@@ -94,9 +94,9 @@ def _ensure_selenium() -> None:
     except (ImportError, ValueError):
         raise OptionalDependencyError(
             "Для использования Selenium-функций требуется библиотека 'selenium'.\n"
-            "Установите её: pip install chutils[scraping]",
+            'Установите её: pip install "browser-stealth[selenium]"',
             dependency="selenium",
-            hint="Выполните pip install chutils[scraping]",
+            hint='Выполните pip install "browser-stealth[selenium]"',
         )
 
 
@@ -109,9 +109,9 @@ def _ensure_nodriver() -> None:
     except (ImportError, ValueError):
         raise OptionalDependencyError(
             "Для использования nodriver-функций требуется библиотека 'nodriver'.\n"
-            "Установите её: pip install nodriver",
+            'Установите её: pip install "browser-stealth[nodriver]"',
             dependency="nodriver",
-            hint="Выполните pip install nodriver",
+            hint='Выполните pip install "browser-stealth[nodriver]"',
         )
 
 
@@ -180,6 +180,7 @@ def apply_antidetect_selenium(
     session_seed: str | int = 1337,
     client_hints: dict[str, Any] | None = None,
     user_agent: str | None = None,
+    strict: bool = False,
 ) -> None:
     """Применяет JS-инъекции анти-детекта к сессии Selenium.
 
@@ -194,6 +195,7 @@ def apply_antidetect_selenium(
         session_seed: Сид для детерминированного шума Canvas.
         client_hints: Дополнительные параметры Client Hints (navigator.userAgentData).
         user_agent: Пользовательская строка User-Agent.
+        strict: Пробрасывать ошибки обязательных CDP-команд вместо подавления.
     """
     _ensure_selenium()
     if config is not None:
@@ -236,7 +238,8 @@ def apply_antidetect_selenium(
                     },
                 )
             except Exception:
-                pass
+                if strict:
+                    raise
         if config is not None and (config.has_touch or config.is_mobile):
             try:
                 driver.execute_cdp_cmd(
@@ -247,7 +250,8 @@ def apply_antidetect_selenium(
                     },
                 )
             except Exception:
-                pass
+                if strict:
+                    raise
     else:
         driver.execute_script(script)
 
@@ -264,6 +268,7 @@ async def apply_antidetect_nodriver(
     session_seed: str | int = 1337,
     client_hints: dict[str, Any] | None = None,
     user_agent: str | None = None,
+    strict: bool = False,
 ) -> None:
     """Применяет JS-инъекции анти-детекта к вкладке (Tab) nodriver.
 
@@ -282,6 +287,7 @@ async def apply_antidetect_nodriver(
         session_seed: Сид для детерминированного шума Canvas.
         client_hints: Дополнительные параметры Client Hints (navigator.userAgentData).
         user_agent: Пользовательская строка User-Agent для переопределения через CDP.
+        strict: Пробрасывать ошибки обязательных CDP-команд вместо подавления.
     """
     _ensure_nodriver()
     from nodriver.cdp import emulation, page
@@ -302,7 +308,8 @@ async def apply_antidetect_nodriver(
         try:
             await tab.send(emulation.set_user_agent_override(user_agent=user_agent))
         except Exception:
-            pass
+            if strict:
+                raise
 
     # 2. Эмуляция реальных метрик экрана и viewport через CDP Emulation (предотвращает детекцию CSS Media Queries)
     if config is not None and config.screen_width and config.screen_height:
@@ -316,7 +323,8 @@ async def apply_antidetect_nodriver(
                 )
             )
         except Exception:
-            pass
+            if strict:
+                raise
 
     # 2.1. Эмуляция сенсорного экрана при наличии has_touch или is_mobile
     if config is not None and (config.has_touch or config.is_mobile):
@@ -328,14 +336,16 @@ async def apply_antidetect_nodriver(
                 )
             )
         except Exception:
-            pass
+            if strict:
+                raise
 
     # 2.2. Эмуляция часового пояса через CDP Emulation при наличии timezone
     if config is not None and config.timezone:
         try:
             await tab.send(emulation.set_timezone_override(timezone_id=config.timezone))
         except Exception:
-            pass
+            if strict:
+                raise
 
     script = (
         config.get_init_script()
@@ -355,7 +365,8 @@ async def apply_antidetect_nodriver(
     try:
         await tab.send(page.enable())
     except Exception:
-        pass
+        if strict:
+            raise
     await tab.send(page.add_script_to_evaluate_on_new_document(source=script))
 
     # 4. Мгновенное применение к уже открытой текущей странице (если вкладка активна)
@@ -363,7 +374,8 @@ async def apply_antidetect_nodriver(
         try:
             await tab.evaluate(script)
         except Exception:
-            pass
+            if strict:
+                raise
 
 
 def get_browser_launch_args(*, no_sandbox: bool = False) -> list[str]:

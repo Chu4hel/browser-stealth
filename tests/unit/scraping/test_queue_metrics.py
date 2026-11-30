@@ -33,6 +33,8 @@ async def test_in_memory_queue_metrics():
     popped = await queue.pop()
     assert popped is not None
     assert popped.url == "https://example.com/1"
+    assert await queue.size() == 1
+    await queue.complete(popped)
     assert await queue.size() == 0
 
 
@@ -48,5 +50,8 @@ async def test_persistent_queue_metrics(tmp_path):
     popped = await queue.pop()
     assert popped is not None
     assert popped.url == "https://example.com/2"
+    assert await queue.size() == 1
+    await queue.complete(popped)
+    assert await queue.size() == 0
 
     await queue.close()

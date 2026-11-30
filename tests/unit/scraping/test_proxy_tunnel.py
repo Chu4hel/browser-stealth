@@ -1,11 +1,12 @@
 """Тесты локального асинхронного туннеля авторизации прокси (AsyncProxyTunnel)."""
 
 import asyncio
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from browser_stealth.proxy.models import ProxyConfig
-from browser_stealth.proxy.tunnel import AsyncProxyTunnel
+from browser_stealth.proxy.models import ProxyConfig, ProxyHealthResult
+from browser_stealth.proxy.tunnel import AsyncProxyTunnel, setup_browser_proxy
 
 
 @pytest.mark.asyncio
@@ -186,3 +187,86 @@ async def test_async_proxy_tunnel_socks5_upstream() -> None:
         await tunnel.stop()
         socks_server.close()
         await socks_server.wait_closed()
+
+
+@pytest.mark.asyncio
+async def test_setup_browser_proxy_parse_error_is_secret_safe() -> None:
+    """Проверяет безопасные error/status/log при некорректном proxy."""
+    secret = "tunnel-secret"
+    raw = f"http://user:{secret}@proxy.example:bad"
+    statuses: list[str] = []
+
+    with (
+        patch("browser_stealth.proxy.tunnel.logger") as mock_logger,
+        pytest.raises(ValueError) as exc_info,
+    ):
+        await setup_browser_proxy(raw, [], status_callback=statuses.append)
+
+    assert secret not in str(exc_info.value)
+    assert exc_info.value.__context__ is None
+    assert secret not in repr(statuses)
+    assert secret not in repr(mock_logger.mock_calls)
+
+
+@pytest.mark.asyncio
+async def test_setup_browser_proxy_health_error_is_secret_safe() -> None:
+    """Проверяет безопасные health/error/status/log без раскрытия credentials."""
+    secret = "tunnel-secret"
+    raw = f"http://user:{secret}@proxy.example:8080"
+    statuses: list[str] = []
+    health = ProxyHealthResult(is_alive=False, error=f"token={secret}")
+
+    with (
+        patch(
+            "browser_stealth.proxy.pool.check_proxy_async",
+            new=AsyncMock(return_value=health),
+        ),
+        patch("browser_stealth.proxy.tunnel.logger") as mock_logger,
+        pytest.raises(ConnectionError) as exc_info,
+    ):
+        await setup_browser_proxy(
+            raw,
+            [],
+            status_callback=statuses.append,
+            fail_on_dead=True,
+        )
+
+    assert secret not in str(exc_info.value)
+    assert "token=[REDACTED]" in str(exc_info.value)
+    assert exc_info.value.__context__ is None
+    assert secret not in repr(statuses)
+    assert secret not in repr(mock_logger.mock_calls)
+    assert "http://proxy.example:8080" in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handler_name", ["_handle_connect", "_handle_http"])
+async def test_tunnel_connection_errors_redact_exception_text(handler_name: str) -> None:
+    """Проверяет, что сетевые ошибки туннеля не раскрывают секреты в логах."""
+    secret = "upstream-secret"
+    tunnel = AsyncProxyTunnel(
+        ProxyConfig(host="proxy.example", port=8080, protocol="http", password=secret)
+    )
+    client_reader = AsyncMock()
+    client_writer = MagicMock()
+    client_writer.drain = AsyncMock()
+
+    with (
+        patch(
+            "browser_stealth.proxy.tunnel.asyncio.open_connection",
+            new=AsyncMock(side_effect=RuntimeError(f"token={secret}")),
+        ),
+        patch("browser_stealth.proxy.tunnel.logger") as mock_logger,
+    ):
+        if handler_name == "_handle_connect":
+            await tunnel._handle_connect("example.com:443", client_reader, client_writer)
+        else:
+            await tunnel._handle_http(
+                b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n",
+                client_reader,
+                client_writer,
+            )
+
+    assert secret not in repr(mock_logger.mock_calls)
+    assert "token=[REDACTED]" in repr(mock_logger.mock_calls)
+    client_writer.write.assert_called()

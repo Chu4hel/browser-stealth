@@ -30,6 +30,7 @@ from .flags import (
     raise_for_unsupported_flags,
     sanitize_browser_args,
 )
+from .plan import AntidetectApplyReport, AntidetectPlan, build_antidetect_plan
 from .scripts import (
     DEFAULT_DEVICE_MEMORY,
     DEFAULT_HARDWARE_CONCURRENCY,
@@ -47,7 +48,9 @@ __all__ = [
     "GET_COPIED_CLIPBOARD_JS",
     "INSTALL_CLIPBOARD_HOOK_JS",
     "UNSUPPORTED_CHROMIUM_FLAGS",
+    "AntidetectApplyReport",
     "AntidetectConfig",
+    "AntidetectPlan",
     "FlagPolicy",
     "UnsupportedFlag",
     "UnsupportedFlagRule",
@@ -59,6 +62,7 @@ __all__ = [
     "apply_antidetect_playwright",
     "apply_antidetect_selenium",
     "apply_clipboard_isolation",
+    "build_antidetect_plan",
     "extract_clearance_cookies",
     "find_unsupported_flags",
     "get_browser_launch_args",

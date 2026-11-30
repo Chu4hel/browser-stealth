@@ -152,8 +152,10 @@ def test_browserforge_not_installed_raises_optional_dependency_error(
 
     mocker.patch("importlib.util.find_spec", side_effect=mock_spec)
 
-    with pytest.raises(OptionalDependencyError, match="browserforge"):
+    with pytest.raises(OptionalDependencyError, match="browserforge") as exc_info:
         AntidetectConfig.from_browserforge()
+
+    assert exc_info.value.hint == 'Выполните pip install "browser-stealth[fingerprint]"'
 
 
 def test_browserforge_mock_provider(mocker: MockerFixture) -> None:
@@ -283,6 +285,7 @@ def test_synthesizer_auto_mode_with_seed_uses_browserforge_when_available(
 
 def test_synthesizer_auto_mode_fallback_on_browserforge_error(
     mocker: MockerFixture,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Проверяет fallback на процедурный генератор при ошибке в browserforge."""
     mocker.patch("importlib.util.find_spec", return_value=MagicMock())
@@ -296,3 +299,91 @@ def test_synthesizer_auto_mode_fallback_on_browserforge_error(
 
     assert result.source == "procedural"
     assert result.seed == "user_seed_456"
+    assert "BrowserForge завершился ошибкой" in caplog.text
+
+
+@pytest.mark.parametrize("package_available", [True, False])
+def test_fpgen_mode_fails_fast_regardless_of_package_availability(
+    mocker: MockerFixture,
+    package_available: bool,
+) -> None:
+    """Не реализованный fpgen не должен переходить в auto даже при наличии пакета."""
+    mocker.patch(
+        "importlib.util.find_spec",
+        return_value=MagicMock() if package_available else None,
+    )
+
+    with pytest.raises(NotImplementedError, match="fpgen.*пока не реализован"):
+        FingerprintSynthesizer(mode="fpgen")
+
+
+def test_unknown_mode_raises_value_error() -> None:
+    """Неизвестный режим не должен рассматриваться как auto."""
+    with pytest.raises(ValueError, match="Неизвестный режим синтеза"):
+        FingerprintSynthesizer(mode="unknown")
+
+
+def test_mutated_mode_is_validated_before_synthesis() -> None:
+    """Публично измененный mode проверяется повторно перед генерацией."""
+    synthesizer = FingerprintSynthesizer(mode="procedural")
+    synthesizer.mode = "fpgen"
+
+    with pytest.raises(NotImplementedError, match="fpgen"):
+        synthesizer.synthesize("seed")
+
+
+def test_mutated_unknown_mode_is_validated_before_synthesis() -> None:
+    """Неизвестный режим после мутации не попадает в процедурный fallback."""
+    synthesizer = FingerprintSynthesizer(mode="procedural")
+    synthesizer.mode = "unknown"
+
+    with pytest.raises(ValueError, match="Неизвестный режим синтеза"):
+        synthesizer.synthesize("seed")
+
+
+def test_get_or_create_validates_mode_before_cache_access(tmp_path: Path) -> None:
+    """Ошибочный fpgen не должен ни читать кэш, ни создавать директорию."""
+    synthesizer = FingerprintSynthesizer(mode="procedural")
+    synthesizer.mode = "fpgen"
+    cached_file = tmp_path / "cached.json"
+    cached_file.write_text("not valid json", encoding="utf-8")
+    new_directory = tmp_path / "new"
+
+    with pytest.raises(NotImplementedError, match="fpgen"):
+        synthesizer.get_or_create("cached", tmp_path)
+    assert cached_file.read_text(encoding="utf-8") == "not valid json"
+
+    with pytest.raises(NotImplementedError, match="fpgen"):
+        synthesizer.get_or_create("new", new_directory)
+    assert not new_directory.exists()
+
+
+def test_auto_mode_logs_missing_browserforge(
+    mocker: MockerFixture,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Отсутствие browserforge в auto явно фиксируется в логе."""
+    mocker.patch("importlib.util.find_spec", return_value=None)
+    synthesizer = FingerprintSynthesizer(mode="auto")
+
+    result = synthesizer.synthesize("seed_without_browserforge")
+
+    assert result.source == "procedural"
+    assert "BrowserForge не установлен" in caplog.text
+
+
+def test_explicit_browserforge_does_not_fallback(mocker: MockerFixture) -> None:
+    """Ошибка явного browserforge распространяется без процедурного fallback."""
+    provider = MagicMock()
+    provider.generate.side_effect = RuntimeError("browserforge failed")
+    mocker.patch(
+        "browser_stealth.fingerprint.synthesizer.BrowserForgeProvider",
+        return_value=provider,
+    )
+    synthesizer = FingerprintSynthesizer(mode="browserforge")
+    procedural_synthesize = mocker.patch.object(synthesizer._procedural, "synthesize")
+
+    with pytest.raises(RuntimeError, match="browserforge failed"):
+        synthesizer.synthesize("seed")
+
+    procedural_synthesize.assert_not_called()

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from browser_stealth.antidetect.config import AntidetectConfig
-from browser_stealth.antidetect.core import apply_antidetect_nodriver
+from browser_stealth.antidetect.core import apply_antidetect_nodriver, apply_antidetect_selenium
 from browser_stealth.antidetect.scripts import _get_antidetect_js
 
 
@@ -25,6 +25,30 @@ async def test_apply_antidetect_nodriver_sends_timezone_override() -> None:
 
         mock_tz.assert_called_once_with(timezone_id="America/New_York")
         assert "mock_tz_command" in [c[0][0] for c in tab.send.call_args_list]
+
+
+@pytest.mark.asyncio
+async def test_apply_antidetect_nodriver_strict_propagates_cdp_error() -> None:
+    tab = AsyncMock()
+    tab.send.side_effect = RuntimeError("CDP failed")
+    config = AntidetectConfig(user_agent="Managed-Agent")
+
+    with pytest.raises(RuntimeError, match="CDP failed"):
+        await apply_antidetect_nodriver(tab, config=config, strict=True)
+
+
+def test_apply_antidetect_selenium_strict_propagates_cdp_error() -> None:
+    driver = MagicMock()
+
+    def execute_cdp(method: str, _params: object) -> None:
+        if method == "Emulation.setDeviceMetricsOverride":
+            raise RuntimeError("CDP metrics failed")
+
+    driver.execute_cdp_cmd.side_effect = execute_cdp
+    config = AntidetectConfig(screen_width=1920, screen_height=1080)
+
+    with pytest.raises(RuntimeError, match="CDP metrics failed"):
+        apply_antidetect_selenium(driver, config=config, strict=True)
 
 
 def test_webrtc_script_icecandidate_filtering() -> None:

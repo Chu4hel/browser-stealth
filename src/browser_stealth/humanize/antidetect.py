@@ -1,7 +1,6 @@
-"""Реэкспорт функционала антидетекта из browser_stealth.antidetect.core."""
+"""Совместимый фасад антидетекта для человекоподобных действий."""
 
-from browser_stealth.antidetect.core import *
-from browser_stealth.antidetect.core import (
+from .page.antidetect import (
     ANTIDETECT_JS_SCRIPT,
     apply_antidetect_nodriver,
     apply_antidetect_playwright,

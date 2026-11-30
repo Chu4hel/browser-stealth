@@ -4,6 +4,7 @@ from typing import Any, ClassVar
 
 from browser_stealth.logging import get_logger as setup_logger
 from browser_stealth.proxy.parser import parse_proxy
+from browser_stealth.redaction import redact
 
 try:
     from chutils.secret_manager import SecretManager
@@ -112,7 +113,11 @@ class KeyringProxyStorage:
             if isinstance(val, str) and val.strip():
                 return val.strip()
         except Exception as exc:
-            logger.debug("Ошибка получения прокси из Keyring для ключа '%s': %s", key, exc)
+            logger.debug(
+                "Ошибка получения прокси из Keyring для ключа '%s': %s",
+                key,
+                type(exc).__name__,
+            )
 
         return self._shared_memory_fallback.get(key)
 
@@ -134,7 +139,11 @@ class KeyringProxyStorage:
         try:
             self._secrets.save_secret(key, clean_url)
         except Exception as exc:
-            logger.debug("Не удалось сохранить прокси в Keyring для ключа '%s': %s", key, exc)
+            logger.debug(
+                "Не удалось сохранить прокси в Keyring для ключа '%s': %s",
+                key,
+                type(exc).__name__,
+            )
 
         # Синхронизируем in-memory fallback для сред без системного keyring
         self._shared_memory_fallback[key] = clean_url
@@ -154,7 +163,11 @@ class KeyringProxyStorage:
         try:
             self._secrets.delete_secret(key)
         except Exception as exc:
-            logger.debug("Ошибка удаления прокси из Keyring для ключа '%s': %s", key, exc)
+            logger.debug(
+                "Ошибка удаления прокси из Keyring для ключа '%s': %s",
+                key,
+                type(exc).__name__,
+            )
         return True
 
     def get_masked_proxy(self, profile_name: str) -> str | None:
@@ -203,14 +216,14 @@ class KeyringProxyStorage:
             proxy_url: Строка прокси (URL или параметры).
 
         Returns:
-            Строка со скрытым паролем ('user:***@host:port') или исходное значение.
+            Строка со скрытым паролем ('user:***@host:port') либо '***' при ошибке.
         """
         if not proxy_url or not proxy_url.strip():
             return None
         try:
             return parse_proxy(proxy_url.strip()).masked_url
         except Exception:
-            return proxy_url
+            return "***"
 
     def sanitize_metadata_dict(
         self,
@@ -236,13 +249,25 @@ class KeyringProxyStorage:
         """
         res = dict(meta_dict)
         raw_val = res.get(proxy_key)
+        masked_proxy: str | None = None
         if isinstance(raw_val, str) and raw_val.strip():
             clean_val = raw_val.strip()
-            if "@" in clean_val and ":" in clean_val and "***" not in clean_val:
-                if sync_to_keyring:
-                    self.set_proxy(profile_name, clean_val)
-                res[proxy_key] = self.mask_proxy_url(clean_val)
-        return res
+            if "***" in clean_val:
+                masked_proxy = self.mask_proxy_url(clean_val)
+            else:
+                try:
+                    cfg = parse_proxy(clean_val)
+                except Exception:
+                    masked_proxy = "***"
+                else:
+                    if cfg.has_auth and sync_to_keyring:
+                        self.set_proxy(profile_name, clean_val)
+                    masked_proxy = cfg.masked_url
+
+        redacted: dict[str, Any] = redact(res)
+        if masked_proxy is not None:
+            redacted[proxy_key] = masked_proxy
+        return redacted
 
 
 ProxySecretStorage = KeyringProxyStorage

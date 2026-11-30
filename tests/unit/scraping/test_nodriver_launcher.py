@@ -22,7 +22,8 @@ def test_get_nodriver_module_not_installed() -> None:
         with patch("builtins.__import__", side_effect=ImportError("No module named 'nodriver'")):
             with pytest.raises(
                 ImportError,
-                match="Для использования nodriver необходимо установить библиотеку",
+                match="Для использования nodriver необходимо установить библиотеку: "
+                'pip install "browser-stealth\\[nodriver\\]"',
             ):
                 _get_nodriver_module()
 
@@ -367,3 +368,58 @@ async def test_close_tab_exception_handled() -> None:
 
     # Не должно выбрасывать исключение
     await close_tab(mock_tab, timeout=1.0)
+
+
+@pytest.mark.asyncio
+async def test_close_browser_forces_kill_on_stop_timeout() -> None:
+    """При таймауте stop() _close_browser принудительно завершает процесс браузера."""
+    import asyncio
+    import subprocess
+
+    from browser_stealth.launchers.nodriver import _close_browser
+
+    proc = MagicMock(spec=subprocess.Popen)
+    proc.pid = 424242
+    proc.poll.return_value = None
+
+    async def slow_stop() -> None:
+        await asyncio.sleep(1.0)
+
+    mock_browser = MagicMock()
+    mock_browser._process = proc
+    mock_browser.stop = slow_stop
+    del mock_browser._browser_stealth_reattached
+    del mock_browser._browser_stealth_detached
+
+    with patch(
+        "browser_stealth.launchers.nodriver._force_kill_process",
+        new=AsyncMock(),
+    ) as kill_mock:
+        await _close_browser(mock_browser, timeout=0.05)
+        kill_mock.assert_awaited_once_with(proc, 424242)
+
+
+@pytest.mark.asyncio
+async def test_close_browser_forces_kill_when_process_stays_alive_after_sync_stop() -> None:
+    """Если синхронный stop() не завершил процесс в срок, он принудительно убивается."""
+    import subprocess
+
+    from browser_stealth.launchers.nodriver import _close_browser
+
+    proc = MagicMock(spec=subprocess.Popen)
+    proc.pid = 515151
+    proc.poll.return_value = None
+    proc.wait.side_effect = subprocess.TimeoutExpired(cmd="chrome", timeout=0.1)
+
+    mock_browser = MagicMock()
+    mock_browser._process = proc
+    mock_browser.stop = MagicMock(return_value=None)
+    del mock_browser._browser_stealth_reattached
+    del mock_browser._browser_stealth_detached
+
+    with patch(
+        "browser_stealth.launchers.nodriver._force_kill_process",
+        new=AsyncMock(),
+    ) as kill_mock:
+        await _close_browser(mock_browser, timeout=0.1)
+        kill_mock.assert_awaited_once_with(proc, 515151)

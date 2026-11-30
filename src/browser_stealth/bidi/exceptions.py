@@ -15,6 +15,14 @@ class BiDiTimeoutError(BiDiError):
     """Исключение при превышении таймаута ожидания ответа от браузера."""
 
 
+class BiDiSessionError(BiDiError):
+    """Исключение при нарушении lifecycle или отсутствии привязки сессии."""
+
+
+class BiDiProtocolError(BiDiError):
+    """Исключение при некорректной структуре ответа WebDriver BiDi."""
+
+
 class BiDiCommandError(BiDiError):
     """Исключение при возврате ошибки выполнения команды браузером.
 

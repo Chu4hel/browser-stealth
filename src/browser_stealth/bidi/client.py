@@ -1,104 +1,200 @@
-"""Клиент протокола WebDriver BiDi на основе WebSockets."""
+"""Клиент протокола WebDriver BiDi на основе асинхронного транспорта."""
 
 from __future__ import annotations
 
 import asyncio
-import inspect
 import json
-from collections import defaultdict
-from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING
 
+from browser_stealth.bidi._domains import BrowsingContextDomain, ScriptDomain, SessionDomain
+from browser_stealth.bidi._events import BiDiEventBus, EventHandler
+from browser_stealth.bidi._protocol import (
+    decode_command_response,
+    parse_bidi_message,
+    redact_session_identifiers,
+)
+from browser_stealth.bidi._state import BiDiSessionState
+from browser_stealth.bidi.endpoint import parse_bidi_url, redact_bidi_url
 from browser_stealth.bidi.exceptions import (
-    BiDiCommandError,
     BiDiConnectionError,
+    BiDiError,
+    BiDiProtocolError,
+    BiDiSessionError,
     BiDiTimeoutError,
 )
+from browser_stealth.bidi.transport import (
+    BiDiTransport,
+    BiDiTransportFactory,
+    connect_websockets_transport,
+)
+from browser_stealth.connection import is_browser_connection_error
 from browser_stealth.logging import get_logger as setup_logger
-
-if TYPE_CHECKING:
-    import websockets.asyncio.client
 
 logger = setup_logger(__name__)
 
-EventHandler = Callable[[dict[str, object]], Awaitable[None] | None]
+_CLOSE_TIMEOUT = 5.0
 
 
 class BiDiClient:
-    """Асинхронный клиент для взаимодействия с браузером по протоколу WebDriver BiDi.
+    """Асинхронный клиент WebDriver BiDi с композицией доменных фасадов.
 
-    Позволяет отправлять JSON-RPC команды стандартизированного протокола WebDriver BiDi,
-    получать ответы и подписываться на асинхронные события браузера.
+    Клиент можно подключить один раз. После ``close()`` или успешного
+    ``session.end()`` он терминален и не подлежит повторному использованию.
     """
 
-    def __init__(self, ws_url: str) -> None:
-        """Инициализирует BiDiClient.
+    def __init__(
+        self,
+        ws_url: str,
+        *,
+        transport_factory: BiDiTransportFactory | None = None,
+    ) -> None:
+        """Инициализирует неподключённый клиент.
 
         Args:
-            ws_url: WebSocket URL конечной точки WebDriver BiDi.
+            ws_url: Стандартный BiDi URL ``/session`` или ``/session/{sessionId}``.
+            transport_factory: Фабрика создания транспорта (по умолчанию ``websockets``).
+
+        Raises:
+            ValueError: Если URL не является корректным WebDriver BiDi endpoint.
         """
-        self.ws_url = ws_url
-        self._ws: websockets.asyncio.client.ClientConnection | None = None
-        self._command_id: int = 0
-        self._pending_commands: dict[int, asyncio.Future[dict[str, object]]] = {}
-        self._event_listeners: dict[str, list[EventHandler]] = defaultdict(list)
+        self.endpoint = parse_bidi_url(ws_url)
+        self.ws_url = self.endpoint.url
+        self._transport_factory: BiDiTransportFactory = (
+            transport_factory or connect_websockets_transport
+        )
+        self._transport: BiDiTransport | None = None
+        self._command_id = 0
+        self._pending_commands: dict[int, tuple[str, asyncio.Future[dict[str, object]]]] = {}
         self._listen_task: asyncio.Task[None] | None = None
-        self._is_closed: bool = False
+        self._lifecycle_lock = asyncio.Lock()
+        self._session_state = BiDiSessionState(self.endpoint.session_id)
+
+        self.events = BiDiEventBus()
+        self.session = SessionDomain(self)
+        self.browsing_context = BrowsingContextDomain(self)
+        self.script = ScriptDomain(self)
 
     @property
     def is_connected(self) -> bool:
-        """Проверяет, активно ли соединение с браузером."""
-        return self._ws is not None and not self._is_closed
+        """Проверяет активность транспорта и работу listener-задачи."""
+        if self._session_state.state not in {"connected", "ready"} or self._transport is None:
+            return False
+        if self._transport.is_closed():
+            return False
+        return self._listen_task is not None and not self._listen_task.done()
+
+    @property
+    def session_id(self) -> str | None:
+        """Возвращает идентификатор привязанной сессии."""
+        return self._session_state.session_id
+
+    @property
+    def session_bound(self) -> bool:
+        """Проверяет, что транспорт подтверждённо связан с сессией."""
+        return self._session_state.session_bound
+
+    @property
+    def declared_capabilities(self) -> dict[str, object]:
+        """Возвращает копию метаданных, объявленных созданной сессией."""
+        return dict(self._session_state.declared_capabilities)
+
+    @property
+    def session_created(self) -> bool:
+        """Проверяет, что сессия создана этим клиентом."""
+        return self._session_state.session_created
+
+    @property
+    def last_session_new_error_code(self) -> str | None:
+        """Возвращает код ошибки последней неуспешной команды ``session.new``."""
+        return self._session_state.last_session_new_error_code
+
+    def redaction_identifiers(self) -> frozenset[str]:
+        """Возвращает идентификаторы сессии, подлежащие маскированию в логах.
+
+        Returns:
+            Множество непустых идентификаторов сессии.
+        """
+        return self._session_state.redaction_identifiers(self.endpoint.session_id)
+
+    def safe_message(self, value: object) -> str:
+        """Формирует безопасное сообщение об ошибке без идентификаторов сессии.
+
+        Args:
+            value: Исходное исключение или текст.
+
+        Returns:
+            Строка с замаскированными идентификаторами сессии.
+        """
+        return redact_session_identifiers(value, self.redaction_identifiers())
 
     async def connect(self) -> None:
-        """Устанавливает соединение с WebSocket эндпоинтом WebDriver BiDi.
+        """Устанавливает транспортное соединение с BiDi endpoint.
 
         Raises:
-            BiDiConnectionError: Если не удалось установить соединение.
-            ImportError: Если библиотека websockets не установлена.
+            BiDiConnectionError: Если соединение установить не удалось.
+            BiDiSessionError: Если клиент уже был закрыт или используется повторно.
+            ImportError: Если пакет ``websockets`` не установлен.
         """
-        try:
-            import websockets
-        except ImportError as err:
-            raise ImportError(
-                "Для работы с WebDriver BiDi необходимо установить websockets: "
-                "pip install websockets или pip install chutils[bidi]"
-            ) from err
+        async with self._lifecycle_lock:
+            if self.is_connected:
+                return
+            if self._session_state.state != "new":
+                raise BiDiSessionError("Закрытый BiDiClient нельзя подключить повторно")
 
-        try:
-            self._ws = await websockets.connect(self.ws_url)
-            self._is_closed = False
-            self._listen_task = asyncio.create_task(self._listen_loop())
-            logger.debug("Установлено соединение WebDriver BiDi с %s", self.ws_url)
-        except Exception as exc:
-            raise BiDiConnectionError(
-                f"Не удалось подключиться к WebDriver BiDi по адресу {self.ws_url}: {exc}"
-            ) from exc
+            self._session_state.state = "connecting"
+            try:
+                transport = await self._transport_factory(self.ws_url)
+            except BaseException:
+                self._session_state.state = "closed"
+                raise
+
+            self._transport = transport
+            self._session_state.mark_connected(pre_associated=self.endpoint.is_pre_associated)
+            try:
+                self._listen_task = asyncio.create_task(self._listen_loop(transport))
+            except Exception:
+                self._transport = None
+                self._session_state.mark_closed()
+                await transport.close()
+                raise
+            logger.debug("Установлено соединение WebDriver BiDi с %s", redact_bidi_url(self.ws_url))
 
     async def close(self) -> None:
-        """Закрывает соединение с WebDriver BiDi и останавливает фоновые задачи."""
-        self._is_closed = True
+        """Идемпотентно закрывает транспорт и завершает жизненный цикл клиента."""
+        async with self._lifecycle_lock:
+            if self._session_state.state == "closed":
+                return
 
-        if self._listen_task and not self._listen_task.done():
-            self._listen_task.cancel()
-            try:
-                await self._listen_task
-            except asyncio.CancelledError:
-                pass
+            self._session_state.state = "closing"
+            transport = self._transport
+            listen_task = self._listen_task
+            self._transport = None
             self._listen_task = None
+            self._fail_pending_commands(
+                BiDiConnectionError("Соединение закрыто до получения ответа")
+            )
 
-        for fut in self._pending_commands.values():
-            if not fut.done():
-                fut.set_exception(BiDiConnectionError("Соединение закрыто до получения ответа"))
-        self._pending_commands.clear()
-
-        if self._ws is not None:
             try:
-                await self._ws.close()
-            except Exception as exc:
-                logger.debug("Ошибка при закрытии WebSocket: %s", exc)
+                if listen_task is not None and listen_task is not asyncio.current_task():
+                    if not listen_task.done():
+                        listen_task.cancel()
+                    done, pending = await asyncio.wait({listen_task}, timeout=_CLOSE_TIMEOUT)
+                    for task in done:
+                        self._consume_task_result(task)
+                    for task in pending:
+                        task.cancel()
+                        task.add_done_callback(self._consume_task_result)
             finally:
-                self._ws = None
+                try:
+                    if transport is not None:
+                        try:
+                            async with asyncio.timeout(_CLOSE_TIMEOUT):
+                                await transport.close()
+                        except Exception as exc:
+                            logger.debug(
+                                "Ошибка закрытия WebSocket BiDi: %s", self.safe_message(exc)
+                            )
+                finally:
+                    self._session_state.mark_closed()
 
     async def send_command(
         self,
@@ -106,376 +202,151 @@ class BiDiClient:
         params: dict[str, object] | None = None,
         timeout: float = 30.0,
     ) -> dict[str, object]:
-        """Отправляет команду браузеру и ожидает ответ.
+        """Отправляет команду WebDriver BiDi и ожидает ответ.
 
         Args:
-            method: Имя метода WebDriver BiDi (например, 'session.new', 'browsingContext.navigate').
-            params: Параметры команды.
-            timeout: Максимальное время ожидания ответа в секундах.
+            method: Имя метода WebDriver BiDi.
+            params: Параметры команды; ``None`` эквивалентно пустому словарю.
+            timeout: Общий таймаут отправки и ожидания ответа в секундах.
 
         Returns:
-            Словарь с результатом выполнения команды (содержимое поля 'result').
+            Содержимое поля ``result``; пустой результат возвращается как ``{}``.
 
         Raises:
-            BiDiConnectionError: Если клиент не подключен к браузеру.
-            BiDiTimeoutError: При истечении таймаута ожидания ответа.
-            BiDiCommandError: Если браузер вернул ошибку выполнения команды.
+            BiDiConnectionError: Если клиент не подключён или соединение разорвано.
+            BiDiSessionError: Если команда несовместима с текущим состоянием сессии.
+            BiDiTimeoutError: Если истёк общий таймаут отправки и ожидания ответа.
+            BiDiCommandError: Если браузер вернул ошибку команды.
+            BiDiProtocolError: Если ответ имеет некорректную структуру.
         """
-        if not self.is_connected or self._ws is None:
-            raise BiDiConnectionError("BiDiClient не подключен. Сначала вызовите connect().")
+        self._session_state.begin_command(method, is_connected=self.is_connected)
+        transport = self._transport
+        assert transport is not None
 
         self._command_id += 1
-        cmd_id = self._command_id
-
+        command_id = self._command_id
         payload: dict[str, object] = {
-            "id": cmd_id,
+            "id": command_id,
             "method": method,
             "params": params or {},
         }
+        future: asyncio.Future[dict[str, object]] = asyncio.get_running_loop().create_future()
+        self._pending_commands[command_id] = (method, future)
 
-        fut: asyncio.Future[dict[str, object]] = asyncio.get_running_loop().create_future()
-        self._pending_commands[cmd_id] = fut
-
+        command_error: BaseException | None = None
         try:
-            await self._ws.send(json.dumps(payload))
-            return await asyncio.wait_for(fut, timeout=timeout)
+            async with asyncio.timeout(timeout):
+                await transport.send(json.dumps(payload))
+                return await future
         except TimeoutError as err:
-            self._pending_commands.pop(cmd_id, None)
             raise BiDiTimeoutError(
-                f"Превышен таймаут {timeout}с ожидания команды '{method}' (id={cmd_id})"
+                f"Превышен таймаут {timeout}с ожидания команды '{method}' (id={command_id})"
             ) from err
-        except Exception:
-            self._pending_commands.pop(cmd_id, None)
+        except asyncio.CancelledError:
+            future.cancel()
             raise
+        except Exception as exc:
+            command_error = exc
+            if isinstance(exc, BiDiError):
+                raise
+            if is_browser_connection_error(exc) or transport.is_closed():
+                raise BiDiConnectionError(
+                    f"Соединение WebDriver BiDi разорвано при выполнении '{method}': "
+                    f"{self.safe_message(exc)}"
+                ) from exc
+            raise
+        finally:
+            self._pending_commands.pop(command_id, None)
+            self._session_state.finish_command(method, command_error)
+            if not future.done():
+                future.cancel()
+            elif not future.cancelled():
+                _ = future.exception()
 
-    def on(self, event_name: str, handler: EventHandler) -> None:
-        """Регистрирует обработчик события WebDriver BiDi.
-
-        Args:
-            event_name: Имя события (например, 'browsingContext.load') или '*' для всех событий.
-            handler: Синхронная или асинхронная функция-обработчик.
-        """
-        self._event_listeners[event_name].append(handler)
-
-    def remove_listener(self, event_name: str, handler: EventHandler) -> None:
-        """Удаляет зарегистрированный обработчик события.
-
-        Args:
-            event_name: Имя события.
-            handler: Функция-обработчик для удаления.
-        """
-        listeners = self._event_listeners.get(event_name)
-        if listeners and handler in listeners:
-            listeners.remove(handler)
-
-    async def _listen_loop(self) -> None:
-        """Фоновый цикл приема сообщений из WebSocket."""
-        assert self._ws is not None
+    async def _listen_loop(self, transport: BiDiTransport) -> None:
+        """Принимает входящие сообщения до закрытия транспорта."""
         try:
-            async for raw_message in self._ws:
+            async for raw_message in transport:
                 try:
-                    data = json.loads(raw_message)
+                    data = parse_bidi_message(raw_message)
                     await self._dispatch_message(data)
-                except Exception:
-                    logger.exception("Ошибка при обработке сообщения BiDi")
+                except BiDiProtocolError as exc:
+                    self._fail_pending_commands(exc)
+                    logger.debug(
+                        "Некорректное сообщение WebDriver BiDi: %s", self.safe_message(exc)
+                    )
+                except Exception as exc:
+                    logger.debug("Ошибка при обработке сообщения BiDi: %s", self.safe_message(exc))
         except asyncio.CancelledError:
             pass
         except Exception as exc:
-            logger.debug("WebSocket BiDi соединение завершено с ошибкой: %s", exc)
+            logger.debug(
+                "WebSocket BiDi соединение завершено с ошибкой: %s", self.safe_message(exc)
+            )
         finally:
-            self._is_closed = True
+            self._fail_pending_commands(
+                BiDiConnectionError("WebSocket WebDriver BiDi закрыт до получения ответа")
+            )
+            if self._transport is transport:
+                self._transport = None
+            if self._listen_task is asyncio.current_task():
+                self._listen_task = None
+            self._session_state.mark_closed()
 
     async def _dispatch_message(self, message: dict[str, object]) -> None:
-        """Диспетчеризирует полученное сообщение (ответ на команду или событие).
-
-        Args:
-            message: Распарсенное JSON-сообщение.
-        """
-        cmd_id = message.get("id")
-        if isinstance(cmd_id, int) and cmd_id in self._pending_commands:
-            fut = self._pending_commands.pop(cmd_id)
-            if fut.done():
-                return
-
-            msg_type = message.get("type")
-            if msg_type == "error" or "error" in message:
-                err_code = str(message.get("error", "unknown error"))
-                err_msg = str(message.get("message", ""))
-                err_data = message.get("data")
-                data_dict = err_data if isinstance(err_data, dict) else None
-                fut.set_exception(BiDiCommandError(err_code, err_msg, data_dict))
-            else:
-                raw_result = message.get("result")
-                result_dict = raw_result if isinstance(raw_result, dict) else {}
-                fut.set_result(result_dict)
+        """Сопоставляет ответ с командой либо публикует событие в шину."""
+        command_id = message.get("id")
+        if "id" in message and (not isinstance(command_id, int) or isinstance(command_id, bool)):
+            self._fail_pending_commands(
+                BiDiProtocolError("Command response содержит некорректный id")
+            )
             return
 
-        msg_type = message.get("type")
-        method = message.get("method")
-        if msg_type == "event" or isinstance(method, str):
-            event_name = str(method) if method else ""
+        if isinstance(command_id, int):
+            pending = self._pending_commands.pop(command_id, None)
+            if pending is not None:
+                method, future = pending
+                if future.done():
+                    return
+                try:
+                    result = decode_command_response(message)
+                    self._session_state.apply_command_result(method, result)
+                except BiDiError as exc:
+                    future.set_exception(exc)
+                    return
+                future.set_result(result)
+                return
+
+        if message.get("type") == "event" or isinstance(message.get("method"), str):
+            event_method = message.get("method")
             raw_params = message.get("params")
             params = raw_params if isinstance(raw_params, dict) else {}
-            await self._trigger_event(event_name, params)
+            await self.events.emit(
+                str(event_method) if event_method else "",
+                params,
+                format_error=self.safe_message,
+            )
 
-    async def _trigger_event(self, event_name: str, params: dict[str, object]) -> None:
-        """Вызывает подписчиков на указанное событие.
+    def _fail_pending_commands(self, error: BiDiError) -> None:
+        pending = list(self._pending_commands.values())
+        self._pending_commands.clear()
+        for method, future in pending:
+            if not future.done():
+                if isinstance(error, BiDiConnectionError):
+                    future.set_exception(
+                        BiDiConnectionError(f"Команда '{method}' не завершена: {error}")
+                    )
+                else:
+                    future.set_exception(BiDiProtocolError(str(error)))
 
-        Args:
-            event_name: Имя события.
-            params: Параметры события.
-        """
-        handlers = list(self._event_listeners.get(event_name, [])) + list(
-            self._event_listeners.get("*", [])
-        )
-        for handler in handlers:
-            try:
-                res = handler(params)
-                if inspect.isawaitable(res):
-                    await res
-            except Exception:
-                logger.exception("Ошибка в обработчике события BiDi '%s'", event_name)
+    @staticmethod
+    def _consume_task_result(task: asyncio.Task[object]) -> None:
+        if task.cancelled():
+            return
+        try:
+            _ = task.exception()
+        except asyncio.CancelledError:
+            pass
 
-    # ---------------------------------------------------------
-    # Высокоуровневые методы протокола WebDriver BiDi
-    # ---------------------------------------------------------
 
-    async def session_new(
-        self,
-        capabilities: dict[str, object] | None = None,
-    ) -> dict[str, object]:
-        """Создает новую сессию WebDriver BiDi (метод session.new).
-
-        Args:
-            capabilities: Словарь настроек capabilities.
-
-        Returns:
-            Результат выполнения session.new (содержит sessionId и capabilities).
-        """
-        params: dict[str, object] = {
-            "capabilities": capabilities or {"alwaysMatch": {}},
-        }
-        return await self.send_command("session.new", params)
-
-    async def session_subscribe(
-        self,
-        events: list[str],
-        contexts: list[str] | None = None,
-    ) -> dict[str, object]:
-        """Подписывается на указанные события WebDriver BiDi.
-
-        Args:
-            events: Список имен событий (например, ['browsingContext.load']).
-            contexts: Опциональный список идентификаторов контекстов.
-
-        Returns:
-            Результат выполнения session.subscribe.
-        """
-        params: dict[str, object] = {"events": events}
-        if contexts is not None:
-            params["contexts"] = contexts
-        return await self.send_command("session.subscribe", params)
-
-    async def session_unsubscribe(
-        self,
-        events: list[str],
-        contexts: list[str] | None = None,
-    ) -> dict[str, object]:
-        """Отписывается от указанных событий WebDriver BiDi.
-
-        Args:
-            events: Список имен событий.
-            contexts: Опциональный список идентификаторов контекстов.
-
-        Returns:
-            Результат выполнения session.unsubscribe.
-        """
-        params: dict[str, object] = {"events": events}
-        if contexts is not None:
-            params["contexts"] = contexts
-        return await self.send_command("session.unsubscribe", params)
-
-    async def browsing_context_get_tree(
-        self,
-        max_depth: int | None = None,
-        root: str | None = None,
-    ) -> list[dict[str, object]]:
-        """Возвращает дерево контекстов браузера (вкладок/фреймов).
-
-        Args:
-            max_depth: Максимальная глубина обхода дерева.
-            root: Корневой контекст (если None, возвращаются все корневые контексты).
-
-        Returns:
-            Список словарей с описанием контекстов браузера.
-        """
-        params: dict[str, object] = {}
-        if max_depth is not None:
-            params["maxDepth"] = max_depth
-        if root is not None:
-            params["root"] = root
-        res = await self.send_command("browsingContext.getTree", params)
-        raw_contexts = res.get("contexts", [])
-        return raw_contexts if isinstance(raw_contexts, list) else []
-
-    async def browsing_context_navigate(
-        self,
-        context: str,
-        url: str,
-        wait: str = "complete",
-    ) -> dict[str, object]:
-        """Выполняет переход по указанному URL в заданном контексте.
-
-        Args:
-            context: Идентификатор контекста браузера.
-            url: Целевой URL.
-            wait: Стратегия ожидания готовности страницы ('none', 'interactive', 'complete').
-
-        Returns:
-            Результат навигации (содержит navigationId и url).
-        """
-        params: dict[str, object] = {
-            "context": context,
-            "url": url,
-            "wait": wait,
-        }
-        return await self.send_command("browsingContext.navigate", params)
-
-    async def browsing_context_create(
-        self,
-        type: str = "tab",
-        reference_context: str | None = None,
-    ) -> dict[str, object]:
-        """Создает новый контекст браузера (вкладку или окно).
-
-        Args:
-            type: Тип контекста ('tab' или 'window').
-            reference_context: Опциональный ссылочный контекст.
-
-        Returns:
-            Результат создания контекста (содержит contextId).
-        """
-        params: dict[str, object] = {"type": type}
-        if reference_context is not None:
-            params["referenceContext"] = reference_context
-        return await self.send_command("browsingContext.create", params)
-
-    async def browsing_context_close(
-        self,
-        context: str,
-    ) -> dict[str, object]:
-        """Закрывает указанный контекст браузера.
-
-        Args:
-            context: Идентификатор контекста для закрытия.
-
-        Returns:
-            Результат выполнения browsingContext.close.
-        """
-        params: dict[str, object] = {"context": context}
-        return await self.send_command("browsingContext.close", params)
-
-    async def script_evaluate(
-        self,
-        expression: str,
-        target: dict[str, object],
-        await_promise: bool = True,
-        result_ownership: str = "none",
-    ) -> dict[str, object]:
-        """Вычисляет JavaScript выражение в целевом контексте.
-
-        Args:
-            expression: Строка JavaScript выражения.
-            target: Словарь целевого контекста (например, {'context': context_id}).
-            await_promise: Ожидать ли разрешение промиса (по умолчанию True).
-            result_ownership: Политика владения объектами ('none' или 'root').
-
-        Returns:
-            Результат вычисления (содержит type, value и т.д.).
-        """
-        params: dict[str, object] = {
-            "expression": expression,
-            "target": target,
-            "awaitPromise": await_promise,
-            "resultOwnership": result_ownership,
-        }
-        return await self.send_command("script.evaluate", params)
-
-    async def script_call_function(
-        self,
-        function_declaration: str,
-        target: dict[str, object],
-        arguments: list[dict[str, object]] | None = None,
-        await_promise: bool = True,
-        result_ownership: str = "none",
-    ) -> dict[str, object]:
-        """Вызывает JavaScript функцию в целевом контексте.
-
-        Args:
-            function_declaration: Определение функции (например, '() => window.innerWidth').
-            target: Словарь целевого контекста.
-            arguments: Список аргументов функции.
-            await_promise: Ожидать ли промис.
-            result_ownership: Политика владения объектами.
-
-        Returns:
-            Результат вызова функции.
-        """
-        params: dict[str, object] = {
-            "functionDeclaration": function_declaration,
-            "target": target,
-            "awaitPromise": await_promise,
-            "resultOwnership": result_ownership,
-        }
-        if arguments is not None:
-            params["arguments"] = arguments
-        return await self.send_command("script.callFunction", params)
-
-    async def script_add_preload_script(
-        self,
-        function_declaration: str,
-        arguments: list[dict[str, object]] | None = None,
-        contexts: list[str] | None = None,
-        sandbox: str | None = None,
-    ) -> str:
-        """Добавляет скрипт предварительной загрузки (Preload Script).
-
-        Скрипт предзагрузки выполняется до загрузки DOM во всех вновь создаваемых документах,
-        что является ключевым механизмом антидетекта в WebDriver BiDi.
-
-        Args:
-            function_declaration: Функция для вызова перед загрузкой страницы.
-            arguments: Аргументы функции.
-            contexts: Опциональный список контекстов.
-            sandbox: Имя изолированной песочницы (по умолчанию None — основной контекст окна).
-
-        Returns:
-            Идентификатор зарегистрированного скрипта (script id).
-        """
-        params: dict[str, object] = {
-            "functionDeclaration": function_declaration,
-        }
-        if arguments is not None:
-            params["arguments"] = arguments
-        if contexts is not None:
-            params["contexts"] = contexts
-        if sandbox is not None:
-            params["sandbox"] = sandbox
-
-        res = await self.send_command("script.addPreloadScript", params)
-        return str(res.get("script", ""))
-
-    async def script_remove_preload_script(
-        self,
-        script: str,
-    ) -> dict[str, object]:
-        """Удаляет ранее зарегистрированный скрипт предзагрузки.
-
-        Args:
-            script: Идентификатор скрипта.
-
-        Returns:
-            Результат удаления скрипта.
-        """
-        params: dict[str, object] = {"script": script}
-        return await self.send_command("script.removePreloadScript", params)
+__all__ = ["BiDiClient", "EventHandler"]

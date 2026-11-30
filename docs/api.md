@@ -4,12 +4,33 @@
 
 ---
 
-## 1. Модуль `browser_stealth.antidetect`
+## 1. Корневой фасад `browser_stealth`
+
+Корневой пакет реэкспортирует наиболее распространённые адаптеры, модели генераторов, запуск nodriver, профили, прокси, crypto и read-only функции инспекции. Например:
+
+--8<-- "examples/api_facade.py"
+
+Корневой фасад **не** экспортирует `FingerprintSynthesizer`, `BrowserForgeProvider`, `SmartProxyResolver`, очереди и пулы `concurrency`, `MockPlaywrightPage`, `LocalTestServer` или `apply_antidetect_bidi`. Для них используйте конкретные подпакеты из разделов ниже; наличие модуля в `__all__` корня не следует предполагать.
+
+| Группа | Примеры имён корневого фасада |
+|---|---|
+| Антидетект | `AntidetectConfig`, `apply_antidetect_playwright`, `apply_antidetect_nodriver`, `apply_antidetect_selenium`, `FlagPolicy`, `UnsupportedBrowserFlagError` |
+| Поведение | `WindMouseGenerator`, `BezierCurveGenerator`, `VirtualCursor`, `click`, `async_type_text`, `estimate_typing_duration`, `ProfileWarmer` |
+| Запуск | `launch_nodriver`, `nodriver_session`, `resolve_profile_dir`, `discover_active_cdp_endpoint` |
+| Сессии | `BrowserSession`, `BrowserSessionConfig`, `BrowserSessionStatus`, `NavigationRequest`, `NavigationResult`, `RouteDecision` |
+| Профили и прокси | `BrowserProfile`, `ProfileManager`, `ProxyConfig`, `ProxyPool`, `parse_proxy` |
+| Инспекция и ошибки | `async_find_cascade`, `audit_selectors`, `collect_page_failure_context`, `InspectionError` |
+| BiDi | `BiDiClient`, `BiDiSession`, `bidi_session`, `get_bidi_capability_report`; `apply_antidetect_bidi` доступен только из `browser_stealth.bidi` |
+| Crypto | `encrypt_portable`, `decrypt_portable`, `inspect_portable_envelope` |
+
+---
+
+## 2. Подпакет `browser_stealth.antidetect`
 
 | Имя | Описание |
 |---|---|
-| `AntidetectConfig` | Конфигурационный класс антидетекта (navigator, WebGL, Audio, Screen, Plugins) |
-| `apply_antidetect_playwright` | Внедрение CDP-скриптов и настроек в Playwright Page / Context |
+| `AntidetectConfig` | Конфигурация экрана, WebGL, оборудования, locale и timezone |
+| `apply_antidetect_playwright` | Добавление init script в Playwright `BrowserContext` до `new_page()` |
 | `apply_antidetect_nodriver` | Применение антидетекта к вкладке Chromium через nodriver |
 | `apply_antidetect_selenium` | Применение CDP-маскировки в Selenium WebDriver |
 | `extract_clearance_cookies` | Извлечение cookies и User-Agent для авторизованных TLS-запросов |
@@ -21,26 +42,32 @@
 
 ---
 
-## 2. Модуль `browser_stealth.humanize`
+## 3. Подпакет `browser_stealth.humanize`
 
 | Имя | Описание |
 |---|---|
 | `WindMouseGenerator` | Физическая модель перемещения курсора (гравитация, шум ветра, замедление) |
 | `BezierCurveGenerator` | Генератор кубических кривых Безье |
+| `VirtualCursor` | Пассивная SVG-стрелка и след внутри страницы для Playwright Page и nodriver Tab |
 | `JitterDelayGenerator` | Генератор случайных задержек по Гауссову распределению |
 | `KeyboardTypoGenerator` | Генератор клавиатурных опечаток и промахов по соседним клавишам |
 | `BehavioralProfile` | Поведенческий профиль (скорость реакции, темп набора, агрессивность) |
 | `click`, `async_click` | Клик по элементу или координатам с предварительным наведением |
+| `ClickResult`, `ClickStatus` | Результат opt-in hit-test перед физическим `async_click` |
+| `ClickInterceptedError` | Отказ hit-test с координатами и безопасной диагностикой в `.result` |
 | `type_text`, `async_type_text` | Печать текста с симуляцией опечаток и стиранием через Backspace |
+| `estimate_typing_duration` | Оценка времени ввода в секундах для настройки внешних таймаутов |
 | `scroll_to`, `async_scroll_to` | Плавная прокрутка страницы с переменной скоростью |
 | `human_sleep`, `async_human_sleep` | Случайная пауза в заданном диапазоне |
 | `async_touch_tap`, `async_touch_swipe` | Эмуляция мобильных тач-событий |
 | `safe_dom_insert_text`, `async_safe_insert_text` | Вставка в controlled inputs React/Vue/Angular через нативный setter и InputEvent |
+| `wait_for_page_ready`, `PageReadyResult` | Ожидание готовности SPA-страницы (`readyState`, непустой `body`, селекторы, антибот-проверка) |
+| `dismiss_overlays`, `async_dismiss_overlays`, `OverlayPolicy`, `OverlayDismissResult` | Декларативное закрытие фоновых промо-диалогов и оверлеев с защитой целевых форм |
 | `solve_cf_turnstile` | Поиск и решение интерактивного чекбокса Cloudflare Turnstile |
 
 ---
 
-## 3. Модуль `browser_stealth.launchers`
+## 4. Запуск и управляемые сессии
 
 | Имя | Описание |
 |---|---|
@@ -52,22 +79,81 @@
 | `resolve_profile_dir` | Разрешение профиля и перенаправление UNC-путей на локальный диск |
 | `close_tab` | Безопасное закрытие вкладки nodriver с таймаутом |
 | `launch_camoufox` | Запуск антидетект-браузера Camoufox (Firefox) |
+| `BrowserSession` | Управляемая сессия с `launch / attach / auto`, ownership-safe close и rollback |
+| `BrowserSessionConfig` | Валидированная конфигурация провайдера, режима, профиля, proxy и таймаутов |
+| `BrowserSessionStatus` | Снимок состояния, ownership, endpoint, proxy и capabilities |
+| `NavigationResult` | Нормализованный результат `goto()` с final URL и wait semantics |
+| `RouteDecision` | Разрешение или запрет навигации из route guard |
+| `verify_cdp_endpoint` | Проверка CDP через `/json/version` |
+
+### BrowserSession
+
+`BrowserSession` и связанные модели импортируются из `browser_stealth.session` или корневого фасада, а не из `browser_stealth.launchers`.
+
+| API | Контракт |
+|---|---|
+| `BrowserSession.open(...)` | Валидирует конфигурацию без запуска браузера; основные группы параметров — провайдер/режим, профиль, proxy, таймауты и ownership |
+| `await session.start()`, `async with` | Открывает сессию; при ошибке выполняет rollback; повторный успешный `start()` безопасен |
+| `await session.new_page()` | Создаёт provider-native страницу и делает её текущей для `goto()`; требует `capabilities.new_page` |
+| `await session.pages()` | Возвращает кортеж текущих provider-native страниц; требует `capabilities.pages` |
+| `session.native`, `session.context` | Read-only свойства для `ready`; требуют `native` и `native_context` соответственно и не создают и не закрывают ресурсы |
+| `await session.goto(...)` | Применяет route guards и возвращает `NavigationResult` с безопасными URL и семантикой ожидания |
+| `await session.status()` | Кэшированный `BrowserSessionStatus` без сетевого запроса |
+| `await session.refresh()` | Явная проверка связи без reconnect; подтверждённая потеря переводит сессию в `disconnected`, после которого доступны только `close()` и attached `detach()` |
+| `await session.detach()` | Завершает только attached-сессию, не завершая внешний браузер |
+| `await session.close()` | Идемпотентно освобождает owned-ресурсы; attached-браузер не завершается |
+
+Все встроенные провайдеры объявляют `new_page` и `pages`; возвращаемые объекты остаются provider-native (вкладки, страницы, window handles или BiDi contexts). `native` доступен всем провайдерам, `context` — Playwright и Camoufox.
+
+`BrowserSessionStatus` содержит `state` (`new`, `opening`, `ready`, `disconnected`, `closing`, `closed`, `failed`), `connection_mode`, `ownership`, endpoint без секретов, proxy без credentials, capabilities, warnings и отчёты. `close_timeout` задаёт общий дедлайн cleanup. После закрытия `cleanup_issues` перечисляет структурированные сбои, `cleanup_complete=False` означает незавершённый cleanup (таймаут или отмену), а `possible_resource_leak=True` предупреждает о возможной утечке; обычные ошибки могут присутствовать и при `cleanup_complete=True`.
+
+### Матрица провайдеров
+
+| Возможность | Playwright | nodriver | Selenium | Camoufox | BiDi |
+|---|---|---|---|---|---|
+| Owned launch | да | да | да | да | нет |
+| Attach | CDP | CDP | driver | нет | endpoint/driver |
+| Persistent profile | да | да | да | да | нет |
+| Proxy при launch | да | да | да | да | нет |
+| Новые страницы | да | да | да | да | да |
+| Текущие страницы | `Page` | `Tab` | window handles | `Page` | context records |
+| Нативный context | да | нет | нет | да | нет |
+| Native escape hatch | да | да | да | да | да |
+| Rollback | да | да | да | да | да |
+
+- **nodriver и Playwright**: owned launch и CDP attach; `auto` использует явный endpoint, затем profile-scoped discovery и только затем owned launch.
+- **Selenium**: `auto` с переданным `driver` означает borrowed attach, без driver — owned launch; `launch` с driver отклоняется, `attach` требует driver.
+- **Camoufox**: `auto` и `launch` выполняют owned launch; `attach` не поддерживается.
+- **BiDi**: не запускает браузерный процесс; `auto`/`attach` подключаются к существующей pre-associated `/session/{id}` или Selenium driver. `launch` и непривязанный `/session` отклоняются; close закрывает только свой WebSocket.
+
+### Структурированные диагностические контракты
+
+| Модель | Где находится и что содержит |
+|---|---|
+| `SafeCause` | `browser_stealth.errors`: версия схемы, код, категорию, retryability, безопасное сообщение, операцию и тип ошибки; используется в `status.last_error` |
+| `CapabilityReport` | `browser_stealth.errors`: provider, operation, supported, required и missing; доступен как `.capabilities` у `UnsupportedProviderCapabilityError` |
+| `CleanupIssue` | `browser_stealth.errors`: label, code, безопасное сообщение, error_type и retryable для одного сбоя cleanup |
+| `AntidetectPlan` | `browser_stealth.antidetect.plan`: источник (`fingerprint`/`explicit`), итоговый config, launch/context options, init scripts, post-launch checks, required capabilities и warnings |
+| `AntidetectApplyReport` | `browser_stealth.antidetect.plan`: `applied`/`skipped`/`failed`, warnings и reason; находится в `status.antidetect_report` |
+| `ProfileApplicationReport` | `browser_stealth.profiles.models`: статусы категорий cookies/storage/headers без их значений; находится в `status.profile_report` |
+
+`BrowserStealthError.to_dict()` сериализует безопасную диагностику схемы 1 с необязательными `cause` и `capabilities`; сырые backend-исключения остаются только в `__cause__`. `build_antidetect_plan(...)` принимает либо `fingerprint`, либо `antidetect`, но не оба одновременно.
 
 ---
 
-## 4. Модуль `browser_stealth.profiles`
+## 5. Подпакет `browser_stealth.profiles`
 
 | Имя | Описание |
 |---|---|
-| `ProfileManager` | Менеджер постоянных директорий профилей |
-| `BrowserProfile` | Модель профиля с метаданными и путями к хранилищу |
+| `ProfileManager` | Статический фасад экспорта/импорта cookies и storage, сохранения и загрузки `.chprofile`, проверки совместимости и миграции |
+| `BrowserProfile` | Переносимая модель: `version`, `engine_origin`, `cookies`, `storage`, `headers`, `metadata`; не содержит пути user-data-dir |
 | `is_profile_locked` | Проверка наличия блокирующих lock-файлов в директории профиля |
 | `sanitize_profile` | Полная очистка lock-файлов, кэша шейдеров и крэш-маркеров |
 | `sanitize_profile_crash_state` | Сброс статуса `Crashed` в JSON-файлах Preferences браузера |
 
 ---
 
-## 5. Модуль `browser_stealth.proxy`
+## 6. Подпакет `browser_stealth.proxy`
 
 | Имя | Описание |
 |---|---|
@@ -79,47 +165,68 @@
 
 ---
 
-## 6. Модуль `browser_stealth.fingerprint`
+## 7. Подпакет `browser_stealth.fingerprint`
 
 | Имя | Описание |
 |---|---|
-| `FingerprintSynthesizer` | Процедурный генератор непротиворечивых аппаратных профилей |
+| `FingerprintSynthesizer` | Процедурный генератор непротиворечивых аппаратных профилей; импорт из `browser_stealth.fingerprint` |
 | `FingerprintProfile` | Структурированная модель цифровой личности |
-| `BrowserForgeProvider` | Интеграция с ML-генератором `browserforge` |
+| `BrowserForgeProvider` | Опциональный ML-провайдер; импорт только из `browser_stealth.fingerprint.external`, не из `browser_stealth.fingerprint` |
 
 ---
 
-## 7. Модуль `browser_stealth.inspect`
+## 8. Подпакет `browser_stealth.inspect`
 
 Read-only инспекция страницы для ИИ-агентов и отладки. Подробнее — [Инспекция страницы](inspection.md).
 
 | Имя | Описание |
 |---|---|
-| `snapshot` | Компактный снимок страницы: URL, заголовок, viewport и список узлов с ролями, именами, селекторами и координатами |
-| `find` | Поиск узлов по тексту, роли или CSS-селектору с возвратом описаний и селекторов |
+| `snapshot` | Компактный снимок страницы с безопасными defaults: значения полей скрыты, URL и распознанные секреты редактируются |
+| `find` | Поиск по исходным значениям с редактированием возвращаемых описаний; поддерживает `redaction_policy` |
 | `screenshot` | Снимок экрана (в том числе всей страницы) в файл или base64 |
 | `frames` | Плоское дерево фреймов с `id`, `parent_id`, `url` и глубиной |
 | `async_find_cascade` | Атомарный поиск по списку CSS-селекторов и текстовым маркерам |
 | `audit_selectors` | Selector Doctor: отчёт `ok`/`fallback`/`missing` с latency |
 | `collect_page_failure_context` | URL, заголовок, модалки, капча и архивный маркер при сбое |
 | `capture_page_snapshot_mhtml` | Сырые байты MHTML-снимка без записи файла |
-| `InspectionError` | Общее исключение чтения страницы (вкладка недоступна, CDP-ошибка, неверный ответ) |
+
+`InspectionError` определяется в `browser_stealth.exceptions` и реэкспортируется корневым фасадом: `from browser_stealth import InspectionError`. В `browser_stealth.inspect.__all__` его нет.
 
 ---
 
-## 8. Модуль `browser_stealth.concurrency`
+## 9. Подпакет `browser_stealth.redaction`
+
+Общие helpers для secret-safe диагностики, снимков и артефактов.
+
+| Имя | Описание |
+|---|---|
+| `RedactionPolicy` | Неизменяемая политика: `enabled`, `field_mode`, `sensitive_keys`, placeholders и `max_depth` |
+| `redact` | Немутирующая рекурсивная обработка mapping/dict/list/tuple/BaseModel |
+| `safe_url` | Удаление userinfo/fragment и маскирование чувствительных query-параметров |
+| `safe_message` | Best-effort редактирование исключений, структур, URL, Authorization/Bearer, JWT и известных API-key форматов |
+
+Режимы `field_mode`: `hidden` (по умолчанию), `redacted` (обычные значения видны)
+и `all` (явный небезопасный доступ к значениям полей). `enabled=False` отключает
+редактирование. Произвольный текст нельзя гарантированно очистить от секретов.
+
+---
+
+## 10. Подпакет `browser_stealth.concurrency`
 
 Очереди, пулы и ограничители нагрузки. Подробнее — [Конкурентность и пулы](concurrency.md).
 
 | Имя | Описание |
 |---|---|
-| `ScrapingTask` | Dataclass задачи: URL, приоритет, payload, попытки, `dedup_key` |
-| `BaseTaskQueue` | Абстрактный интерфейс очереди (`push`/`pop`/`complete`/`fail`) |
-| `InMemoryTaskQueue` | Приоритетная очередь в памяти с дедупликацией |
-| `PersistentTaskQueue` | Очередь с хранением состояния в SQLite |
-| `RedisTaskQueue` | Распределённая очередь на Redis ZSET (extra `redis`) |
-| `WorkerPool` | Пул воркеров с sync/async-обработчиком и backoff-повторами |
-| `BrowserProcessPool` | Супервизор браузерных процессов с LRU и scale-to-zero |
+| `ScrapingTask` | Dataclass legacy-задачи: URL, приоритет, payload, попытки, `dedup_key` |
+| `Job`, `Lease`, `ClaimedJob`, `DeadLetter` | Generic-модели durable-очереди с lease и fencing-токеном |
+| `JobQueue` | Атомарный контракт `enqueue`/`claim`/`heartbeat`/`ack`/`nack`/`release` с гарантией at-least-once |
+| `QueueFullError` | Исключение при достижении `max_pending` |
+| `BaseTaskQueue` | Legacy-интерфейс очереди (`push`/`pop`/`complete`/`fail`) |
+| `InMemoryTaskQueue` | Приоритетная очередь в памяти с lease/recovery и TTL dedup |
+| `PersistentTaskQueue` | Durable-очередь SQLite с атомарным claim/CAS и миграцией |
+| `RedisTaskQueue` | Распределённая durable-очередь на Redis Lua/HASH/ZSET (extra `redis`) |
+| `WorkerPool` | Пул воркеров с heartbeat, sync/async-обработчиком, backoff и fencing |
+| `BrowserProcessPool` | Супервизор браузерных процессов с LRU, scale-to-zero и bounded backpressure |
 | `SessionTabPool`, `TabSession` | Пул сессионных вкладок с TTL и LRU |
 | `DomainRateLimiter` | Лимит частоты и параллельности по домену |
 | `IdleReaper`, `IdleBrowserReaper` | Фоновое закрытие простаивающих воркеров |
@@ -127,7 +234,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 9. Модуль `browser_stealth.crypto`
+## 11. Подпакет `browser_stealth.crypto`
 
 Портативное шифрование строк детерминированным ключом. Подробнее — [Портативное шифрование](crypto.md).
 
@@ -138,7 +245,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 10. Модуль `browser_stealth.testing`
+## 12. Подпакет `browser_stealth.testing`
 
 Моки, фикстуры и запись сценариев. Подробнее — [Автотестирование и моки](testing.md).
 
@@ -154,7 +261,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 11. Модуль `browser_stealth.connection`
+## 13. Подпакет `browser_stealth.connection`
 
 Диагностика WebSocket, процесса и состояния CDP-сессии.
 
@@ -170,7 +277,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 12. Модуль `browser_stealth.env`
+## 14. Подпакет `browser_stealth.env`
 
 Защита локальных CDP-адресов от системного прокси.
 
@@ -181,7 +288,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 13. Модуль `browser_stealth.forms`
+## 15. Подпакет `browser_stealth.forms`
 
 Извлечение и стелс-заполнение Google Forms, Яндекс.Форм, Typeform, Tally и обычных форм.
 
@@ -194,7 +301,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ---
 
-## 14. Модуль `browser_stealth.captcha`
+## 16. Подпакет `browser_stealth.captcha`
 
 Снимок графической капчи без повторного HTTP-запроса и HITL-ожидание.
 
@@ -205,3 +312,73 @@ Read-only инспекция страницы для ИИ-агентов и от
 | `save_captcha_snapshot` | Сохранение PNG-снимка капчи на диск |
 | `wait_for_manual_captcha_resolution` | Ожидание ручного решения с sync/async колбэком |
 | `CaptchaSnapshot` | Модель снимка: байты, размеры, `src`, `sha256` |
+
+---
+
+## 17. Подпакет `browser_stealth.bidi`
+
+Асинхронное управление W3C WebDriver BiDi. Полное руководство — [WebDriver BiDi](bidi.md).
+
+| Имя | Описание |
+|---|---|
+| `BiDiClient` | Stateful WebSocket-клиент: один клиент работает максимум с одной привязанной сессией; предоставляет домены `session`, `browsing_context`, `script` и шину `events` |
+| `BiDiTransport`, `BiDiTransportFactory` | Протокол и фабрика асинхронного транспорта для `BiDiClient` |
+| `BiDiSession` | Высокоуровневый lifecycle, контексты, навигация, JavaScript и preload scripts |
+| `bidi_session` | Асинхронный контекстный менеджер `BiDiSession` |
+| `extract_bidi_url` | Извлечение и проверка BiDi URL из строки или Selenium WebDriver |
+| `BiDiEndpoint` | Неизменяемая модель endpoint с `url`, `session_id` и `is_pre_associated` |
+| `parse_bidi_url` | Строгая проверка стандартных путей `/session` и `/session/{sessionId}` |
+| `resolve_bidi_endpoint` | Разрешение endpoint из Selenium capabilities, `bidi_connection` или строки |
+| `get_bidi_capability_report` | Безопасный отчёт о фактической поддержке операций конкретным браузером |
+| `BiDiCapabilityReport`, `BiDiOperationReport` | Неизменяемые Pydantic v2-модели отчёта |
+| `apply_antidetect_bidi` | Регистрация антидетект-маскировки как BiDi preload script |
+
+### Endpoint semantics
+
+`/session/{sessionId}` — pre-associated endpoint: после успешного WebSocket handshake сессия считается привязанной, `session.new` не вызывается. `/session` требует явного `session.new`; идентификатор берётся из `result.sessionId`. Исходящие команды используют стандартный конверт `{id, method, params}` без добавления `sessionId`. CDP-пути `/devtools/browser` и `/devtools/page` отклоняются, fallback на CDP не выполняется.
+
+Для Selenium приоритет источников: `capabilities["webSocketUrl"]`, затем `bidi_connection` как строка либо объект с `.url`/`.ws_url`. При наличии `webSocketUrl` его ошибка валидации не маскируется другим источником. Идентификатор endpoint сверяется с `driver.session_id`, если оба доступны. Формат sessionId зависит от backend: допускаются UUID и opaque-идентификаторы из букв, цифр, `_` и `-`, включая 32-символьные ID ChromeDriver.
+
+### Lifecycle
+
+`BiDiClient` различает состояния `new`, `connecting`, `connected`, `ready`, `closing` и `closed`. В `connected` клиент непривязан: команды, требующие сессии, блокируются, а штатный сценарий — `client.session.status()` и `client.session.new()`. В `ready` доступны остальные команды доменов `session`, `browsing_context` и `script`. Повторный `session.new()` на привязанном клиенте запрещён. `session.end()` снимает привязку и переводит клиент в `closing`; закрытый клиент нельзя переподключить.
+
+`BiDiSession(endpoint_or_driver, *, auto_create_session=False)` и `bidi_session(...)` имеют тот же параметр режима:
+
+- `/session` с `auto_create_session=True` создаёт owned BiDi-only сессию; `close()` отправляет `session.end`;
+- Selenium driver или `/session/{sessionId}` с `auto_create_session=False` даёт borrowed-сессию; `close()` закрывает только свой WebSocket и не завершает классическую WebDriver-сессию;
+- `/session` без создания сессии и pre-associated endpoint с `auto_create_session=True` отклоняются с `BiDiSessionError`.
+
+`BiDiSession.start()` подтверждает привязку через `browsingContext.getTree(max_depth=0)`. Пустой список допустим; ошибка команды приводит к cleanup и неуспешному старту. `BiDiClient.close()` сам не отправляет `session.end`.
+
+### Исключения
+
+| Исключение | Назначение |
+|---|---|
+| `BiDiError` | Базовый класс ошибок подсистемы |
+| `BiDiConnectionError` | Ошибка подключения, обрыв транспорта или закрытый клиент |
+| `BiDiTimeoutError` | Превышение timeout команды |
+| `BiDiSessionError` | Нарушение lifecycle или отсутствие подтверждённой привязки |
+| `BiDiProtocolError` | Некорректный ответ либо отсутствующий обязательный идентификатор |
+| `BiDiCommandError` | Ошибка команды от браузера; поля `error_code`, `message`, `data` |
+
+### Capability report
+
+```text
+report = await get_bidi_capability_report(
+    session,  # активный BiDiSession или BiDiClient
+    probe_side_effects=False,
+    timeout=5.0,
+)
+```
+
+По умолчанию выполняются только безопасные проверки `session.status`, `browsingContext.getTree` и JavaScript `1 + 1` при наличии контекста. `probe_side_effects=True` разрешает временные вкладки, навигацию, подписки и preload scripts. `session.new` не вызывается как проба: успех подтверждается lifecycle-фактом, а ошибка уже выполненного вызова сохраняется как `unsupported`/`failed`. `session.end` как проба не используется.
+
+Статусы разделены:
+
+- `supported` — операция успешно выполнена или подтверждена lifecycle;
+- `unsupported` — только явные `unknown command`/`unsupported operation`;
+- `unknown` — проверка не проводилась из-за безопасности, отсутствия контекста или prerequisite;
+- `failed` — проверка проводилась, но завершилась ошибкой аргументов, frame/session, timeout, disconnect или протокола.
+
+`invalid argument`, `no such frame` и `invalid session id` не означают `unsupported`. Отчёт не содержит сырой WebSocket URL, `sessionId`, credentials, query, fragment, stacktrace и произвольных capabilities; declared metadata ограничена `browserName`, `browserVersion`, `platformName`.

@@ -26,87 +26,51 @@ pip install "browser-stealth[all]"
 
 ---
 
+## Управляемая сессия браузера
+
+`BrowserSession` управляет lifecycle браузера для nodriver, Playwright, Selenium, Camoufox и BiDi. Импорт доступен из `browser_stealth` или `browser_stealth.session`; BiDi управляет протокольной сессией, а не запускает браузерный процесс.
+
+`BrowserSession.open(...)` только валидирует конфигурацию. `async with` вызывает `start()` при входе и `close()` при выходе; ошибка запуска выполняет rollback, а повторный `close()` идемпотентен.
+
+--8<-- "examples/quickstart_browser_session.py"
+
+В состоянии `ready` свойства `session.native` и `session.context` возвращают provider-native объект только при соответствующей capability. Они доступны только для чтения и не создают и не закрывают ресурсы. `await session.new_page()` создаёт страницу, а `await session.pages()` возвращает кортеж страниц; оба метода также требуют capability (см. [API](api.md)).
+
+Для nodriver и Playwright `auto` предсказуемо выбирает режим:
+
+1. явный `endpoint` — attach без discovery;
+2. иначе при `allow_discovery=True` и заданном `profile_dir` — поиск CDP только для этого профиля;
+3. подтверждённый endpoint — attach, неоднозначный результат — ошибка, отсутствие endpoint — owned launch (без `profile_dir` используется эфемерный профиль провайдера).
+
+`attach` без endpoint разрешает только такой discovery и не переходит к launch при `not_found`. Особенности Selenium, Camoufox и BiDi перечислены в [матрице провайдеров](api.md).
+
+Закрытие или `detach()` attached-сессии не завершает внешний браузер; `detach()` доступен только для attached-сессии. Owned-ресурсы закрываются вместе с сессией. Переданный при attach proxy не применяется к чужому браузеру: статус сообщает `proxy.source == "inherited"`. Изменение antidetect-состояния или применение `profile_data` к внешнему браузеру требуют явного `configure_attached=True`. Временный профиль и его удаление описаны в [profiles.md](profiles.md).
+
+`status()` возвращает кэшированный снимок без сетевого запроса. `refresh()` явно проверяет связь без reconnect; при подтверждённой потере связи сессия переходит в `disconnected`, запрещающем навигацию и новые страницы, но сохраняющем `close()` и attached `detach()` для освобождения ресурсов. `close_timeout` ограничивает весь cleanup одним дедлайном. После закрытия проверяйте `cleanup_complete`, `cleanup_issues` и `possible_resource_leak`: незавершённый cleanup (таймаут или отмена) отмечается `cleanup_complete=False` и `possible_resource_leak=True`, а обычные ошибки перечисляются в `cleanup_issues` и могут присутствовать при `cleanup_complete=True`.
+
+---
+
 ## 1. Запуск nodriver с маскировкой
 
 `nodriver` запускает Chromium напрямую через протокол Chrome DevTools (CDP), минуя WebDriver-бинарники.
+Конфигурация передаётся явно через `config=config`; фабрика применяет нужные флаги и CDP-инъекции.
 
-```python
-import asyncio
-from browser_stealth import launch_nodriver, nodriver_session
-from browser_stealth.humanize.actions import async_click, async_type_text
+--8<-- "examples/quickstart_nodriver.py"
 
-
-async def main():
-    async with nodriver_session(headless=False) as browser:
-        page = await browser.get("https://bot.sannysoft.com")
-
-        # Эмуляция естественного клика
-        await async_click(page, "#some-button", use_windmouse=True)
-
-        # Биомеханический ввод текста с опечатками
-        await async_type_text(page, "#input-field", "Hello world!", with_typos=True)
-
-        await asyncio.sleep(5)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
-```
+Пример использует локальную `data:` страницу. В приложении замените её на защищённый сайт и добавляйте человекоподобные действия из [humanize.md](humanize.md).
 
 ---
 
 ## 2. Использование с Playwright
 
-```python
-import asyncio
-from playwright.async_api import async_playwright
-from browser_stealth import AntidetectConfig, apply_antidetect_playwright
-from browser_stealth.humanize.actions import async_click, async_type_text
+Маскировка регистрируется в `BrowserContext` **до** `context.new_page()`, чтобы init script успел выполниться при создании документа.
 
-
-async def main():
-    async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=False)
-        context = await browser.new_context()
-        page = await context.new_page()
-
-        # Применяем полную маскировку рантайма
-        config = AntidetectConfig.preset_stealth_playwright()
-        await apply_antidetect_playwright(page, config)
-
-        await page.goto("https://nowecure.com")
-
-        # Естественные действия
-        await async_click(page, "button#login")
-        await async_type_text(page, "input#email", "user@example.com")
-
-        await browser.close()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
-```
+--8<-- "examples/quickstart_playwright.py"
 
 ---
 
 ## 3. Использование с Selenium
 
-```python
-from selenium import webdriver
-from browser_stealth import AntidetectConfig, apply_antidetect_selenium
-from browser_stealth.humanize.actions import click, type_text
+Для Selenium используйте общий реальный пресет `preset_aggressive()` и keyword-only аргумент `config=config`.
 
-driver = webdriver.Chrome()
-
-# Применяем CDP скрипты маскировки
-config = AntidetectConfig.preset_stealth_selenium()
-apply_antidetect_selenium(driver, config)
-
-driver.get("https://bot.sannysoft.com")
-
-# Синхронные человекоподобные действия
-click(driver, "#submit-btn", use_windmouse=True)
-type_text(driver, "#search-query", "Синхронный поиск", with_typos=True)
-
-driver.quit()
-```
+--8<-- "examples/quickstart_selenium.py"

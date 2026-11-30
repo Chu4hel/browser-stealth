@@ -40,7 +40,10 @@ markdown_extensions:
       line_spans: __span
       pygments_lang_class: true
   - pymdownx.inlinehilite
-  - pymdownx.snippets
+  - pymdownx.snippets:
+      base_path: ["docs"]
+      check_paths: true
+      restrict_base_path: true
   - pymdownx.tabbed:
       alternate_style: true
   - tables
@@ -52,6 +55,7 @@ nav:
   - Быстрый старт: quickstart.md
   - Биомеханика и действия (humanize): humanize.md
   - Антидетект и маскировка (antidetect): antidetect.md
+  - WebDriver BiDi (bidi): bidi.md
   - Инспекция страницы (inspect): inspection.md
   - Конкурентность и пулы (concurrency): concurrency.md
   - Портативное шифрование (crypto): crypto.md

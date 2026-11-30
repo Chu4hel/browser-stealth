@@ -14,10 +14,15 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from browser_stealth.launchers.nodriver import close_tab as _default_close_tab
 from browser_stealth.logging import get_logger as setup_logger
 
 logger = setup_logger(__name__)
+
+
+async def _default_close_tab(tab: Any) -> None:
+    from browser_stealth.launchers.nodriver import close_tab
+
+    await close_tab(tab)
 
 
 @dataclass

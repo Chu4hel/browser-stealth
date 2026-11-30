@@ -1,5 +1,7 @@
 """Тесты для модели ProxyConfig и парсера прокси (browser_stealth.proxy)."""
 
+import traceback
+
 import pytest
 
 from browser_stealth.proxy.models import ProxyConfig
@@ -147,6 +149,36 @@ def test_parse_proxy_invalid() -> None:
 
     with pytest.raises(TypeError):
         parse_proxy(12345)  # type: ignore[arg-type]
+
+
+def test_parse_proxy_errors_do_not_expose_raw_input_or_context() -> None:
+    """Проверяет отсутствие исходного прокси и сырого исключения в traceback."""
+    secret = "parser-secret"
+    malformed_values = [
+        f"http://user:{secret}@example.com:bad",
+        f"user:{secret}@example.com",
+        f"example.com:bad:user:{secret}",
+        f"http://user:{secret}@[::1",
+    ]
+
+    for value in malformed_values:
+        with pytest.raises(ValueError) as exc_info:
+            parse_proxy(value)
+        assert secret not in str(exc_info.value)
+        assert exc_info.value.__context__ is None
+        assert secret not in "".join(traceback.format_exception(exc_info.value))
+
+    invalid_mapping = {
+        "protocol": "http",
+        "host": "example.com",
+        "port": "bad",
+        "password": secret,
+    }
+    with pytest.raises(ValueError) as mapping_error:
+        parse_proxy(invalid_mapping)
+    assert secret not in str(mapping_error.value)
+    assert mapping_error.value.__context__ is None
+    assert secret not in "".join(traceback.format_exception(mapping_error.value))
 
 
 def test_proxy_config_to_string() -> None:

@@ -14,6 +14,7 @@ _ALLOWED_ATTRIBUTES = frozenset(
         "alt",
         "aria-label",
         "autocomplete",
+        "contenteditable",
         "data-qa",
         "data-test",
         "data-testid",

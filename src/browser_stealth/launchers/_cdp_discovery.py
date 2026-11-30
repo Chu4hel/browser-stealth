@@ -1,10 +1,4 @@
-"""Поиск активного CDP-эндпоинта Chromium, использующего каталог профиля.
-
-Chromium пишет порт отладки в ``DevToolsActivePort``, но файл может отсутствовать
-или быть устаревшим. Дополнительно командная строка запущенных процессов
-сканируется через ``Win32_Process`` на Windows и ``ps`` на POSIX. Найденный
-эндпоинт проверяется HTTP-запросом к ``/json/version`` в обход локальных прокси.
-"""
+"""Поиск и проверка CDP-эндпоинтов Chromium."""
 
 from __future__ import annotations
 
@@ -13,9 +7,13 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
 
 from browser_stealth.logging import get_logger
 from browser_stealth.profiles.hygiene import is_profile_locked
@@ -26,7 +24,7 @@ _DEFAULT_HOST = "127.0.0.1"
 _PROCESS_SCAN_TIMEOUT = 3.0
 
 _DEBUG_PORT_RE = re.compile(
-    r"--remote-debugging-port(?:=|\s+)(?P<port>\d{2,5})",
+    r"--remote-debugging-port(?:=|\s+)(?P<port>\d{1,5})",
 )
 _USER_DATA_RE = re.compile(
     r"--user-data-dir(?:=|\s+)(?P<path>\"[^\"]+\"|'[^']+'|.+?)(?=\s+--[A-Za-z]|$)",
@@ -43,58 +41,275 @@ _WINDOWS_PROCESS_SCRIPT = (
 )
 
 
-def verify_cdp_endpoint(host: str, port: int, *, timeout: float = 1.0) -> bool:
-    """Проверяет, отвечает ли CDP-эндпоинт по HTTP.
+@dataclass(frozen=True, slots=True)
+class CDPEndpoint:
+    """Проверенный CDP-эндпоинт."""
 
-    Используется ``http.client``, поэтому локальные прокси из переменных
-    окружения не применяются.
+    host: str
+    port: int
+    websocket_url: str | None = field(default=None, repr=False)
+    profile_dir: Path | None = None
+    source: Literal["explicit", "devtools_active_port", "process_scan"] = "explicit"
+    verified: bool = False
+    profile_verified: bool = False
+    browser_name: str | None = None
+    browser_version: str | None = None
+    scheme: Literal["http", "https"] = "http"
+
+    @property
+    def url(self) -> str:
+        """Возвращает URL для подключения."""
+        if self.websocket_url is not None:
+            return self.websocket_url
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"{self.scheme}://{host}:{self.port}"
+
+
+@dataclass(frozen=True, slots=True)
+class CDPDiscoveryResult:
+    """Результат discovery для managed session."""
+
+    status: Literal["found", "not_found", "uncertain"]
+    endpoint: CDPEndpoint | None = None
+    profile_locked: bool = False
+    reason: str | None = None
+
+
+def parse_cdp_endpoint(
+    endpoint: str | CDPEndpoint,
+    *,
+    profile_dir: str | Path | None = None,
+    timeout: float = 1.0,
+) -> CDPEndpoint:
+    """Разбирает и проверяет явный CDP endpoint.
+
+    Args:
+        endpoint: ``host:port``, HTTP(S) URL, WS(S) URL или готовый объект.
+        profile_dir: Каталог профиля для диагностики.
+        timeout: Таймаут проверки.
+
+    Returns:
+        Проверенный endpoint.
+
+    Raises:
+        ValueError: Если адрес некорректен или CDP не отвечает.
+    """
+    resolved_profile = _resolve_path(profile_dir) if profile_dir is not None else None
+    if isinstance(endpoint, CDPEndpoint):
+        candidate = replace(endpoint, profile_dir=resolved_profile)
+        if candidate.verified:
+            return candidate
+        inspected = inspect_cdp_endpoint(
+            candidate.host,
+            candidate.port,
+            timeout=timeout,
+            scheme=candidate.scheme,
+        )
+        if inspected is None:
+            raise ValueError("CDP endpoint не отвечает на /json/version")
+        return replace(
+            inspected,
+            websocket_url=candidate.websocket_url,
+            profile_dir=resolved_profile,
+            source=candidate.source,
+            profile_verified=candidate.profile_verified,
+        )
+
+    raw = endpoint.strip()
+    if not raw:
+        raise ValueError("CDP endpoint не может быть пустым")
+
+    scheme: Literal["http", "https"] = "http"
+    websocket_url: str | None = None
+    if "://" in raw:
+        parsed = urlsplit(raw)
+        if parsed.scheme not in {"http", "https", "ws", "wss"}:
+            raise ValueError("CDP endpoint должен использовать http, https, ws или wss")
+        if not parsed.hostname:
+            raise ValueError("CDP endpoint не содержит hostname")
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("CDP endpoint имеет неверный порт") from exc
+        if port is None:
+            port = 443 if parsed.scheme in {"https", "wss"} else 80
+        host = _normalize_host(parsed.hostname)
+        scheme = "https" if parsed.scheme in {"https", "wss"} else "http"
+        if parsed.scheme in {"ws", "wss"}:
+            websocket_url = raw
+    else:
+        parsed = urlsplit(f"//{raw}")
+        if not parsed.hostname:
+            raise ValueError("CDP endpoint не содержит hostname")
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("CDP endpoint имеет неверный порт") from exc
+        if port is None:
+            raise ValueError("CDP endpoint не содержит порт")
+        host = _normalize_host(parsed.hostname)
+
+    inspected = inspect_cdp_endpoint(host, port, timeout=timeout, scheme=scheme)
+    if inspected is None:
+        raise ValueError(f"CDP endpoint {host}:{port} не отвечает на /json/version")
+    return replace(
+        inspected,
+        websocket_url=websocket_url,
+        profile_dir=resolved_profile,
+        source="explicit",
+    )
+
+
+def inspect_cdp_endpoint(
+    host: str,
+    port: int,
+    *,
+    timeout: float = 1.0,
+    scheme: Literal["http", "https"] = "http",
+    profile_dir: str | Path | None = None,
+    source: Literal["explicit", "devtools_active_port", "process_scan"] = "explicit",
+    profile_verified: bool = False,
+) -> CDPEndpoint | None:
+    """Проверяет CDP и возвращает metadata браузера.
 
     Args:
         host: Хост CDP-эндпоинта.
         port: Порт CDP-эндпоинта.
-        timeout: Таймаут подключения и чтения ответа в секундах.
+        timeout: Таймаут HTTP-запроса в секундах.
+        scheme: Схема подключения (``http`` или ``https``).
+        profile_dir: Каталог профиля Chromium, если известен.
+        source: Источник обнаружения эндпоинта.
+        profile_verified: Подтверждена ли принадлежность эндпоинта профилю.
 
     Returns:
-        True, если ``/json/version`` вернул 200 и URL WebSocket-отладчика.
+        Объект ``CDPEndpoint`` с метаданными браузера или ``None``, если
+        эндпоинт не отвечает.
+    """
+    payload = _fetch_version(host, port, timeout=timeout, scheme=scheme)
+    if payload is None:
+        return None
+    websocket_url = payload.get("webSocketDebuggerUrl")
+    browser_name = payload.get("Browser")
+    browser_version = payload.get("Protocol-Version")
+    return CDPEndpoint(
+        host=_normalize_host(host),
+        port=port,
+        websocket_url=websocket_url if isinstance(websocket_url, str) else None,
+        profile_dir=_resolve_path(profile_dir) if profile_dir is not None else None,
+        source=source,
+        verified=True,
+        profile_verified=profile_verified,
+        browser_name=browser_name if isinstance(browser_name, str) else None,
+        browser_version=browser_version if isinstance(browser_version, str) else None,
+        scheme=scheme,
+    )
+
+
+def discover_cdp_connection(profile_dir: str | Path) -> CDPDiscoveryResult:
+    """Ищет CDP с проверкой принадлежности профилю.
+
+    Args:
+        profile_dir: Каталог ``user-data-dir`` Chromium.
+
+    Returns:
+        ``found`` только для подтверждённого endpoint; ``uncertain`` при
+        недостаточных доказательствах, чтобы ``auto`` не запустил второй браузер.
+    """
+    root = _resolve_path(profile_dir)
+    if not root.exists():
+        return CDPDiscoveryResult(status="not_found", reason="Профиль не существует")
+
+    for candidate in (root / "DevToolsActivePort", root / "Default" / "DevToolsActivePort"):
+        raw_endpoint = _read_active_port_raw(candidate)
+        if raw_endpoint is None:
+            continue
+        endpoint = inspect_cdp_endpoint(
+            raw_endpoint[0],
+            raw_endpoint[1],
+            profile_dir=root,
+            source="devtools_active_port",
+        )
+        if endpoint is None:
+            continue
+        commands = _iter_process_command_lines()
+        if _endpoint_matches_process(root, endpoint, commands):
+            return CDPDiscoveryResult(
+                status="found",
+                endpoint=replace(endpoint, profile_verified=True),
+                profile_locked=is_profile_locked(root),
+            )
+        return CDPDiscoveryResult(
+            status="uncertain",
+            endpoint=replace(endpoint, profile_verified=False),
+            profile_locked=is_profile_locked(root),
+            reason="Живой порт найден, но принадлежность профилю не подтверждена",
+        )
+
+    locked = is_profile_locked(root)
+    if not locked:
+        return CDPDiscoveryResult(status="not_found", profile_locked=False)
+
+    commands = _iter_process_command_lines()
+    if not commands:
+        return CDPDiscoveryResult(
+            status="uncertain",
+            profile_locked=True,
+            reason="Профиль заблокирован, но список процессов недоступен",
+        )
+
+    for command_line in commands:
+        parsed = _parse_process_command_line(command_line)
+        if parsed is None:
+            continue
+        host, port, process_profile = parsed
+        if not _same_profile(root, process_profile):
+            continue
+        endpoint = inspect_cdp_endpoint(
+            host,
+            port,
+            profile_dir=root,
+            source="process_scan",
+            profile_verified=True,
+        )
+        if endpoint is not None:
+            return CDPDiscoveryResult(status="found", endpoint=endpoint, profile_locked=True)
+
+    return CDPDiscoveryResult(
+        status="uncertain",
+        profile_locked=True,
+        reason="Профиль заблокирован, но CDP процесса не найден",
+    )
+
+
+def verify_cdp_endpoint(host: str, port: int, *, timeout: float = 1.0) -> bool:
+    """Проверяет, отвечает ли CDP-эндпоинт по HTTP.
+
+    Args:
+        host: Хост CDP-эндпоинта.
+        port: Порт CDP-эндпоинта.
+        timeout: Таймаут HTTP-запроса в секундах.
+
+    Returns:
+        ``True``, если эндпоинт отвечает и содержит ``webSocketDebuggerUrl``.
     """
     if not 0 < port <= 65535:
         return False
-
-    normalized_host = _normalize_host(host)
-    host_header = (
-        f"[{normalized_host}]:{port}" if ":" in normalized_host else f"{normalized_host}:{port}"
-    )
-    connection = http.client.HTTPConnection(normalized_host, port, timeout=timeout)
-    try:
-        connection.request(
-            "GET",
-            "/json/version",
-            headers={"Host": host_header, "Connection": "close"},
-        )
-        response = connection.getresponse()
-        if response.status != 200:
-            return False
-        payload = response.read()
-        data = json.loads(payload)
-        return isinstance(data, dict) and bool(data.get("webSocketDebuggerUrl"))
-    except (OSError, http.client.HTTPException, ValueError):
-        return False
-    finally:
-        connection.close()
+    payload = _fetch_version(host, port, timeout=timeout, scheme="http")
+    return payload is not None and bool(payload.get("webSocketDebuggerUrl"))
 
 
 def discover_active_cdp_endpoint(profile_dir: str | Path) -> tuple[str, int] | None:
     """Находит активный CDP-эндпоинт Chromium для указанного профиля.
 
-    Сначала читает ``DevToolsActivePort`` в корне профиля и в ``Default/``,
-    затем, если профиль заблокирован, сканирует командные строки процессов.
-    Каждый найденный кандидат проверяется через :func:`verify_cdp_endpoint`.
+    Сохраняет прежнюю совместимую семантику: сначала читает
+    ``DevToolsActivePort``, затем сканирует процессы для заблокированного профиля.
 
     Args:
-        profile_dir: Корневой каталог ``user-data-dir`` Chromium.
+        profile_dir: Каталог ``user-data-dir`` профиля Chromium.
 
     Returns:
-        Пара ``(host, port)`` или None, если активный CDP-эндпоинт не найден.
+        Кортеж ``(host, port)`` активного CDP-эндпоинта или ``None``, если
+        эндпоинт не найден.
     """
     root = _resolve_path(profile_dir)
     if not root.exists():
@@ -134,22 +349,86 @@ def discover_active_cdp_endpoint(profile_dir: str | Path) -> tuple[str, int] | N
     return None
 
 
-def _read_active_port(path: Path) -> tuple[str, int] | None:
-    """Читает порт из файла DevToolsActivePort и проверяет эндпоинт."""
+def _fetch_version(
+    host: str,
+    port: int,
+    *,
+    timeout: float,
+    scheme: Literal["http", "https"],
+) -> dict[str, object] | None:
+    normalized_host = _normalize_host(host)
+    host_header = (
+        f"[{normalized_host}]:{port}" if ":" in normalized_host else f"{normalized_host}:{port}"
+    )
+    connection: http.client.HTTPConnection
+    if scheme == "https":
+        connection = http.client.HTTPSConnection(
+            normalized_host,
+            port,
+            timeout=timeout,
+            context=ssl.create_default_context(),
+        )
+    else:
+        connection = http.client.HTTPConnection(normalized_host, port, timeout=timeout)
+    try:
+        connection.request(
+            "GET",
+            "/json/version",
+            headers={"Host": host_header, "Connection": "close"},
+        )
+        response = connection.getresponse()
+        if response.status != 200:
+            return None
+        data = json.loads(response.read())
+        if not isinstance(data, dict) or not data.get("webSocketDebuggerUrl"):
+            return None
+        return data
+    except (OSError, http.client.HTTPException, ValueError):
+        return None
+    finally:
+        connection.close()
+
+
+def _read_active_port_raw(path: Path) -> tuple[str, int] | None:
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return None
     if not lines:
         return None
-
     try:
         port = int(lines[0].strip())
     except ValueError:
         return None
-    if not verify_cdp_endpoint(_DEFAULT_HOST, port):
+    if not 0 < port <= 65535:
         return None
     return _DEFAULT_HOST, port
+
+
+def _read_active_port(path: Path) -> tuple[str, int] | None:
+    endpoint = _read_active_port_raw(path)
+    if endpoint is None:
+        return None
+    if not verify_cdp_endpoint(endpoint[0], endpoint[1]):
+        return None
+    return endpoint
+
+
+def _endpoint_matches_process(
+    root: Path,
+    endpoint: CDPEndpoint,
+    commands: list[str],
+) -> bool:
+    for command_line in commands:
+        parsed = _parse_process_command_line(command_line)
+        if parsed is None:
+            continue
+        host, port, process_profile = parsed
+        if (port not in {0, endpoint.port}) or not _same_profile(root, process_profile):
+            continue
+        if _normalize_host(host) == endpoint.host:
+            return True
+    return False
 
 
 def _parse_process_command_line(command_line: str) -> tuple[str, int, str] | None:
@@ -163,7 +442,7 @@ def _parse_process_command_line(command_line: str) -> tuple[str, int, str] | Non
         port = int(port_match.group("port"))
     except ValueError:
         return None
-    if not 0 < port <= 65535:
+    if not 0 <= port <= 65535:
         return None
 
     profile = profile_match.group("path").strip().strip('"').strip("'")
@@ -280,6 +559,11 @@ def _posix_process_command_lines() -> list[str]:
 
 
 __all__ = [
+    "CDPDiscoveryResult",
+    "CDPEndpoint",
     "discover_active_cdp_endpoint",
+    "discover_cdp_connection",
+    "inspect_cdp_endpoint",
+    "parse_cdp_endpoint",
     "verify_cdp_endpoint",
 ]

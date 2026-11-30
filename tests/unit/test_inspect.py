@@ -7,6 +7,7 @@ import json
 import shutil
 import subprocess
 import sys
+import traceback
 from types import SimpleNamespace
 
 import pytest
@@ -25,6 +26,7 @@ from browser_stealth.inspect import (
 )
 from browser_stealth.inspect._collect import _JS_COLLECT, coerce_payload
 from browser_stealth.inspect._nodes import normalize_attrs, normalize_box, normalize_node
+from browser_stealth.redaction import RedactionPolicy
 
 RAW_PAYLOAD = {
     "url": "https://example.com/login",
@@ -65,6 +67,95 @@ RAW_PAYLOAD = {
             "box": [10, 60, 120, 20],
             "visible": True,
             "enabled": False,
+        },
+    ],
+}
+
+SECRET_PAYLOAD = {
+    "url": "https://user:url-secret@example.com/login?token=query-secret&safe=ok#fragment-secret",
+    "title": "Login token=title-secret",
+    "viewport": {"width": 1280, "height": 720},
+    "total": 9,
+    "truncated": False,
+    "nodes": [
+        {
+            "tag": "input",
+            "role": "textbox",
+            "name": "Пароль",
+            "text": "password-secret",
+            "selector": "#password",
+            "attrs": {
+                "id": "password",
+                "name": "password",
+                "type": "password",
+                "value": "password-secret",
+                "autocomplete": "current-password",
+            },
+        },
+        {
+            "tag": "input",
+            "role": "textbox",
+            "name": "API key",
+            "text": "api-secret",
+            "selector": "#apiKey",
+            "attrs": {"id": "apiKey", "name": "apiKey", "value": "api-secret"},
+        },
+        {
+            "tag": "input",
+            "role": "searchbox",
+            "name": "Поиск",
+            "text": "ordinary-value",
+            "selector": "#query",
+            "attrs": {"name": "query", "value": "ordinary-value", "placeholder": "Поиск"},
+        },
+        {
+            "tag": "textarea",
+            "role": "textbox",
+            "name": "Заметки",
+            "text": "textarea-secret",
+            "selector": "#notes",
+            "attrs": {"name": "notes", "value": "textarea-secret"},
+        },
+        {
+            "tag": "select",
+            "role": "combobox",
+            "name": "ordinary-option",
+            "text": "ordinary-option",
+            "selector": "#environment",
+            "attrs": {"name": "environment", "value": "staging"},
+        },
+        {
+            "tag": "div",
+            "role": "div",
+            "name": "editable-secret",
+            "text": "editable-secret",
+            "selector": "div:nth-child(6)",
+            "attrs": {"contenteditable": "true"},
+        },
+        {
+            "tag": "input",
+            "role": "button",
+            "name": "Отправить",
+            "text": "Отправить",
+            "selector": "#submit",
+            "attrs": {"type": "submit", "value": "Отправить"},
+        },
+        {
+            "tag": "iframe",
+            "role": "iframe",
+            "name": "https://frame-user:frame-secret@example.com/embed?token=frame-query#frame-fragment",
+            "selector": "#widget",
+            "attrs": {
+                "src": "https://frame-user:frame-secret@example.com/embed?token=frame-query#frame-fragment"
+            },
+        },
+        {
+            "tag": "a",
+            "role": "link",
+            "name": "Ссылка token=link-secret",
+            "text": "Ссылка token=link-secret",
+            "selector": "a:nth-child(9)",
+            "attrs": {"href": "/go?api_key=href-secret&safe=1#fragment-secret"},
         },
     ],
 }
@@ -238,6 +329,167 @@ async def test_snapshot_wraps_evaluate_failure_and_timeout() -> None:
 
     with pytest.raises(InspectionError, match="Таймаут"):
         await snapshot(SlowTab(), timeout=0.01)
+
+
+@pytest.mark.asyncio
+async def test_snapshot_hides_field_values_and_sanitizes_urls_by_default() -> None:
+    """Проверяет, что secret sentinel не попадает в JSON и repr снимка."""
+    page = await snapshot(FakeTab(SECRET_PAYLOAD))
+
+    serialized = json.dumps(page, ensure_ascii=False)
+    for sentinel in (
+        "password-secret",
+        "api-secret",
+        "ordinary-value",
+        "textarea-secret",
+        "ordinary-option",
+        "editable-secret",
+        "url-secret",
+        "query-secret",
+        "fragment-secret",
+        "title-secret",
+        "frame-secret",
+        "frame-query",
+        "frame-fragment",
+        "link-secret",
+        "href-secret",
+    ):
+        assert sentinel not in serialized
+        assert sentinel not in repr(page)
+
+    nodes = page["nodes"]
+    assert nodes[0]["name"] == "Пароль"
+    assert nodes[0]["text"] == "[HIDDEN]"
+    assert nodes[0]["attrs"]["value"] == "[HIDDEN]"
+    assert nodes[2]["name"] == "Поиск"
+    assert nodes[2]["text"] == "[HIDDEN]"
+    assert nodes[2]["attrs"]["value"] == "[HIDDEN]"
+    assert nodes[4]["name"] == "[HIDDEN]"
+    assert nodes[4]["text"] == "[HIDDEN]"
+    assert nodes[5]["name"] == "[HIDDEN]"
+    assert nodes[5]["text"] == "[HIDDEN]"
+    assert nodes[6]["name"] == "Отправить"
+    assert nodes[6]["attrs"]["value"] == "Отправить"
+    assert page["url"] == "https://example.com/login?token=%5BREDACTED%5D&safe=ok"
+    assert nodes[7]["name"] == "https://example.com/embed?token=%5BREDACTED%5D"
+    assert nodes[7]["attrs"]["src"] == nodes[7]["name"]
+    assert nodes[8]["attrs"]["href"] == "/go?api_key=%5BREDACTED%5D&safe=1"
+
+
+@pytest.mark.asyncio
+async def test_snapshot_redacted_mode_preserves_unrecognized_values() -> None:
+    """Проверяет opt-in режим с маскировкой только распознанных секретов."""
+    page = await snapshot(
+        FakeTab(SECRET_PAYLOAD),
+        redaction_policy=RedactionPolicy(field_mode="redacted"),
+    )
+
+    nodes = page["nodes"]
+    assert nodes[0]["text"] == "[REDACTED]"
+    assert nodes[0]["attrs"]["value"] == "[REDACTED]"
+    assert nodes[1]["text"] == "[REDACTED]"
+    assert nodes[1]["attrs"]["value"] == "[REDACTED]"
+    assert nodes[2]["text"] == "ordinary-value"
+    assert nodes[2]["attrs"]["value"] == "ordinary-value"
+    assert nodes[3]["text"] == "[REDACTED]"
+    assert nodes[4]["text"] == "ordinary-option"
+    assert nodes[4]["name"] == "ordinary-option"
+    assert nodes[5]["text"] == "editable-secret"
+    assert nodes[5]["name"] == "editable-secret"
+    assert nodes[6]["name"] == "Отправить"
+    assert "frame-secret" not in json.dumps(nodes[7])
+    assert "href-secret" not in json.dumps(nodes[8])
+
+
+@pytest.mark.asyncio
+async def test_snapshot_all_mode_only_exposes_field_values() -> None:
+    """Проверяет, что unsafe режим не отключает редактирование URL и текста."""
+    page = await snapshot(
+        FakeTab(SECRET_PAYLOAD),
+        redaction_policy=RedactionPolicy(field_mode="all"),
+    )
+
+    nodes = page["nodes"]
+    assert nodes[0]["text"] == "password-secret"
+    assert nodes[0]["attrs"]["value"] == "password-secret"
+    assert nodes[1]["text"] == "api-secret"
+    assert nodes[3]["text"] == "textarea-secret"
+    assert nodes[4]["name"] == "ordinary-option"
+    assert nodes[5]["name"] == "editable-secret"
+    assert "url-secret" not in page["url"]
+    assert "query-secret" not in page["url"]
+    assert "title-secret" not in page["title"]
+    assert "link-secret" not in nodes[8]["text"]
+    assert "href-secret" not in nodes[8]["attrs"]["href"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name", ["token", "cookie", "authorization", "apiKey", "api-key", "api_key"]
+)
+async def test_snapshot_redacted_mode_masks_sensitive_field_names(name: str) -> None:
+    """Проверяет распознавание чувствительных имён полей без учёта регистра."""
+    secret = "field-secret"
+    payload = {
+        "url": "https://example.com",
+        "nodes": [
+            {
+                "tag": "input",
+                "name": name,
+                "text": secret,
+                "attrs": {"name": name, "value": secret},
+            }
+        ],
+    }
+
+    page = await snapshot(FakeTab(payload), redaction_policy=RedactionPolicy(field_mode="redacted"))
+
+    assert page["nodes"][0]["text"] == "[REDACTED]"
+    assert page["nodes"][0]["attrs"]["value"] == "[REDACTED]"
+
+
+@pytest.mark.asyncio
+async def test_snapshot_evaluate_error_does_not_chain_raw_secret() -> None:
+    """Проверяет безопасное сообщение и отсутствие сырого контекста исключения."""
+    secret = "cdp-secret"
+
+    class BrokenTab:
+        async def evaluate(self, script: str) -> object:
+            raise RuntimeError(f"CDP token={secret}")
+
+    with pytest.raises(InspectionError) as exc_info:
+        await snapshot(BrokenTab())
+
+    assert "CDP" in str(exc_info.value)
+    assert "token=[REDACTED]" in str(exc_info.value)
+    assert exc_info.value.__context__ is None
+    rendered = "".join(traceback.format_exception(exc_info.value))
+    assert secret not in rendered
+
+
+@pytest.mark.asyncio
+async def test_find_matches_raw_values_before_redaction() -> None:
+    """Проверяет, что поиск использует исходное значение, а результат безопасен."""
+    hidden = await find(FakeTab(SECRET_PAYLOAD), text="password-secret")
+    assert len(hidden) == 1
+    assert hidden[0]["text"] == "[HIDDEN]"
+    assert hidden[0]["attrs"]["value"] == "[HIDDEN]"
+
+    redacted = await find(
+        FakeTab(SECRET_PAYLOAD),
+        text="ordinary-value",
+        redaction_policy=RedactionPolicy(field_mode="redacted"),
+    )
+    assert len(redacted) == 1
+    assert redacted[0]["text"] == "ordinary-value"
+
+    exposed = await find(
+        FakeTab(SECRET_PAYLOAD),
+        text="api-secret",
+        redaction_policy=RedactionPolicy(field_mode="all"),
+    )
+    assert len(exposed) == 1
+    assert exposed[0]["text"] == "api-secret"
 
 
 @pytest.mark.asyncio
@@ -661,7 +913,9 @@ def test_collect_js_returns_semantic_snapshot() -> None:
       makeEl('input', {{ attrs: {{ placeholder: 'Почта', type: 'email' }} }}),
       makeEl('input', {{ attrs: {{ type: 'hidden', name: 'csrf' }} }}),
       makeEl('button', {{ text: 'Скрытая', hidden: true }}),
-      makeEl('iframe', {{ attrs: {{ src: 'https://widget.example.com', title: 'Виджет' }} }})
+      makeEl('iframe', {{ attrs: {{ src: 'https://widget.example.com', title: 'Виджет' }} }}),
+      makeEl('div', {{ text: 'Редактируемый', attrs: {{ contenteditable: 'true' }} }}),
+      makeEl('svg', {{ attrs: {{ 'data-bs-overlay': 'virtual-cursor' }} }})
     ];
 
     global.window = {{
@@ -683,19 +937,23 @@ def test_collect_js_returns_semantic_snapshot() -> None:
     assert.deepStrictEqual(page.viewport, {{ width: 1280, height: 720, scrollX: 0, scrollY: 5 }});
     assert.deepStrictEqual(
       page.nodes.map((n) => n.role),
-      ['button', 'link', 'textbox', 'iframe']
+      ['button', 'link', 'textbox', 'iframe', 'div']
     );
     assert.strictEqual(page.nodes[0].name, 'Войти');
     assert.strictEqual(page.nodes[0].selector, '#login');
     assert.deepStrictEqual(page.nodes[0].box, [10, 20, 100, 30]);
     assert.strictEqual(page.nodes[2].name, 'Почта');
     assert.strictEqual(page.nodes[3].name, 'Виджет');
+    assert.strictEqual(page.nodes[4].attrs.contenteditable, 'true');
     assert.strictEqual(page.truncated, false);
-    assert.strictEqual(page.total, 4);
+    assert.strictEqual(page.total, 5);
+
+    const withHidden = collect({{ includeHidden: true, maxNodes: 10, textLimit: 50 }});
+    assert(!withHidden.nodes.some((node) => node.tag === 'svg'));
 
     const limited = collect({{ maxNodes: 2 }});
     assert.strictEqual(limited.nodes.length, 2);
-    assert.strictEqual(limited.total, 4);
+    assert.strictEqual(limited.total, 5);
     assert.strictEqual(limited.truncated, true);
     console.log('INSPECT_JS_PASSED');
     """

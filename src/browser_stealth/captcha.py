@@ -224,6 +224,35 @@ async def detect_hh_captcha(
     }
 
 
+detect_image_captcha = detect_hh_captcha
+"""Универсальный алиас :func:`detect_hh_captcha` для обнаружения графической капчи."""
+
+
+async def verify_captcha_key(
+    tab: Any,
+    expected_key: str,
+    *,
+    selectors: Sequence[str] | None = None,
+    timeout: float = 3.0,
+) -> bool:
+    """Проверяет, что на странице отображается капча с тем же ``captcha_key``.
+
+    Args:
+        tab: Вкладка nodriver или совместимый объект с ``evaluate``.
+        expected_key: Ожидаемое значение query-параметра ``key`` у изображения капчи.
+        selectors: Дополнительные CSS-селекторы изображения капчи.
+        timeout: Таймаут чтения DOM в секундах.
+
+    Returns:
+        True, если капча найдена и её ``captcha_key`` совпадает с ``expected_key``.
+    """
+    normalized = expected_key.strip()
+    if not normalized:
+        return False
+    status = await detect_hh_captcha(tab, selectors=selectors, timeout=timeout)
+    return bool(status.get("found") and str(status.get("captcha_key") or "").strip() == normalized)
+
+
 async def captcha_snapshot(
     tab: Any,
     *,
@@ -289,12 +318,15 @@ async def wait_for_manual_captcha_resolution(
     poll_interval: float = 1.0,
     on_status: Callable[[dict[str, Any]], Any] | None = None,
     selectors: Sequence[str] | None = None,
+    expected_captcha_key: str | None = None,
+    stop_on_key_change: bool = False,
 ) -> bool:
     """Ждёт, пока пользователь решит капчу вручную.
 
     Функция опрашивает DOM и возвращает ``True``, когда капча исчезла или
     изображение перестало отображаться. Колбэк ``on_status`` может быть sync или
-    async и получает текущий статус с прошедшим временем.
+    async и получает текущий статус с прошедшим временем и признаком смены
+    ``captcha_key``.
 
     Args:
         tab: Вкладка nodriver.
@@ -302,6 +334,10 @@ async def wait_for_manual_captcha_resolution(
         poll_interval: Интервал опроса DOM в секундах.
         on_status: Необязательный колбэк статуса для UI/бота.
         selectors: Дополнительные CSS-селекторы капчи.
+        expected_captcha_key: Ожидаемый исходный ``captcha_key``; если не задан,
+            фиксируется по первому непустому ключу в ходе опроса.
+        stop_on_key_change: Если True, прерывает ожидание и возвращает False
+            при смене ``captcha_key``.
 
     Returns:
         True, если капча решена до таймаута, иначе False.
@@ -309,11 +345,19 @@ async def wait_for_manual_captcha_resolution(
     if tab is None or timeout <= 0:
         return False
     started = time.monotonic()
+    initial_key = expected_captcha_key.strip() if isinstance(expected_captcha_key, str) else ""
     while True:
         status = await detect_hh_captcha(tab, selectors=selectors)
+        current_key = str(status.get("captcha_key") or "").strip()
+        if not initial_key and current_key:
+            initial_key = current_key
+        key_changed = bool(initial_key and current_key and current_key != initial_key)
+
         elapsed = round(time.monotonic() - started, 2)
         status["elapsed"] = elapsed
         status["remaining"] = max(0.0, round(timeout - elapsed, 2))
+        status["initial_captcha_key"] = initial_key
+        status["key_changed"] = key_changed
         if callable(on_status):
             try:
                 callback_result = on_status(status)
@@ -325,6 +369,13 @@ async def wait_for_manual_captcha_resolution(
         if not status.get("found"):
             logger.info("Капча решена вручную за %.1f с", elapsed)
             return True
+        if stop_on_key_change and key_changed:
+            logger.warning(
+                "Ключ капчи изменился (%s -> %s), ожидание прервано",
+                initial_key,
+                current_key,
+            )
+            return False
         if elapsed >= timeout:
             logger.warning("Ручное решение капчи не завершено за %.1f с", timeout)
             return False
@@ -337,7 +388,9 @@ __all__ = [
     "captcha_snapshot",
     "capture_captcha_snapshot",
     "detect_hh_captcha",
+    "detect_image_captcha",
     "extract_captcha_key",
     "save_captcha_snapshot",
+    "verify_captcha_key",
     "wait_for_manual_captcha_resolution",
 ]

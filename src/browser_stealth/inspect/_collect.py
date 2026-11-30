@@ -14,6 +14,7 @@ import json
 from typing import Any
 
 from browser_stealth.exceptions import InspectionError
+from browser_stealth.redaction import safe_message
 
 _JS_COLLECT = r"""
 (function(cfg) {
@@ -23,18 +24,26 @@ _JS_COLLECT = r"""
   var textLimit = options.textLimit || 120;
   var selector = options.selector || [
     'a[href]', 'button', 'input', 'select', 'textarea', 'summary', 'label',
-    '[role]', '[onclick]', '[contenteditable="true"]', 'iframe[src]',
+    '[role]', '[onclick]', '[contenteditable]:not([contenteditable="false"])', 'iframe[src]',
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6'
   ].join(',');
 
   var attributeNames = [
     'id', 'name', 'type', 'href', 'src', 'placeholder', 'alt', 'title',
     'aria-label', 'role', 'for', 'value', 'autocomplete', 'maxlength',
-    'pattern', 'data-testid', 'data-test', 'data-qa'
+    'pattern', 'data-testid', 'data-test', 'data-qa', 'contenteditable'
   ];
 
   function norm(value) {
     return String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+  }
+
+  function isServiceOverlay(el) {
+    while (el && el.nodeType === 1) {
+      if (el.getAttribute && el.getAttribute('data-bs-overlay') === 'virtual-cursor') return true;
+      el = el.parentElement;
+    }
+    return false;
   }
 
   function cut(value) {
@@ -174,7 +183,7 @@ _JS_COLLECT = r"""
   for (var i = 0; i < candidates.length; i++) {
     var el = candidates[i];
     var tag = String(el.tagName || '').toLowerCase();
-    if (!tag) continue;
+    if (!tag || isServiceOverlay(el)) continue;
 
     var type = String(el.getAttribute('type') || '').toLowerCase();
     if (type === 'hidden') continue;
@@ -317,12 +326,16 @@ async def collect(
         options["selector"] = selector
 
     script = f"({_JS_COLLECT})({json.dumps(options, ensure_ascii=False)})"
+    error: InspectionError | None = None
     try:
         raw = await asyncio.wait_for(evaluate(script), timeout=timeout)
-    except TimeoutError as exc:
-        raise InspectionError(f"Таймаут чтения DOM за {timeout} с.") from exc
+    except TimeoutError:
+        error = InspectionError(f"Таймаут чтения DOM за {timeout} с.")
     except Exception as exc:
-        raise InspectionError(f"Не удалось прочитать DOM страницы: {exc}") from exc
+        error = InspectionError(f"Не удалось прочитать DOM страницы: {safe_message(exc)}")
+
+    if error is not None:
+        raise error
 
     payload = coerce_payload(raw)
     if payload is None:

@@ -1,0 +1,46 @@
+# Changelog 0.5.0
+
+## [0.5.0] - 2026-11-25
+
+### Added
+- Публичная утилита `estimate_typing_duration` в `browser_stealth.humanize`
+  (реэкспортирована из `browser_stealth`) для предрасчёта времени выполнения
+  ввода в секундах.
+- Информационный лог при длительном посимвольном наборе текста
+  (если `paste_threshold is None` и расчётное время превышает 60 с).
+- Опциональный параметр `bounds` (x_min, y_min, x_max, y_max) у генераторов
+  траекторий: `WindMouseGenerator.generate` / `generate_points`,
+  `BezierCurveGenerator.generate`, `TouchGestureGenerator.generate_tap`
+  и `generate_swipe`.
+- Проброс `bounds` в `async_move_mouse`, `async_click`, `move_mouse`,
+  Selenium `click`, `async_touch_tap` и `async_touch_swipe`.
+- Движение мыши стартует из сохранённой позиции `_stealth_mouse_pos`:
+  `async_move_mouse` и Selenium `move_mouse` больше не прыгают из (0, 0),
+  Selenium `move_mouse` обновляет сохранённую позицию после перемещения.
+- Регрессионные тесты траекторий: занос WindMouse в соседний пункт меню,
+  боковой дрейф, заносы Bezier и свайпов, граничные тапы и отрицательные
+  расстояния pinch.
+
+### Changed
+- `TouchGestureGenerator.generate_tap` удерживает микросдвиг внутри `bounds`
+  с отступом 1 px от краёв.
+- `async_move_mouse` с `algorithm="bezier"` передаёт `bounds` в Bezier —
+  раньше ограничение действовало только для WindMouse.
+- Примеры тач-функций в `docs/humanize.md` приведены к актуальным сигнатурам,
+  добавлен пример с `bounds`.
+- Примеры `async_type_text`, `type_text`, `async_click` и `click` в
+  `docs/humanize.md` и `docs/quickstart.md` приведены к реальным параметрам,
+  описаны `bounds` и `estimate_typing_duration`.
+- Модуль ввода текста вынесен в `_typing_actions.py`; публичный API
+  `browser_stealth.humanize` не изменился.
+
+### Fixed
+- Занос WindMouse за пределы целевого элемента при пологом движении
+  и сильном ветре (в замерах 55–74% прогонов) — курсор попадал в соседний
+  пункт компактного меню.
+- Занос Bezier при движении вдоль узкой полосы (43% прогонов при
+  `deviation=0.2`) и свайпов в узкой полосе/колонке (61–79%).
+- Тап на границе элемента: зажим по `bounds` попадал ровно на пиксель
+  `max_x`/`max_y`, принадлежащий соседнему пункту (43–88% прогонов).
+- `TouchGestureGenerator.generate_pinch` теперь отвергает отрицательные
+  расстояния между пальцами (`ValueError`), которые давали перевёрнутый жест.

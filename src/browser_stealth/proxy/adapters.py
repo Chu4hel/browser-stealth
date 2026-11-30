@@ -1,7 +1,9 @@
 """Адаптеры и фабрики конфигурации прокси для Playwright, Selenium и nodriver."""
 
-from collections.abc import AsyncGenerator, Generator
+import inspect
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass
 from typing import Literal
 
 from browser_stealth.proxy.extension import ChromeProxyExtension
@@ -66,6 +68,72 @@ def get_nodriver_proxy_args(
 
     ext = ChromeProxyExtension(cfg, register_lifecycle_cleanup=True)
     return ext.get_chrome_args()
+
+
+@dataclass(slots=True)
+class NodriverProxyResources:
+    """Scoped proxy-ресурсы для managed nodriver-сессии."""
+
+    args: list[str]
+    method: str
+    _cleanup: Callable[[], Awaitable[None] | None]
+    _closed: bool = False
+
+    async def close(self) -> None:
+        """Идемпотентно освобождает proxy-ресурсы."""
+        if self._closed:
+            return
+        self._closed = True
+        result = self._cleanup()
+        if inspect.isawaitable(result):
+            await result
+
+
+async def acquire_nodriver_proxy(
+    proxy: ProxyConfig | str | dict[str, object],
+    mode: Literal["auto", "extension", "tunnel"] = "auto",
+) -> NodriverProxyResources:
+    """Создаёт proxy-ресурсы с явным session-scoped cleanup.
+
+    Args:
+        proxy: Конфигурация прокси.
+        mode: Режим проксирования.
+
+    Returns:
+        Аргументы запуска и владелец ресурсов.
+    """
+    cfg = parse_proxy(proxy)
+    if mode == "tunnel" or (mode == "auto" and cfg.protocol.startswith("socks")):
+        tunnel = AsyncProxyTunnel(cfg)
+        try:
+            await tunnel.start()
+        except BaseException:
+            await tunnel.stop()
+            raise
+        return NodriverProxyResources(
+            args=[tunnel.to_chrome_arg()],
+            method="tunnel",
+            _cleanup=tunnel.stop,
+        )
+
+    if not cfg.has_auth:
+        return NodriverProxyResources(
+            args=[cfg.to_chrome_arg()],
+            method="cli",
+            _cleanup=lambda: None,
+        )
+
+    extension = ChromeProxyExtension(cfg, register_lifecycle_cleanup=False)
+    try:
+        args = extension.get_chrome_args()
+    except BaseException:
+        extension.cleanup()
+        raise
+    return NodriverProxyResources(
+        args=args,
+        method="extension",
+        _cleanup=extension.cleanup,
+    )
 
 
 @contextmanager

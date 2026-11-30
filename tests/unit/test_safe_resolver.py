@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from browser_stealth.humanize.actions import async_scroll_to
-from browser_stealth.humanize.safe_find import (
+from browser_stealth.humanize.page.safe_find import (
     _JS_FIND_BY_TEXT,
     MATCH_ATTRIBUTE,
     async_find_by_text,

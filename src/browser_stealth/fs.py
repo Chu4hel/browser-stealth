@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 from typing import Any, Literal
 
@@ -13,6 +14,18 @@ from chutils.fs import remove_path as _remove_path
 from browser_stealth.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def create_temp_dir(prefix: str = "browser-stealth-") -> Path:
+    """Создаёт уникальный каталог, владелец которого обязан удалить его явно.
+
+    Args:
+        prefix: Префикс имени временного каталога.
+
+    Returns:
+        Путь к созданному каталогу.
+    """
+    return Path(tempfile.mkdtemp(prefix=prefix))
 
 
 def ensure_dir(path: str | Path) -> Path:

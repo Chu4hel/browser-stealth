@@ -6,10 +6,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
 from pytest_mock import MockerFixture
 
 from browser_stealth.launchers import _cdp_discovery
 from browser_stealth.launchers._cdp_discovery import (
+    CDPEndpoint,
     discover_active_cdp_endpoint,
     verify_cdp_endpoint,
 )
@@ -189,3 +191,51 @@ def test_windows_process_scan_parses_powershell_json(mocker: MockerFixture) -> N
         "chrome --remote-debugging-port=9222"
     ]
     assert "Win32_Process" in run.call_args.args[0][-1]
+
+
+def test_process_scan_parses_dynamic_debug_port() -> None:
+    """Порт 0 означает динамический порт из DevToolsActivePort."""
+    command = f'chrome --remote-debugging-port=0 --user-data-dir="{Path("profile").resolve()}"'
+
+    assert _cdp_discovery._parse_process_command_line(command) == (
+        "127.0.0.1",
+        0,
+        str(Path("profile").resolve()),
+    )
+
+
+@pytest.mark.parametrize(
+    ("process_dir_name", "expected_status"),
+    [("profile", "found"), ("other", "uncertain")],
+)
+def test_managed_discovery_verifies_dynamic_port_by_profile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    process_dir_name: str,
+    expected_status: str,
+) -> None:
+    """Динамический порт подтверждается только процессом того же профиля."""
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    (profile / "DevToolsActivePort").write_text("9222\n", encoding="utf-8")
+    endpoint = CDPEndpoint(host="127.0.0.1", port=9222, verified=True)
+    monkeypatch.setattr(
+        "browser_stealth.launchers._cdp_discovery.inspect_cdp_endpoint",
+        lambda *_args, **_kwargs: endpoint,
+    )
+    monkeypatch.setattr(
+        "browser_stealth.launchers._cdp_discovery._iter_process_command_lines",
+        lambda: [
+            f'chrome --remote-debugging-port=0 --user-data-dir="{tmp_path / process_dir_name}"'
+        ],
+    )
+    monkeypatch.setattr(
+        "browser_stealth.launchers._cdp_discovery.is_profile_locked",
+        lambda _path: False,
+    )
+
+    result = _cdp_discovery.discover_cdp_connection(profile)
+
+    assert result.status == expected_status
+    assert result.endpoint is not None
+    assert result.endpoint.profile_verified is (expected_status == "found")

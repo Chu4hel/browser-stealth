@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from browser_stealth.dto import PageNodeInfo, PageSnapshot
 from browser_stealth.inspect._collect import collect
 from browser_stealth.inspect._nodes import normalize_node
+from browser_stealth.inspect._redact import redact_node
+from browser_stealth.redaction import RedactionPolicy
 
 DEFAULT_LIMIT = 10
 """Максимальное число совпадений по умолчанию."""
@@ -60,6 +63,7 @@ async def find(
     include_hidden: bool = False,
     max_nodes: int = 200,
     timeout: float = 10.0,
+    redaction_policy: RedactionPolicy | None = None,
 ) -> list[dict[str, Any]]:
     """Ищет элементы страницы и возвращает их описания с CSS-селекторами.
 
@@ -77,6 +81,8 @@ async def find(
         include_hidden: Включать ли невидимые элементы.
         max_nodes: Максимальное число просматриваемых узлов.
         timeout: Таймаут чтения DOM в секундах.
+        redaction_policy: Политика безопасности данных; по умолчанию значения
+            полей скрыты, а URL и распознанные секреты редактируются.
 
     Returns:
         Список описаний подходящих элементов (может быть пустым).
@@ -113,10 +119,56 @@ async def find(
             node = normalize_node(raw)
             if node is None or not _matches(node, text=text, exact=exact, role=role):
                 continue
-            matches.append(node)
+            matches.append(redact_node(node, policy=redaction_policy))
             if len(matches) >= limit:
                 break
     return matches
 
 
-__all__ = ["DEFAULT_LIMIT", "find"]
+async def find_typed(
+    tab: Any,
+    *,
+    text: str | None = None,
+    role: str | None = None,
+    selector: str | None = None,
+    exact: bool = False,
+    limit: int = DEFAULT_LIMIT,
+    include_hidden: bool = False,
+    max_nodes: int = 200,
+    timeout: float = 10.0,
+    redaction_policy: RedactionPolicy | None = None,
+) -> tuple[PageNodeInfo, ...]:
+    """Типизированный поиск узлов страницы с возвратом кортежа PageNodeInfo.
+
+    Args:
+        tab: Вкладка или страница с корутинным методом ``evaluate``.
+        text: Подстрока имени или текста элемента; None — без фильтра.
+        role: Роль элемента.
+        selector: CSS-селектор, ограничивающий область поиска.
+        exact: Требовать ли полное совпадение текста.
+        limit: Максимальное число совпадений.
+        include_hidden: Включать ли невидимые элементы.
+        max_nodes: Максимальное число просматриваемых узлов.
+        timeout: Таймаут чтения DOM в секундах.
+        redaction_policy: Политика безопасности данных.
+
+    Returns:
+        Кортеж типизированных узлов ``PageNodeInfo``.
+    """
+    raw = await find(
+        tab,
+        text=text,
+        role=role,
+        selector=selector,
+        exact=exact,
+        limit=limit,
+        include_hidden=include_hidden,
+        max_nodes=max_nodes,
+        timeout=timeout,
+        redaction_policy=redaction_policy,
+    )
+    snap = PageSnapshot.from_raw_dict({"nodes": raw})
+    return snap.nodes
+
+
+__all__ = ["DEFAULT_LIMIT", "find", "find_typed"]

@@ -12,26 +12,27 @@
 * **Инерция и максимальный шаг (`max_step`):** Ограничение максимальной скорости перемещения.
 * **Зона замедления (`target_area`):** Физиологическое притормаживание кисти при приближении к элементу.
 
-```python
-from browser_stealth.humanize.math_utils import WindMouseGenerator
+--8<-- "examples/humanize_windmouse.py"
 
-generator = WindMouseGenerator(
-    gravity=9.0,
-    wind=3.0,
-    max_step=12.0,
-    target_area=8.0,
-)
+Параметр `bounds` пробрасывают `async_move_mouse`, `async_click`,
+Selenium `move_mouse` и `click`, поэтому защита работает и на уровне готовых
+действий.
 
-# Генерация точек траектории с задержками между ними
-start = (100, 100)
-end = (800, 500)
-trajectory = generator.generate(start, end)
+### Проверка перекрытия перед кликом
 
-for x, y, delay in trajectory:
-    # x, y - экранные координаты
-    # delay - микропауза перед следующим шагом (в секундах)
-    pass
-```
+`async_click` поддерживает opt-in hit-test через `document.elementFromPoint`.
+Проверка выполняется после перемещения курсора и паузы, непосредственно перед
+физическим нажатием. Цель считается доступной, если верхний элемент — это
+`selector` или его потомок.
+
+--8<-- "examples/humanize_hit_test.py"
+
+При `on_intercept="raise"` отказ поднимает `ClickInterceptedError`, а результат
+доступен в `exc.result`. Статусы отказа: `intercepted`, `target_not_found` и
+`outside_viewport`. При включённом hit-test selector обязателен даже вместе с
+явными `x/y`. Курсор к моменту отказа уже может быть перемещён, но mouse-события
+нажатия не отправляются. Ошибки `evaluate` не подавляются; retry, прокрутка и
+закрытие overlay остаются на стороне вызывающего кода.
 
 ---
 
@@ -39,12 +40,7 @@ for x, y, delay in trajectory:
 
 Альтернативный генератор гладких сглаженных кривых с динамическим разбросом контрольных точек.
 
-```python
-from browser_stealth.humanize.math_utils import BezierCurveGenerator
-
-bezier = BezierCurveGenerator(deviation=50, num_points=35)
-points = bezier.generate((50, 50), (600, 400))
-```
+--8<-- "examples/humanize_bezier.py"
 
 ---
 
@@ -55,18 +51,15 @@ points = bezier.generate((50, 50), (600, 400))
 * Случайные опечатки на соседних клавишах раскладки клавиатуры (`KeyboardTypoGenerator`).
 * Естественная реакция на опечатку: пауза осознания, стирание клавишей `Backspace` и ввод верного символа.
 
-```python
-from browser_stealth.humanize.actions import async_type_text
+--8<-- "examples/humanize_typing.py"
 
-# Асинхронный набор текста в Playwright / nodriver
-await async_type_text(
-    target=page,
-    selector="input[name='q']",
-    text="Купить авиабилеты онлайн",
-    with_typos=True,
-    typo_chance=0.08,
-)
-```
+Заранее оценить время ввода позволяет `estimate_typing_duration()` — её удобно
+использовать для расчёта внешних таймаутов:
+
+--8<-- "examples/humanize_typing_duration.py"
+
+Если `paste_threshold=None` и расчётное время посимвольного набора превышает
+60 секунд, библиотека пишет информационное сообщение в лог.
 
 ---
 
@@ -76,15 +69,7 @@ await async_type_text(
 * `async_touch_tap` — тап пальцем с учетом пятна контакта и микросмещения.
 * `async_touch_swipe` — свайп по экрану с ускорением и замедлением (инерция тачпада).
 
-```python
-from browser_stealth.humanize.actions import async_touch_swipe, async_touch_tap
-
-# Тап пальцем по экрану
-await async_touch_tap(page, (200, 450))
-
-# Свайп снизу вверх (скролл ленты)
-await async_touch_swipe(page, start=(250, 700), end=(250, 200), duration=0.6)
-```
+--8<-- "examples/humanize_touch.py"
 
 ---
 
@@ -95,15 +80,7 @@ await async_touch_swipe(page, start=(250, 700), end=(250, 200), duration=0.6)
 функция берёт нативный setter из прототипа, отправляет `beforeinput` с
 `insertFromPaste`, затем `input` и `change`.
 
-```python
-from browser_stealth import async_safe_insert_text, async_type_text
-
-await async_safe_insert_text(tab, "textarea[name='answer']", "Текст ответа")
-
-# Для обычного набора оставьте react_fallback=True (по умолчанию),
-# чтобы после ввода выполнялась DOM-сверка controlled input.
-await async_type_text(tab, "input[name='email']", "user@example.com")
-```
+--8<-- "examples/humanize_controlled_inputs.py"
 
 `react_fallback=False` отключает финальную DOM-сверку и оставляет только
 посимвольный ввод.
@@ -116,11 +93,103 @@ await async_type_text(tab, "input[name='email']", "user@example.com")
 3. Плавное наведение курсора через `WindMouseGenerator`.
 4. Естественный клик и подтверждение прохождения проверки (`is_cf_turnstile_solved`).
 
-```python
-from browser_stealth.humanize.turnstile import solve_cf_turnstile
+--8<-- "examples/humanize_turnstile.py"
 
-# Решение Turnstile на странице
-solved = await solve_cf_turnstile(page, timeout=15.0)
-if solved:
-    print("Turnstile успешно пройден!")
-```
+---
+
+## 7. Программный курсор внутри страницы (`VirtualCursor`)
+
+`VirtualCursor` рисует SVG-стрелку и короткий след последних позиций прямо в
+веб-странице. Он не перемещает системный указатель, не создаёт mouse-события и
+не перехватывает реальные клики: корневой SVG имеет `pointer-events: none`.
+Overlay работает в headed и headless Chromium; в headless его видно на скриншотах,
+в screencast и через DOM.
+
+Поддерживаются async Playwright `Page` и nodriver `Tab`. Объекты Camoufox с
+Playwright API работают автоматически. Selenium и WebDriver BiDi пока не
+поддерживаются.
+
+### Playwright
+
+--8<-- "examples/humanize_virtual_cursor_playwright.py"
+
+### nodriver
+
+--8<-- "examples/humanize_virtual_cursor_nodriver.py"
+
+### API и координаты
+
+* `install()` регистрирует создание overlay для новых документов и сразу
+  применяет его к текущему. Повторный вызов идемпотентен и переносит последнее
+  состояние Python-объекта в документ.
+* `move_to(x, y)` задаёт конечные CSS-пиксели viewport; кончик стрелки находится
+  в `(x, y)`. В скрытом состоянии позиция меняется, но видимый след не растёт.
+* `show()` / `hide()` управляют видимостью без изменения позиции и очищают старый
+  след.
+* `remove()` удаляет overlay и запрещает его создание в будущих документах.
+  Метод идемпотентен и терминален; `async with` вызывает его автоматически.
+* `trail_length` — целое число от 2 до 100. `bool`, нечисловые координаты, `NaN`
+  и бесконечности отклоняются. Каждый браузерный вызов ограничен `timeout`,
+  по умолчанию 5 секунд.
+
+После navigation/reload preload сначала создаёт курсор с начальными параметрами
+конструктора; следующий вызов API применяет последнее сохранённое состояние.
+В одном документе допустим один активный курсор. Второй handle получает
+`RuntimeError`, а удалённый страницей узел восстанавливается следующим вызовом.
+
+Плавное движение не встроено: вызывающий код может последовательно передавать
+точки из `WindMouseGenerator` или `BezierCurveGenerator`, а overlay будет
+отображать их и формировать след.
+
+### Ограничения
+
+Overlay создаётся только в верхнем документе, без дублирования в iframe.
+Playwright не умеет удалять init scripts, поэтому cleanup оставляет безвредный
+token-bound tombstone до закрытия страницы. В nodriver `ScriptIdentifier`
+удаляется при той же CDP-сессии; после её смены используется token-bound
+tombstone, и исходный preload может остаться неактивным до закрытия вкладки.
+
+Это обычный DOM/SVG, а не маскировка: страница может обнаружить маркер
+`data-bs-overlay="virtual-cursor"`, mutation или стили и удалить узел. Скрыть
+overlay от страницы нельзя. `inspect.snapshot()` и `inspect.find()` исключают
+служебный курсор из семантических результатов, но скриншоты его сохраняют.
+
+---
+
+## 8. Строгие локаторы и действия (`LocatorSpec`, `human_*`)
+
+Для безопасного и предсказуемого взаимодействия используйте типизированные
+локаторы [`LocatorSpec`](api.md) и строгие действия `human_click`, `human_type`,
+`human_hover`, `human_drag`, `human_scroll_to`. Они проверяют уникальность
+кандидата, поддерживают контролируемый healing, явные `FrameSpec` и возвращают
+структурированный `ActionResult` без раскрытия чувствительных данных.
+
+--8<-- "examples/humanize_locators.py"
+
+### Поиск через `VisionProvider`
+
+При передаче `VisualQuery` резолвер снимает viewport, вызывает явный
+`VisionProvider` в пределах общего deadline и подтверждает центр совпадения
+через DOM hit-test:
+
+--8<-- "examples/humanize_vision.py"
+
+---
+
+## 9. Ожидание готовности SPA-страницы (`wait_for_page_ready`)
+
+`wait_for_page_ready()` поллит `document.readyState`, наличие непустого `document.body`, появление хотя бы одного из `expected_selectors` и при `check_anti_bot=True` периодически проверяет антибот-челленджи (включая Cloudflare Turnstile и image-капчи):
+
+--8<-- "examples/humanize_page_ready.py"
+
+Возвращаемая модель `PageReadyResult` поддерживает приведение к `bool` (`if await wait_for_page_ready(...):`) и содержит поля `ready`, `ready_state`, `has_body`, `matched_selector`, `anti_bot_detected`, `anti_bot_kind`, `timed_out`, `elapsed_ms`. Параметры `raise_on_timeout=True` и `raise_on_anti_bot=True` позволяют сразу прерывать ожидание исключением (`BrowserSessionTimeoutError` / `BrowserStealthError`).
+
+---
+
+## 10. Декларативное закрытие фоновых оверлеев (`dismiss_overlays`)
+
+`dismiss_overlays()` (алиас `async_dismiss_overlays`) безопасно закрывает мешающие промо-окна, cookie-баннеры и модальные оверлеи на страницах Playwright и nodriver, не затрагивая защищённые целевые формы:
+
+--8<-- "examples/humanize_overlays.py"
+
+Сначала функция ищет кнопки закрытия по селекторам (`close_selectors`) и тексту (`close_texts`), а при отсутствии защищённых форм может использовать клик по безопасному краю backdrop или клавишу `Escape`. Результат возвращается в модели `OverlayDismissResult`.

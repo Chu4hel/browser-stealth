@@ -147,6 +147,30 @@ def test_check_proxy_failure() -> None:
         assert "timed out" in (res.error or "")
 
 
+def test_check_proxy_failure_redacts_credentials() -> None:
+    """Проверяет, что network error не раскрывает proxy credentials."""
+    secret = "pool-secret"
+    proxy = ProxyConfig(
+        host="proxy.example",
+        port=8080,
+        protocol="http",
+        username="user",
+        password=secret,
+    )
+
+    with patch("urllib.request.build_opener") as mock_opener:
+        mock_instance = MagicMock()
+        mock_instance.open.side_effect = RuntimeError(f"token={secret}")
+        mock_opener.return_value = mock_instance
+
+        res = check_proxy(proxy, timeout=1.0)
+
+    assert not res.is_alive
+    assert res.error is not None
+    assert secret not in res.error
+    assert "token=[REDACTED]" in res.error
+
+
 @pytest.mark.asyncio
 async def test_check_proxy_async() -> None:
     """Проверяет асинхронную проверку прокси."""
