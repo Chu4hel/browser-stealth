@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import os
 import re
 import subprocess
 import symtable
@@ -254,12 +255,17 @@ def test_runnable_examples_have_no_undefined_globals(name: str) -> None:
 
 @pytest.mark.parametrize("name", sorted(RUNNABLE_EXAMPLES))
 def test_runnable_example_executes_in_isolated_cwd(name: str, tmp_path: Path) -> None:
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     completed = subprocess.run(
         [sys.executable, str(EXAMPLES_DIR / name)],
         cwd=tmp_path,
+        env=env,
         timeout=30,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
