@@ -146,6 +146,18 @@ class InMemoryTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         )
 
     async def enqueue(self, job: Job[Any]) -> bool:
+        """Добавляет задание в память очереди.
+
+        Args:
+            job: Задание для постановки в очередь.
+
+        Returns:
+            True, если задание добавлено; False при дедупликации.
+
+        Raises:
+            QueueFullError: Если достигнут лимит активных заданий `_max_pending`.
+            ValueError: Если задание с таким `job_id` уже существует.
+        """
         raw = encode_job(job)
         decoded = decode_job(raw)
         async with self._lock:
@@ -176,6 +188,11 @@ class InMemoryTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         return await self.enqueue(job)
 
     async def claim(self) -> ClaimedJob[Any] | None:
+        """Атомарно захватывает готовое задание из памяти.
+
+        Returns:
+            Захваченное задание с lease и fencing-токеном или None, если готовых нет.
+        """
         async with self._lock:
             now = time.time()
             self._recover(now)
@@ -199,6 +216,14 @@ class InMemoryTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         return await self.claim()
 
     async def heartbeat(self, claim: ClaimedJob[Any]) -> bool:
+        """Продлевает lease активного захвата.
+
+        Args:
+            claim: Активный захват задания.
+
+        Returns:
+            True, если lease продлён; False при несовпадении токена или истечении lease.
+        """
         async with self._lock:
             record = self._owned(claim, time.time())
             if record is None:
@@ -207,6 +232,14 @@ class InMemoryTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
             return True
 
     async def ack(self, claim: ClaimedJob[Any]) -> bool:
+        """Подтверждает успешное выполнение задания.
+
+        Args:
+            claim: Активный захват задания.
+
+        Returns:
+            True, если задание завершено; False при устаревшем fencing-токене.
+        """
         async with self._lock:
             record = self._owned(claim, time.time())
             if record is None:
@@ -230,6 +263,17 @@ class InMemoryTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         *,
         retryable: bool = True,
     ) -> bool:
+        """Регистрирует ошибку выполнения и планирует retry или dead-letter.
+
+        Args:
+            claim: Активный захват задания.
+            error: Текст сообщения об ошибке.
+            retry_at: Unix-время следующей попытки; None — немедленно.
+            retryable: Разрешён ли повтор при наличии оставшихся попыток.
+
+        Returns:
+            True, если состояние задания обновлено; False при несовпадении токена.
+        """
         message = safe_error(error)
         async with self._lock:
             record = self._owned(claim, time.time())
@@ -253,6 +297,15 @@ class InMemoryTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         return await self.nack(claim, error)
 
     async def release(self, claim: ClaimedJob[Any], retry_at: float | None = None) -> bool:
+        """Освобождает lease без расходования попытки.
+
+        Args:
+            claim: Активный захват задания.
+            retry_at: Unix-время возврата в готовность; None — немедленно.
+
+        Returns:
+            True, если lease освобождён; False при несовпадении токена.
+        """
         async with self._lock:
             record = self._owned(claim, time.time())
             if record is None:
@@ -265,6 +318,11 @@ class InMemoryTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
             return True
 
     async def size(self) -> int:
+        """Возвращает число незавершённых заданий.
+
+        Returns:
+            Количество заданий в статусах `pending` или `processing`.
+        """
         async with self._lock:
             now = time.time()
             self._recover(now)
@@ -275,6 +333,14 @@ class InMemoryTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
             )
 
     async def dead_letters(self, limit: int = 100) -> list[DeadLetter[Any]]:
+        """Возвращает терминально не выполненные задания.
+
+        Args:
+            limit: Максимальное число возвращаемых записей.
+
+        Returns:
+            Список записей dead-letter, отсортированный по времени ошибки.
+        """
         if limit <= 0:
             return []
         async with self._lock:
@@ -293,6 +359,7 @@ class InMemoryTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
             ]
 
     async def clear(self) -> None:
+        """Полностью очищает задания, кэш дедупликации и legacy-захваты."""
         async with self._lock:
             self._records.clear()
             self._legacy_claims.clear()

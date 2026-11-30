@@ -85,18 +85,42 @@ class LegacyQueueAdapter(Generic[T]):
         raise NotImplementedError
 
     async def push(self, task: ScrapingTask) -> bool:
+        """Добавляет задачу в очередь (legacy-адаптер).
+
+        Args:
+            task: Задача скрапинга для постановки в очередь.
+
+        Returns:
+            True, если задача добавлена; False, если задача дедуплицирована.
+        """
         return await self._enqueue_legacy(_task_to_job(task))
 
     async def pop(self) -> ScrapingTask | None:
+        """Извлекает следующую готовую задачу из очереди (legacy-адаптер).
+
+        Returns:
+            Экземпляр `ScrapingTask` или None, если готовых задач нет.
+        """
         claim = await self._claim_legacy()
         return self._remember(claim) if claim is not None else None
 
     async def complete(self, task: ScrapingTask) -> None:
+        """Подтверждает успешное выполнение задачи (legacy-адаптер).
+
+        Args:
+            task: Выполненная задача скрапинга.
+        """
         claim = self._take(task)
         if claim is not None:
             await self._ack_legacy(claim)
 
     async def fail(self, task: ScrapingTask, error: str) -> None:
+        """Регистрирует ошибку выполнения задачи (legacy-адаптер).
+
+        Args:
+            task: Задача скрапинга, завершившаяся с ошибкой.
+            error: Текст сообщения об ошибке.
+        """
         claim = self._take(task)
         if claim is not None and await self._nack_legacy(claim, error):
             task.attempts = claim.attempt

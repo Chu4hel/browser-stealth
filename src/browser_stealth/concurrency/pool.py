@@ -296,7 +296,11 @@ class WorkerPool:
         self._workers.clear()
 
     async def run_until_complete(self, poll_interval: float = 0.05) -> None:
-        """Запускает пул до опустошения очереди и завершения обработок."""
+        """Запускает пул до опустошения очереди и завершения обработок.
+
+        Args:
+            poll_interval: Интервал опроса состояния очереди в секундах.
+        """
         await self.start()
         try:
             while True:
@@ -333,11 +337,19 @@ TWorker = TypeVar("TWorker")
 
 
 class _WorkerLock(asyncio.Lock):
+    """Асинхронный lock воркера с колбэком при освобождении."""
+
     def __init__(self, on_release: Callable[[], None]) -> None:
+        """Инициализирует lock воркера.
+
+        Args:
+            on_release: Колбэк, вызываемый после освобождения блокировки.
+        """
         super().__init__()
         self._on_release = on_release
 
     def release(self) -> None:
+        """Освобождает блокировку и уведомляет пул через колбэк."""
         super().release()
         self._on_release()
 
@@ -422,7 +434,14 @@ class BrowserProcessPool(Generic[TKey, TWorker]):
         self._max_parallel_workers = max(1, value)
 
     def get_worker_lock(self, key: TKey) -> asyncio.Lock:
-        """Возвращает индивидуальный lock воркера."""
+        """Возвращает индивидуальный lock воркера.
+
+        Args:
+            key: Идентификатор воркера.
+
+        Returns:
+            Экземпляр `asyncio.Lock` для указанного воркера.
+        """
         if key not in self._worker_locks:
             self._worker_locks[key] = _WorkerLock(self._schedule_condition_notify)
         return self._worker_locks[key]
@@ -437,12 +456,23 @@ class BrowserProcessPool(Generic[TKey, TWorker]):
             self._condition.notify_all()
 
     def is_worker_busy(self, key: TKey) -> bool:
-        """Проверяет, захвачен ли индивидуальный lock."""
+        """Проверяет, захвачен ли индивидуальный lock.
+
+        Args:
+            key: Идентификатор воркера.
+
+        Returns:
+            True, если lock воркера в данный момент занят; иначе False.
+        """
         lock = self._worker_locks.get(key)
         return lock.locked() if lock is not None else False
 
     def touch_worker(self, key: TKey) -> None:
-        """Обновляет метку последнего использования."""
+        """Обновляет метку последнего использования.
+
+        Args:
+            key: Идентификатор воркера.
+        """
         self._worker_last_used[key] = time.time()
 
     def _has_capacity(self) -> bool:
@@ -452,7 +482,18 @@ class BrowserProcessPool(Generic[TKey, TWorker]):
         )
 
     async def get_or_create_worker(self, key: TKey) -> TWorker:
-        """Возвращает воркера или ждёт bounded-слот для его создания."""
+        """Возвращает воркера или ждёт bounded-слот для его создания.
+
+        Args:
+            key: Идентификатор запрашиваемого воркера.
+
+        Returns:
+            Готовый к работе экземпляр воркера.
+
+        Raises:
+            BulkheadLimitExceeded: Если пул закрыт, очередь ожидания переполнена
+                или истёк таймаут ожидания слота.
+        """
         loop = asyncio.get_running_loop()
         deadline = None if self._acquire_timeout is None else loop.time() + self._acquire_timeout
         factory_waiter = False
@@ -559,7 +600,14 @@ class BrowserProcessPool(Generic[TKey, TWorker]):
         return victim
 
     async def evict_lru_worker(self, exclude_key: TKey | None = None) -> TKey | None:
-        """Вытесняет наименее недавно использованный свободный воркер."""
+        """Вытесняет наименее недавно использованный свободный воркер.
+
+        Args:
+            exclude_key: Ключ воркера, который нельзя вытеснять.
+
+        Returns:
+            Ключ вытесненного воркера или None, если подходящих нет.
+        """
         async with self._condition:
             return await self._evict_lru_locked(exclude_key)
 
@@ -586,7 +634,14 @@ class BrowserProcessPool(Generic[TKey, TWorker]):
         return True
 
     async def close_worker(self, key: TKey) -> bool:
-        """Закрывает свободный воркер и уведомдает ожидающих."""
+        """Закрывает свободный воркер и уведомляет ожидающих.
+
+        Args:
+            key: Идентификатор закрываемого воркера.
+
+        Returns:
+            True, если воркер найден и закрыт; False, если он занят или отсутствует.
+        """
         async with self._condition:
             if self.is_worker_busy(key):
                 return False
@@ -626,7 +681,11 @@ class BrowserProcessPool(Generic[TKey, TWorker]):
         await self._idle_reaper.stop()
 
     async def reap_idle_workers(self) -> int:
-        """Выполняет одну итерацию reaper."""
+        """Выполняет одну итерацию reaper.
+
+        Returns:
+            Количество закрытых простаивающих воркеров.
+        """
         return await self._idle_reaper.reap()
 
 

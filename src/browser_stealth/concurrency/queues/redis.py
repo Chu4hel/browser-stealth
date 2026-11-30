@@ -277,6 +277,18 @@ class RedisTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         return script(keys=self._keys, args=args)
 
     async def enqueue(self, job: Job[Any]) -> bool:
+        """Добавляет задание в Redis-очередь.
+
+        Args:
+            job: Задание для постановки в очередь.
+
+        Returns:
+            True, если задание добавлено; False при дедупликации.
+
+        Raises:
+            QueueFullError: Если достигнут лимит активных заданий `_max_pending`.
+            ValueError: Если задание с таким `job_id` уже существует.
+        """
         raw = encode_job(job)
         try:
             result = await self._run_script(
@@ -303,6 +315,11 @@ class RedisTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         return await self.enqueue(job)
 
     async def claim(self) -> ClaimedJob[Any] | None:
+        """Атомарно захватывает готовое задание из Redis-очереди.
+
+        Returns:
+            Захваченное задание с lease и fencing-токеном или None, если готовых нет.
+        """
         token = str(uuid.uuid4())
         result = await self._run_script(
             self._claim_script,
@@ -330,6 +347,14 @@ class RedisTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         return await self.claim()
 
     async def heartbeat(self, claim: ClaimedJob[Any]) -> bool:
+        """Продлевает lease активного захвата в Redis.
+
+        Args:
+            claim: Активный захват задания.
+
+        Returns:
+            True, если lease продлён; False при несовпадении токена или истечении lease.
+        """
         result = await self._run_script(
             self._heartbeat_script,
             [claim.job.job_id, claim.lease.token, str(self._lease_ttl)],
@@ -337,6 +362,14 @@ class RedisTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         return bool(result)
 
     async def ack(self, claim: ClaimedJob[Any]) -> bool:
+        """Подтверждает успешное выполнение задания в Redis.
+
+        Args:
+            claim: Активный захват задания.
+
+        Returns:
+            True, если задание завершено; False при устаревшем fencing-токене.
+        """
         return await self._finish(claim, "ack")
 
     async def _ack_legacy(self, claim: ClaimedJob[Any]) -> bool:
@@ -350,6 +383,17 @@ class RedisTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         *,
         retryable: bool = True,
     ) -> bool:
+        """Регистрирует ошибку выполнения и планирует retry или dead-letter в Redis.
+
+        Args:
+            claim: Активный захват задания.
+            error: Текст сообщения об ошибке.
+            retry_at: Unix-время следующей попытки; None — немедленно.
+            retryable: Разрешён ли повтор (игнорируется Lua-скриптом Redis).
+
+        Returns:
+            True, если состояние задания обновлено; False при несовпадении токена.
+        """
         del retryable
         return await self._finish(claim, "nack", safe_error(error), retry_at)
 
@@ -357,6 +401,15 @@ class RedisTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         return await self.nack(claim, error)
 
     async def release(self, claim: ClaimedJob[Any], retry_at: float | None = None) -> bool:
+        """Освобождает lease в Redis без расходования попытки.
+
+        Args:
+            claim: Активный захват задания.
+            retry_at: Unix-время возврата в готовность; None — немедленно.
+
+        Returns:
+            True, если lease освобождён; False при несовпадении токена.
+        """
         return await self._finish(claim, "release", retry_at=retry_at)
 
     async def _finish(
@@ -382,6 +435,11 @@ class RedisTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         return finished
 
     async def size(self) -> int:
+        """Возвращает число незавершённых заданий в Redis.
+
+        Returns:
+            Количество заданий в ожидании или обработке.
+        """
         active = await self._run_script(
             self._size_script,
             ["lease истёк", str(self._dedup_ttl)],
@@ -391,6 +449,14 @@ class RedisTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         return size
 
     async def dead_letters(self, limit: int = 100) -> list[DeadLetter[Any]]:
+        """Возвращает терминально не выполненные задания из Redis.
+
+        Args:
+            limit: Максимальное число возвращаемых записей.
+
+        Returns:
+            Список записей dead-letter.
+        """
         if limit <= 0:
             return []
         ids = await self._client.zrange(self._keys[4], 0, limit - 1)
@@ -414,11 +480,13 @@ class RedisTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         return result
 
     async def clear(self) -> None:
+        """Очищает ключи очереди в Redis, legacy-захваты и метрики."""
         await self._run_script(self._clear_script, [self._prefix + "*"])
         self._legacy_claims.clear()
         self.metrics.set_pending_size(0)
 
     async def close(self) -> None:
+        """Закрывает клиентское соединение Redis при наличии `aclose`."""
         close = getattr(self._client, "aclose", None)
         if close is not None:
             await close()

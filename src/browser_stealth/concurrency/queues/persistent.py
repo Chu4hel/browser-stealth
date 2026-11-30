@@ -273,6 +273,18 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
         )
 
     async def enqueue(self, job: Job[Any]) -> bool:
+        """Добавляет задание в SQLite-очередь.
+
+        Args:
+            job: Задание для постановки в очередь.
+
+        Returns:
+            True, если задание добавлено; False при дедупликации.
+
+        Raises:
+            QueueFullError: Если достигнут лимит активных заданий `_max_pending`.
+            ValueError: Если задание с таким `job_id` уже существует.
+        """
         raw = encode_job(job)
         async with self._lock:
             return await asyncio.to_thread(self._enqueue_sync, job, raw)
@@ -343,6 +355,11 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
         return await self.enqueue(job)
 
     async def claim(self) -> ClaimedJob[Any] | None:
+        """Атомарно захватывает готовое задание из SQLite-очереди.
+
+        Returns:
+            Захваченное задание с lease и fencing-токеном или None, если готовых нет.
+        """
         async with self._lock:
             record = await asyncio.to_thread(self._claim_sync)
             return self._claim(record) if record is not None else None
@@ -374,6 +391,14 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
         return cast(sqlite3.Row | None, row)
 
     async def heartbeat(self, claim: ClaimedJob[Any]) -> bool:
+        """Продлевает lease активного захвата в SQLite.
+
+        Args:
+            claim: Активный захват задания.
+
+        Returns:
+            True, если lease продлён; False при несовпадении токена или истечении lease.
+        """
         async with self._lock:
             return await asyncio.to_thread(self._heartbeat_sync, claim)
 
@@ -398,6 +423,14 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
                 raise
 
     async def ack(self, claim: ClaimedJob[Any]) -> bool:
+        """Подтверждает успешное выполнение задания в SQLite.
+
+        Args:
+            claim: Активный захват задания.
+
+        Returns:
+            True, если задание завершено; False при устаревшем fencing-токене.
+        """
         async with self._lock:
             return await asyncio.to_thread(self._ack_sync, claim)
 
@@ -437,6 +470,17 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
         *,
         retryable: bool = True,
     ) -> bool:
+        """Регистрирует ошибку выполнения и планирует retry или dead-letter в SQLite.
+
+        Args:
+            claim: Активный захват задания.
+            error: Текст сообщения об ошибке.
+            retry_at: Unix-время следующей попытки; None — немедленно.
+            retryable: Разрешён ли повтор при наличии оставшихся попыток.
+
+        Returns:
+            True, если состояние задания обновлено; False при несовпадении токена.
+        """
         message = safe_error(error)
         async with self._lock:
             return await asyncio.to_thread(self._nack_sync, claim, message, retry_at, retryable)
@@ -489,6 +533,15 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
         return await self.nack(claim, error)
 
     async def release(self, claim: ClaimedJob[Any], retry_at: float | None = None) -> bool:
+        """Освобождает lease в SQLite без расходования попытки.
+
+        Args:
+            claim: Активный захват задания.
+            retry_at: Unix-время возврата в готовность; None — немедленно.
+
+        Returns:
+            True, если lease освобождён; False при несовпадении токена.
+        """
         async with self._lock:
             return await asyncio.to_thread(self._release_sync, claim, retry_at)
 
@@ -513,6 +566,11 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
                 raise
 
     async def size(self) -> int:
+        """Возвращает число незавершённых заданий в SQLite.
+
+        Returns:
+            Количество заданий в статусах `pending` или `processing`.
+        """
         async with self._lock:
             size = await asyncio.to_thread(self._size_sync)
             self.metrics.set_pending_size(size)
@@ -534,6 +592,14 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
                 raise
 
     async def dead_letters(self, limit: int = 100) -> list[DeadLetter[Any]]:
+        """Возвращает терминально не выполненные задания из SQLite.
+
+        Args:
+            limit: Максимальное число возвращаемых записей.
+
+        Returns:
+            Список записей dead-letter, отсортированный по времени ошибки.
+        """
         if limit <= 0:
             return []
         async with self._lock:
@@ -557,6 +623,7 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
             ]
 
     async def clear(self) -> None:
+        """Полностью очищает таблицы заданий, дедупликации и legacy-захваты."""
         async with self._lock:
             await asyncio.to_thread(self._clear_sync)
             self._legacy_claims.clear()
@@ -574,6 +641,7 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
                 raise
 
     async def close(self) -> None:
+        """Закрывает соединение с базой данных SQLite."""
         async with self._lock:
             await asyncio.to_thread(self._close_sync)
 

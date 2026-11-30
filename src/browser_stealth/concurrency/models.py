@@ -94,7 +94,14 @@ class ScrapingTask:
 
 
 def encode_job(job: Job[Any]) -> str:
-    """Сериализует задание в канонический JSON."""
+    """Сериализует задание в канонический JSON.
+
+    Args:
+        job: Задание для сериализации.
+
+    Returns:
+        Компактная JSON-строка с отсортированными ключами.
+    """
     return json.dumps(
         {
             "job_id": job.job_id,
@@ -112,7 +119,14 @@ def encode_job(job: Job[Any]) -> str:
 
 
 def decode_job(raw: str) -> Job[Any]:
-    """Восстанавливает задание из канонического JSON."""
+    """Восстанавливает задание из канонического JSON.
+
+    Args:
+        raw: JSON-строка, полученная из `encode_job`.
+
+    Returns:
+        Восстановленный экземпляр `Job`.
+    """
     data = json.loads(raw)
     return Job(
         job_id=data["job_id"],
@@ -125,7 +139,15 @@ def decode_job(raw: str) -> Job[Any]:
 
 
 def safe_error(error: str, *, max_length: int = 2048) -> str:
-    """Оставляет только безопасную однострочную часть сообщения об ошибке."""
+    """Оставляет только безопасную однострочную часть сообщения об ошибке.
+
+    Args:
+        error: Исходный текст ошибки (возможно, с traceback и управляющими символами).
+        max_length: Максимальная длина итоговой строки.
+
+    Returns:
+        Очищенная однострочная строка ошибки не длиннее `max_length` символов.
+    """
     message = error.split("Traceback (most recent call last):", 1)[0]
     cleaned = "".join(
         char for char in message if char.isspace() or not unicodedata.category(char).startswith("C")
@@ -135,7 +157,16 @@ def safe_error(error: str, *, max_length: int = 2048) -> str:
 
 
 def retry_delay(base: float, attempt: int, jitter: float = 0.0) -> float:
-    """Вычисляет ограниченную экспоненциальную задержку."""
+    """Вычисляет ограниченную экспоненциальную задержку.
+
+    Args:
+        base: Базовая задержка в секундах.
+        attempt: Номер попытки (начиная с 1).
+        jitter: Коэффициент дополнительного случайного разброса (>= 0.0).
+
+    Returns:
+        Задержка в секундах с учётом экспоненциального роста и jitter.
+    """
     exponent = min(max(attempt - 1, 0), 16)
     multiplier = math.ldexp(1.0, exponent)
     delay = base * multiplier
