@@ -27,7 +27,14 @@ from browser_stealth.session.protocol import SessionOpenRequest
 
 
 def proxy_summary(proxy: ProxyConfig) -> ProxySummary:
-    """Возвращает несекретное представление proxy."""
+    """Возвращает несекретное представление proxy.
+
+    Args:
+        proxy: Конфигурация прокси с возможными учётными данными.
+
+    Returns:
+        Безопасное описание прокси ``ProxySummary`` без секретов.
+    """
     return ProxySummary(
         protocol=proxy.protocol,
         host=proxy.host,
@@ -37,7 +44,15 @@ def proxy_summary(proxy: ProxyConfig) -> ProxySummary:
 
 
 def configured_proxy_status(proxy: ProxyConfig | None, *, method: str) -> ProxyStatus:
-    """Создаёт статус proxy для owned launch."""
+    """Создаёт статус proxy для owned launch.
+
+    Args:
+        proxy: Конфигурация прокси или ``None``.
+        method: Способ применения прокси при запуске браузера.
+
+    Returns:
+        Статус прокси ``ProxyStatus`` для собственной сессии.
+    """
     if proxy is None:
         return ProxyStatus(
             source="none",
@@ -59,7 +74,14 @@ def configured_proxy_status(proxy: ProxyConfig | None, *, method: str) -> ProxyS
 
 
 def inherited_proxy_status(proxy: ProxyConfig | None) -> ProxyStatus:
-    """Создаёт статус proxy для attach без попытки его обнаружить."""
+    """Создаёт статус proxy для attach без попытки его обнаружить.
+
+    Args:
+        proxy: Запрошенная конфигурация прокси или ``None``.
+
+    Returns:
+        Статус прокси ``ProxyStatus`` с отметкой о наследовании.
+    """
     warning = (
         "Переданный proxy не применён: подключённый браузер использует собственную конфигурацию"
     )
@@ -76,7 +98,12 @@ def inherited_proxy_status(proxy: ProxyConfig | None) -> ProxyStatus:
 
 
 def validate_cdp_config(config: BrowserSessionConfig, capabilities: ProviderCapabilities) -> None:
-    """Проверяет общие для CDP-провайдеров ограничения."""
+    """Проверяет общие для CDP-провайдеров ограничения.
+
+    Args:
+        config: Конфигурация браузерной сессии.
+        capabilities: Матрица возможностей провайдера.
+    """
     if config.mode == "launch" and not capabilities.launch:
         raise BrowserSessionConfigurationError("Провайдер не поддерживает owned launch")
     if config.mode in {"attach", "auto"} and not capabilities.cdp:
@@ -94,7 +121,17 @@ async def prepare_cdp_request(
     *,
     owned_proxy_resources: bool = False,
 ) -> SessionOpenRequest:
-    """Разрешает launch/attach/auto для CDP-провайдера."""
+    """Разрешает launch/attach/auto для CDP-провайдера.
+
+    Args:
+        config: Конфигурация браузерной сессии.
+        proxy: Конфигурация прокси или ``None``.
+        capabilities: Матрица возможностей провайдера.
+        owned_proxy_resources: Создаёт ли провайдер собственные ресурсы прокси.
+
+    Returns:
+        Подготовленный запрос открытия сессии ``SessionOpenRequest``.
+    """
     validate_cdp_config(config, capabilities)
     profile_dir = (
         resolve_profile_dir(config.profile_dir, create=False)
@@ -193,14 +230,27 @@ async def prepare_cdp_request(
 
 
 def profile_path(config: BrowserSessionConfig) -> Path | None:
-    """Возвращает разрешённый путь профиля без создания каталога."""
+    """Возвращает разрешённый путь профиля без создания каталога.
+
+    Args:
+        config: Конфигурация браузерной сессии.
+
+    Returns:
+        Разрешённый путь к каталогу профиля или ``None``.
+    """
     if config.profile_dir is None:
         return None
     return resolve_profile_dir(config.profile_dir, create=False)
 
 
 async def rollback_open(request: SessionOpenRequest, label: str, cleanup: Cleanup) -> None:
-    """Передаёт частичный rollback в session scope или выполняет его локально."""
+    """Передаёт частичный rollback в session scope или выполняет его локально.
+
+    Args:
+        request: Запрос открытия сессии с возможным общим ``cleanup_scope``.
+        label: Метка ресурса для диагностики.
+        cleanup: Функция освобождения ресурса.
+    """
     if request.cleanup_scope is not None:
         request.cleanup_scope.defer(label, cleanup)
         return

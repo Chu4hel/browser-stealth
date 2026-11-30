@@ -22,12 +22,23 @@ class RouteDecision:
 
     @classmethod
     def allow(cls) -> RouteDecision:
-        """Разрешает навигацию."""
+        """Разрешает навигацию.
+
+        Returns:
+            Экземпляр ``RouteDecision`` с разрешением навигации.
+        """
         return cls(allowed=True)
 
     @classmethod
     def deny(cls, reason: str = "Навигация запрещена route guard") -> RouteDecision:
-        """Запрещает навигацию."""
+        """Запрещает навигацию.
+
+        Args:
+            reason: Причина запрета навигации.
+
+        Returns:
+            Экземпляр ``RouteDecision`` с отказом в навигации.
+        """
         return cls(allowed=False, reason=reason)
 
 

@@ -43,7 +43,11 @@ class CamoufoxAdapter:
     """Управляет owned Camoufox persistent context."""
 
     def capabilities(self) -> ProviderCapabilities:
-        """Возвращает возможности Camoufox."""
+        """Возвращает возможности Camoufox.
+
+        Returns:
+            Матрица возможностей провайдера ``ProviderCapabilities``.
+        """
         return ProviderCapabilities(
             launch=True,
             attach=False,
@@ -64,7 +68,11 @@ class CamoufoxAdapter:
         )
 
     def validate_config(self, config: BrowserSessionConfig) -> None:
-        """Проверяет конфигурацию до side effects."""
+        """Проверяет конфигурацию до side effects.
+
+        Args:
+            config: Конфигурация браузерной сессии.
+        """
         if config.mode == "attach" or config.endpoint is not None or config.driver is not None:
             capabilities = self.capabilities()
             raise UnsupportedProviderCapabilityError(
@@ -81,7 +89,15 @@ class CamoufoxAdapter:
     async def prepare(
         self, config: BrowserSessionConfig, proxy: ProxyConfig | None
     ) -> SessionOpenRequest:
-        """Готовит owned launch."""
+        """Готовит owned launch.
+
+        Args:
+            config: Конфигурация браузерной сессии.
+            proxy: Конфигурация прокси или ``None``.
+
+        Returns:
+            Подготовленный запрос открытия сессии ``SessionOpenRequest``.
+        """
         self.validate_config(config)
         return SessionOpenRequest(
             config=config,
@@ -98,7 +114,14 @@ class CamoufoxAdapter:
         )
 
     async def open(self, request: SessionOpenRequest) -> AdapterLease:
-        """Вводит AsyncCamoufox в managed lifecycle."""
+        """Вводит AsyncCamoufox в managed lifecycle.
+
+        Args:
+            request: Подготовленный запрос открытия сессии.
+
+        Returns:
+            Активный lease ресурсов провайдера ``AdapterLease``.
+        """
         camoufox_cls = get_async_camoufox_class()
         options = dict(request.config.provider_options)
         options["persistent_context"] = True
@@ -151,11 +174,25 @@ class CamoufoxAdapter:
         )
 
     async def new_page(self, lease: AdapterLease) -> Any:
-        """Создаёт новую страницу в текущем контексте."""
+        """Создаёт новую страницу в текущем контексте.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Созданная страница Playwright-совместимого контекста Camoufox.
+        """
         return await self._require_context(lease).new_page()
 
     async def pages(self, lease: AdapterLease) -> tuple[Any, ...]:
-        """Возвращает текущие страницы контекста."""
+        """Возвращает текущие страницы контекста.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Кортеж открытых страниц контекста Camoufox.
+        """
         return tuple(self._require_context(lease).pages)
 
     async def apply_profile(
@@ -165,7 +202,16 @@ class CamoufoxAdapter:
         *,
         strict: bool,
     ) -> ProfileApplicationReport:
-        """Применяет переносимые данные профиля к контексту."""
+        """Применяет переносимые данные профиля к контексту.
+
+        Args:
+            lease: Активный lease провайдера.
+            profile: Профиль браузера.
+            strict: Прерывать ли применение при неподдерживаемых полях.
+
+        Returns:
+            Отчёт о применении профиля ``ProfileApplicationReport``.
+        """
         return await import_playwright_profile(
             self._require_context(lease),
             profile,
@@ -178,7 +224,15 @@ class CamoufoxAdapter:
         lease: AdapterLease,
         plan: AntidetectPlan,
     ) -> AntidetectApplyReport:
-        """Применяет init script из единого плана антидетекта."""
+        """Применяет init script из единого плана антидетекта.
+
+        Args:
+            lease: Активный lease провайдера.
+            plan: План антидетекта.
+
+        Returns:
+            Отчёт о применении антидетекта ``AntidetectApplyReport``.
+        """
         await apply_antidetect_playwright(self._require_context(lease), config=plan.config)
         return AntidetectApplyReport(
             state="applied",
@@ -187,7 +241,14 @@ class CamoufoxAdapter:
         )
 
     async def check_connection(self, lease: AdapterLease) -> bool:
-        """Пассивно проверяет состояние без повторного подключения."""
+        """Пассивно проверяет состояние без повторного подключения.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            ``True``, если контекст и браузер Camoufox активны.
+        """
         context = lease.context
         if context is None:
             return False
@@ -201,15 +262,33 @@ class CamoufoxAdapter:
         return page is None or not page.is_closed()
 
     async def install_route_guard(self, lease: AdapterLease, guard: RouteGuard) -> None:
-        """Core route guard выполняется до навигации."""
+        """Core route guard выполняется до навигации.
+
+        Args:
+            lease: Активный lease провайдера.
+            guard: Обработчик проверки маршрутов.
+        """
         return
 
     async def install_observer(self, lease: AdapterLease, observer: Observer) -> None:
-        """Core observer покрывает lifecycle Camoufox."""
+        """Core observer покрывает lifecycle Camoufox.
+
+        Args:
+            lease: Активный lease провайдера.
+            observer: Наблюдатель событий сессии.
+        """
         return
 
     async def goto(self, lease: AdapterLease, request: NavigationRequest) -> NavigationResult:
-        """Выполняет Page.goto."""
+        """Выполняет Page.goto.
+
+        Args:
+            lease: Активный lease провайдера.
+            request: Параметры навигации.
+
+        Returns:
+            Результат навигации ``NavigationResult``.
+        """
         if lease.page is None:
             raise RuntimeError("Camoufox context не предоставил страницу")
         response = await lease.page.goto(
@@ -226,7 +305,14 @@ class CamoufoxAdapter:
         )
 
     async def describe(self, lease: AdapterLease) -> ProviderSnapshot:
-        """Возвращает реальное состояние, безопасный URL и версию браузера."""
+        """Возвращает реальное состояние, безопасный URL и версию браузера.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Снимок состояния провайдера ``ProviderSnapshot``.
+        """
         browser = getattr(lease.context, "browser", None)
         version = getattr(browser, "version", None)
         return ProviderSnapshot(
@@ -237,7 +323,11 @@ class CamoufoxAdapter:
         )
 
     async def close(self, lease: AdapterLease) -> None:
-        """Завершает AsyncCamoufox ровно один раз."""
+        """Завершает AsyncCamoufox ровно один раз.
+
+        Args:
+            lease: Активный lease провайдера.
+        """
         await lease.cleanup()
 
     @staticmethod

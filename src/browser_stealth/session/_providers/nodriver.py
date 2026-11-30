@@ -43,7 +43,11 @@ class NodriverAdapter:
     """Управляет owned и borrowed nodriver-браузером."""
 
     def capabilities(self) -> ProviderCapabilities:
-        """Возвращает возможности nodriver."""
+        """Возвращает возможности nodriver.
+
+        Returns:
+            Матрица возможностей провайдера ``ProviderCapabilities``.
+        """
         return ProviderCapabilities(
             launch=True,
             attach=True,
@@ -64,14 +68,26 @@ class NodriverAdapter:
         )
 
     def validate_config(self, config: BrowserSessionConfig) -> None:
-        """Проверяет конфигурацию до side effects."""
+        """Проверяет конфигурацию до side effects.
+
+        Args:
+            config: Конфигурация браузерной сессии.
+        """
         if config.driver is not None:
             raise BrowserSessionConfigurationError("driver несовместим с провайдером nodriver")
 
     async def prepare(
         self, config: BrowserSessionConfig, proxy: ProxyConfig | None
     ) -> SessionOpenRequest:
-        """Разрешает режим подключения."""
+        """Разрешает режим подключения.
+
+        Args:
+            config: Конфигурация браузерной сессии.
+            proxy: Конфигурация прокси или ``None``.
+
+        Returns:
+            Подготовленный запрос открытия сессии ``SessionOpenRequest``.
+        """
         return await prepare_cdp_request(
             config,
             proxy,
@@ -80,22 +96,47 @@ class NodriverAdapter:
         )
 
     async def open(self, request: SessionOpenRequest) -> AdapterLease:
-        """Запускает или подключает браузер."""
+        """Запускает или подключает браузер.
+
+        Args:
+            request: Подготовленный запрос открытия сессии.
+
+        Returns:
+            Активный lease ресурсов провайдера ``AdapterLease``.
+        """
         ensure_local_no_proxy()
         if request.connection_mode == "attach":
             return await self._open_attached(request)
         return await self._open_owned(request)
 
     async def install_route_guard(self, lease: AdapterLease, guard: RouteGuard) -> None:
-        """Native route interception для nodriver отсутствует."""
+        """Native route interception для nodriver отсутствует.
+
+        Args:
+            lease: Активный lease провайдера.
+            guard: Обработчик проверки маршрутов.
+        """
         return
 
     async def install_observer(self, lease: AdapterLease, observer: Observer) -> None:
-        """Native observer для nodriver отсутствует."""
+        """Native observer для nodriver отсутствует.
+
+        Args:
+            lease: Активный lease провайдера.
+            observer: Наблюдатель событий сессии.
+        """
         return
 
     async def goto(self, lease: AdapterLease, request: NavigationRequest) -> NavigationResult:
-        """Выполняет безопасную навигацию в выбранной вкладке lease.page."""
+        """Выполняет безопасную навигацию в выбранной вкладке lease.page.
+
+        Args:
+            lease: Активный lease провайдера.
+            request: Параметры навигации.
+
+        Returns:
+            Результат навигации ``NavigationResult``.
+        """
         timeout = request.timeout or 30.0
         tab = lease.page
         if tab is None:
@@ -118,11 +159,25 @@ class NodriverAdapter:
         )
 
     async def new_page(self, lease: AdapterLease) -> Any:
-        """Открывает новую вкладку about:blank."""
+        """Открывает новую вкладку about:blank.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Новая вкладка nodriver.
+        """
         return await lease.native.get("about:blank", new_tab=True)
 
     async def pages(self, lease: AdapterLease) -> tuple[Any, ...]:
-        """Возвращает текущие вкладки nodriver."""
+        """Возвращает текущие вкладки nodriver.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Кортеж открытых вкладок nodriver.
+        """
         return tuple(lease.native.tabs)
 
     async def apply_profile(
@@ -132,7 +187,16 @@ class NodriverAdapter:
         *,
         strict: bool,
     ) -> ProfileApplicationReport:
-        """Применяет переносимые данные профиля к основной вкладке."""
+        """Применяет переносимые данные профиля к основной вкладке.
+
+        Args:
+            lease: Активный lease провайдера.
+            profile: Профиль браузера.
+            strict: Прерывать ли применение при неподдерживаемых полях.
+
+        Returns:
+            Отчёт о применении профиля ``ProfileApplicationReport``.
+        """
         tab = lease.page if lease.page is not None else _pick_primary_tab(lease.native)
         if tab is None:
             raise RuntimeError("nodriver не предоставил вкладку для применения профиля")
@@ -143,7 +207,15 @@ class NodriverAdapter:
         lease: AdapterLease,
         plan: AntidetectPlan,
     ) -> AntidetectApplyReport:
-        """Применяет post-launch конфигурацию к основной вкладке."""
+        """Применяет post-launch конфигурацию к основной вкладке.
+
+        Args:
+            lease: Активный lease провайдера.
+            plan: План антидетекта.
+
+        Returns:
+            Отчёт о применении антидетекта ``AntidetectApplyReport``.
+        """
         tab = lease.page if lease.page is not None else _pick_primary_tab(lease.native)
         if tab is None:
             raise RuntimeError("nodriver не предоставил вкладку для применения antidetect")
@@ -155,7 +227,14 @@ class NodriverAdapter:
         )
 
     async def check_connection(self, lease: AdapterLease) -> bool:
-        """Пассивно проверяет браузер и отвечающую вкладку."""
+        """Пассивно проверяет браузер и отвечающую вкладку.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            ``True``, если браузер и вкладка активны.
+        """
         if getattr(lease.native, BROWSER_DETACHED_ATTR, False) is True:
             return False
         return check_browser_alive(lease.native) and await ping_browser_tab(
@@ -164,7 +243,14 @@ class NodriverAdapter:
         )
 
     async def describe(self, lease: AdapterLease) -> ProviderSnapshot:
-        """Возвращает проверенное состояние и URL основной вкладки."""
+        """Возвращает проверенное состояние и URL основной вкладки.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Снимок состояния провайдера ``ProviderSnapshot``.
+        """
         connected = await self.check_connection(lease)
         tab = lease.page if lease.page is not None else _pick_primary_tab(lease.native)
         target = getattr(tab, "target", None)
@@ -175,7 +261,11 @@ class NodriverAdapter:
         return ProviderSnapshot(connected=connected, current_url=url)
 
     async def close(self, lease: AdapterLease) -> None:
-        """Освобождает ресурсы lease."""
+        """Освобождает ресурсы lease.
+
+        Args:
+            lease: Активный lease провайдера.
+        """
         await lease.cleanup()
 
     async def _open_owned(self, request: SessionOpenRequest) -> AdapterLease:

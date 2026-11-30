@@ -138,6 +138,9 @@ def raise_backend_error(
         provider: Имя провайдера.
         operation: Операция, завершившаяся ошибкой.
 
+    Returns:
+        Не возвращается: всегда выбрасывает исключение.
+
     Raises:
         BrowserStealthError: Безопасная обёртка backend-ошибки.
         asyncio.CancelledError: Исходное исключение отмены без оборачивания.

@@ -54,7 +54,14 @@ class _SyncWorker:
         self._thread.start()
 
     async def run(self, function: Callable[[], Any]) -> Any:
-        """Выполняет sync-функцию, не отменяя её thread future."""
+        """Выполняет sync-функцию, не отменяя её thread future.
+
+        Args:
+            function: Синхронная функция без аргументов для выполнения в потоке.
+
+        Returns:
+            Результат выполнения переданной функции.
+        """
         future: concurrent.futures.Future[Any] = concurrent.futures.Future()
         self._queue.put((function, future))
         wrapped = asyncio.wrap_future(future)
@@ -69,7 +76,14 @@ class _SyncWorker:
             return wrapped.result()
 
     async def wait_cancelled(self, timeout: float | None = None) -> list[Any]:
-        """Ограниченно дожидается результатов, чьи async-вызовы были отменены."""
+        """Ограниченно дожидается результатов, чьи async-вызовы были отменены.
+
+        Args:
+            timeout: Максимальное время ожидания в секундах или ``None``.
+
+        Returns:
+            Список результатов или исключений завершившихся отменённых задач.
+        """
         pending = tuple(self._cancelled)
         if not pending:
             return []
@@ -122,7 +136,11 @@ class SeleniumAdapter:
     """Управляет owned и borrowed Selenium WebDriver."""
 
     def capabilities(self) -> ProviderCapabilities:
-        """Возвращает возможности Selenium."""
+        """Возвращает возможности Selenium.
+
+        Returns:
+            Матрица возможностей провайдера ``ProviderCapabilities``.
+        """
         return ProviderCapabilities(
             launch=True,
             attach=True,
@@ -142,7 +160,11 @@ class SeleniumAdapter:
         )
 
     def validate_config(self, config: BrowserSessionConfig) -> None:
-        """Проверяет конфигурацию до side effects."""
+        """Проверяет конфигурацию до side effects.
+
+        Args:
+            config: Конфигурация браузерной сессии.
+        """
         if config.endpoint is not None:
             raise BrowserSessionConfigurationError(
                 "Selenium attach использует driver, а не CDP/BiDi endpoint"
@@ -155,7 +177,15 @@ class SeleniumAdapter:
     async def prepare(
         self, config: BrowserSessionConfig, proxy: ProxyConfig | None
     ) -> SessionOpenRequest:
-        """Готовит owned launch или borrowed driver."""
+        """Готовит owned launch или borrowed driver.
+
+        Args:
+            config: Конфигурация браузерной сессии.
+            proxy: Конфигурация прокси или ``None``.
+
+        Returns:
+            Подготовленный запрос открытия сессии ``SessionOpenRequest``.
+        """
         self.validate_config(config)
         if config.driver is not None:
             status = inherited_proxy_status(proxy)
@@ -186,7 +216,14 @@ class SeleniumAdapter:
         )
 
     async def open(self, request: SessionOpenRequest) -> AdapterLease:
-        """Запускает Chrome или заимствует переданный WebDriver."""
+        """Запускает Chrome или заимствует переданный WebDriver.
+
+        Args:
+            request: Подготовленный запрос открытия сессии.
+
+        Returns:
+            Активный lease ресурсов провайдера ``AdapterLease``.
+        """
         try:
             from selenium import webdriver
         except ImportError as exc:
@@ -265,15 +302,33 @@ class SeleniumAdapter:
         )
 
     async def install_route_guard(self, lease: AdapterLease, guard: RouteGuard) -> None:
-        """Core route guard выполняется до driver.get."""
+        """Core route guard выполняется до driver.get.
+
+        Args:
+            lease: Активный lease провайдера.
+            guard: Обработчик проверки маршрутов.
+        """
         return
 
     async def install_observer(self, lease: AdapterLease, observer: Observer) -> None:
-        """Native observer для Selenium отсутствует."""
+        """Native observer для Selenium отсутствует.
+
+        Args:
+            lease: Активный lease провайдера.
+            observer: Наблюдатель событий сессии.
+        """
         return
 
     async def goto(self, lease: AdapterLease, request: NavigationRequest) -> NavigationResult:
-        """Выполняет driver.get в worker thread."""
+        """Выполняет driver.get в worker thread.
+
+        Args:
+            lease: Активный lease провайдера.
+            request: Параметры навигации.
+
+        Returns:
+            Результат навигации ``NavigationResult``.
+        """
         worker: _SyncWorker = lease.provider_state["worker"]
         await worker.run(lambda: lease.native.get(request.url))
         current_url = await worker.run(lambda: lease.native.current_url)
@@ -285,13 +340,27 @@ class SeleniumAdapter:
         )
 
     async def new_page(self, lease: AdapterLease) -> Any:
-        """Открывает новую вкладку и возвращает её handle."""
+        """Открывает новую вкладку и возвращает её handle.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Идентификатор нового окна (window handle) Selenium.
+        """
         worker: _SyncWorker = lease.provider_state["worker"]
         await worker.run(lambda: lease.native.switch_to.new_window("tab"))
         return await worker.run(lambda: lease.native.current_window_handle)
 
     async def pages(self, lease: AdapterLease) -> tuple[Any, ...]:
-        """Возвращает handles текущих окон Selenium."""
+        """Возвращает handles текущих окон Selenium.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Кортеж идентификаторов открытых окон Selenium.
+        """
         worker: _SyncWorker = lease.provider_state["worker"]
         handles = await worker.run(lambda: lease.native.window_handles)
         return tuple(handles)
@@ -303,7 +372,16 @@ class SeleniumAdapter:
         *,
         strict: bool,
     ) -> ProfileApplicationReport:
-        """Применяет переносимые данные профиля через worker thread."""
+        """Применяет переносимые данные профиля через worker thread.
+
+        Args:
+            lease: Активный lease провайдера.
+            profile: Профиль браузера.
+            strict: Прерывать ли применение при неподдерживаемых полях.
+
+        Returns:
+            Отчёт о применении профиля ``ProfileApplicationReport``.
+        """
         worker: _SyncWorker = lease.provider_state["worker"]
         return cast(
             ProfileApplicationReport,
@@ -315,7 +393,15 @@ class SeleniumAdapter:
         lease: AdapterLease,
         plan: AntidetectPlan,
     ) -> AntidetectApplyReport:
-        """Применяет post-launch antidetect через worker thread."""
+        """Применяет post-launch antidetect через worker thread.
+
+        Args:
+            lease: Активный lease провайдера.
+            plan: План антидетекта.
+
+        Returns:
+            Отчёт о применении антидетекта ``AntidetectApplyReport``.
+        """
         worker: _SyncWorker = lease.provider_state["worker"]
         await worker.run(
             lambda: apply_antidetect_selenium(lease.native, config=plan.config, strict=True)
@@ -327,13 +413,27 @@ class SeleniumAdapter:
         )
 
     async def check_connection(self, lease: AdapterLease) -> bool:
-        """Выполняет реальную команду чтения без повторного подключения."""
+        """Выполняет реальную команду чтения без повторного подключения.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            ``True``, если драйвер Selenium отвечает на команды.
+        """
         worker: _SyncWorker = lease.provider_state["worker"]
         current_url = await worker.run(lambda: lease.native.current_url)
         return isinstance(current_url, str)
 
     async def describe(self, lease: AdapterLease) -> ProviderSnapshot:
-        """Возвращает проверенное соединение и текущий URL."""
+        """Возвращает проверенное соединение и текущий URL.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Снимок состояния провайдера ``ProviderSnapshot``.
+        """
         worker: _SyncWorker = lease.provider_state["worker"]
         connected = await self.check_connection(lease)
         try:
@@ -347,7 +447,11 @@ class SeleniumAdapter:
         )
 
     async def close(self, lease: AdapterLease) -> None:
-        """Завершает owned driver или освобождает borrowed worker."""
+        """Завершает owned driver или освобождает borrowed worker.
+
+        Args:
+            lease: Активный lease провайдера.
+        """
         await lease.cleanup()
 
     @staticmethod

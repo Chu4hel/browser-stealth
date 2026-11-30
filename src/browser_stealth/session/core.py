@@ -154,7 +154,11 @@ class BrowserSession:
         temporary_profile: bool = False,
         allow_discovery: bool = True,
     ) -> BrowserSession:
-        """Создаёт сессию без side effects."""
+        """Создаёт сессию без side effects.
+
+        Returns:
+            Инициализированный экземпляр ``BrowserSession`` до запуска браузера.
+        """
         try:
             config = BrowserSessionConfig(
                 provider=provider,
@@ -219,7 +223,11 @@ class BrowserSession:
         return lease.context
 
     async def start(self) -> Self:
-        """Открывает сессию и выполняет rollback при любой ошибке запуска."""
+        """Открывает сессию и выполняет rollback при любой ошибке запуска.
+
+        Returns:
+            Запущенный экземпляр сессии ``self``.
+        """
         async with self._lock:
             if self.state == "ready":
                 return self
@@ -377,7 +385,11 @@ class BrowserSession:
             )
 
     async def new_page(self) -> Any:
-        """Создаёт новую страницу в готовой сессии."""
+        """Создаёт новую страницу в готовой сессии.
+
+        Returns:
+            Provider-native объект созданной страницы.
+        """
         await self._ensure_profile_lease_valid()
         async with self._lock:
             lease = self._require_ready_lease()
@@ -391,7 +403,11 @@ class BrowserSession:
             return page
 
     async def pages(self) -> tuple[Any, ...]:
-        """Возвращает текущие страницы в provider-native представлении."""
+        """Возвращает текущие страницы в provider-native представлении.
+
+        Returns:
+            Кортеж активных provider-native страниц.
+        """
         async with self._lock:
             lease = self._require_ready_lease()
             self._ensure_capability("pages")
@@ -410,7 +426,16 @@ class BrowserSession:
         wait_until: WaitUntil = "load",
         timeout: float | None = None,
     ) -> NavigationResult:
-        """Выполняет навигацию через route guards и адаптер."""
+        """Выполняет навигацию через route guards и адаптер.
+
+        Args:
+            url: Целевой URL для перехода.
+            wait_until: Условие завершения ожидания навигации.
+            timeout: Таймаут навигации в секундах или ``None`` для значения по умолчанию.
+
+        Returns:
+            Результат навигации ``NavigationResult``.
+        """
         await self._ensure_profile_lease_valid()
         async with self._lock:
             lease = self._require_ready_lease()
@@ -472,11 +497,19 @@ class BrowserSession:
             return result
 
     async def status(self) -> BrowserSessionStatus:
-        """Возвращает кэшированный снимок без сетевого запроса."""
+        """Возвращает кэшированный снимок без сетевого запроса.
+
+        Returns:
+            Текущий кэшированный снимок состояния ``BrowserSessionStatus``.
+        """
         return self._status
 
     async def refresh(self) -> BrowserSessionStatus:
-        """Явно проверяет соединение и обновляет snapshot без reconnect."""
+        """Явно проверяет соединение и обновляет snapshot без reconnect.
+
+        Returns:
+            Обновлённый снимок состояния ``BrowserSessionStatus``.
+        """
         async with self._lock:
             if self.state == "disconnected":
                 return self._status
@@ -555,7 +588,14 @@ class BrowserSession:
             await self._wait_for_cleanup(task)
 
     async def add_route_guard(self, guard: RouteGuard) -> HookToken:
-        """Регистрирует async route guard."""
+        """Регистрирует async route guard.
+
+        Args:
+            guard: Асинхронный обработчик проверки навигационных запросов.
+
+        Returns:
+            Токен зарегистрированного перехватчика ``HookToken``.
+        """
         self._ensure_hook_state()
         token = self._new_token("route_guard")
         self._route_guards[token] = guard
@@ -564,7 +604,14 @@ class BrowserSession:
         return token
 
     async def add_observer(self, observer: Observer) -> HookToken:
-        """Регистрирует async lifecycle observer."""
+        """Регистрирует async lifecycle observer.
+
+        Args:
+            observer: Наблюдатель событий жизненного цикла сессии.
+
+        Returns:
+            Токен зарегистрированного наблюдателя ``HookToken``.
+        """
         self._ensure_hook_state()
         token = self._new_token("observer")
         self._observers[token] = observer
@@ -573,14 +620,28 @@ class BrowserSession:
         return token
 
     def add_cleanup_hook(self, hook: CleanupHook) -> HookToken:
-        """Регистрирует session-scoped cleanup hook."""
+        """Регистрирует session-scoped cleanup hook.
+
+        Args:
+            hook: Обработчик очистки, вызываемый при завершении сессии.
+
+        Returns:
+            Токен зарегистрированного обработчика ``HookToken``.
+        """
         self._ensure_hook_state()
         token = self._new_token("cleanup")
         self._cleanup_hooks[token] = hook
         return token
 
     async def remove_hook(self, token: HookToken) -> bool:
-        """Удаляет hook и выполняет его native uninstall."""
+        """Удаляет hook и выполняет его native uninstall.
+
+        Args:
+            token: Токен ранее зарегистрированного перехватчика или наблюдателя.
+
+        Returns:
+            ``True``, если hook был найден и удалён, иначе ``False``.
+        """
         removed = False
         if token.kind == "route_guard":
             removed = self._route_guards.pop(token, None) is not None

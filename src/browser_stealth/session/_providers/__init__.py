@@ -7,7 +7,14 @@ from browser_stealth.session.protocol import BrowserAdapter
 
 
 def get_adapter(provider: BrowserProvider) -> BrowserAdapter:
-    """Лениво загружает адаптер выбранного провайдера."""
+    """Лениво загружает адаптер выбранного провайдера.
+
+    Args:
+        provider: Идентификатор браузерного провайдера.
+
+    Returns:
+        Экземпляр адаптера, реализующий протокол ``BrowserAdapter``.
+    """
     if provider == "nodriver":
         from browser_stealth.session._providers.nodriver import NodriverAdapter
 

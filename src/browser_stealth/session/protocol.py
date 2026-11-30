@@ -73,41 +73,102 @@ class BrowserAdapter(Protocol):
     """Провайдер-независимый контракт браузерного адаптера."""
 
     def capabilities(self) -> ProviderCapabilities:
-        """Возвращает заявленные возможности."""
+        """Возвращает заявленные возможности.
+
+        Returns:
+            Матрица возможностей провайдера ``ProviderCapabilities``.
+        """
         ...
 
     def validate_config(self, config: BrowserSessionConfig) -> None:
-        """Проверяет конфигурацию без side effects."""
+        """Проверяет конфигурацию без side effects.
+
+        Args:
+            config: Конфигурация браузерной сессии.
+        """
         ...
 
     async def prepare(
         self, config: BrowserSessionConfig, proxy: ProxyConfig | None
     ) -> SessionOpenRequest:
-        """Разрешает режим и endpoint перед приобретением ресурсов."""
+        """Разрешает режим и endpoint перед приобретением ресурсов.
+
+        Args:
+            config: Конфигурация браузерной сессии.
+            proxy: Конфигурация прокси или ``None``.
+
+        Returns:
+            Подготовленный запрос открытия сессии ``SessionOpenRequest``.
+        """
         ...
 
     async def open(self, request: SessionOpenRequest) -> AdapterLease:
-        """Приобретает ресурсы или полностью откатывает неуспешный запуск."""
+        """Приобретает ресурсы или полностью откатывает неуспешный запуск.
+
+        Args:
+            request: Подготовленный запрос открытия сессии.
+
+        Returns:
+            Активный lease ресурсов провайдера ``AdapterLease``.
+        """
         ...
 
     async def install_route_guard(self, lease: AdapterLease, guard: RouteGuard) -> Cleanup | None:
-        """Устанавливает native guard, если провайдер его поддерживает."""
+        """Устанавливает native guard, если провайдер его поддерживает.
+
+        Args:
+            lease: Активный lease провайдера.
+            guard: Пользовательский обработчик проверки маршрутов.
+
+        Returns:
+            Функция удаления перехватчика или ``None``, если не поддерживается.
+        """
         ...
 
     async def install_observer(self, lease: AdapterLease, observer: Observer) -> Cleanup | None:
-        """Устанавливает native observer, если провайдер его поддерживает."""
+        """Устанавливает native observer, если провайдер его поддерживает.
+
+        Args:
+            lease: Активный lease провайдера.
+            observer: Наблюдатель событий сессии.
+
+        Returns:
+            Функция отключения наблюдателя или ``None``, если не поддерживается.
+        """
         ...
 
     async def goto(self, lease: AdapterLease, request: NavigationRequest) -> NavigationResult:
-        """Выполняет навигацию."""
+        """Выполняет навигацию.
+
+        Args:
+            lease: Активный lease провайдера.
+            request: Параметры навигации.
+
+        Returns:
+            Результат навигации ``NavigationResult``.
+        """
         ...
 
     async def new_page(self, lease: AdapterLease) -> Any:
-        """Создаёт новую страницу или контекст провайдера."""
+        """Создаёт новую страницу или контекст провайдера.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Provider-native объект новой страницы или вкладки.
+        """
         ...
 
     async def pages(self, lease: AdapterLease) -> tuple[Any, ...]:
-        """Возвращает текущие provider-native страницы."""
+        """Возвращает текущие provider-native страницы.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Кортеж активных provider-native страниц.
+        """
         ...
 
     async def apply_profile(
@@ -117,7 +178,16 @@ class BrowserAdapter(Protocol):
         *,
         strict: bool,
     ) -> ProfileApplicationReport:
-        """Применяет переносимые данные профиля."""
+        """Применяет переносимые данные профиля.
+
+        Args:
+            lease: Активный lease провайдера.
+            profile: Профиль браузера для применения.
+            strict: Прерывать ли применение при неподдерживаемых полях.
+
+        Returns:
+            Отчёт о применении профиля ``ProfileApplicationReport``.
+        """
         ...
 
     async def apply_antidetect(
@@ -125,19 +195,45 @@ class BrowserAdapter(Protocol):
         lease: AdapterLease,
         plan: AntidetectPlan,
     ) -> AntidetectApplyReport:
-        """Применяет post-launch часть плана антидетекта."""
+        """Применяет post-launch часть плана антидетекта.
+
+        Args:
+            lease: Активный lease провайдера.
+            plan: План антидетекта для применения.
+
+        Returns:
+            Отчёт о применении антидетекта ``AntidetectApplyReport``.
+        """
         ...
 
     async def check_connection(self, lease: AdapterLease) -> bool:
-        """Явно проверяет соединение без reconnect."""
+        """Явно проверяет соединение без reconnect.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            ``True``, если соединение с браузером активно.
+        """
         ...
 
     async def describe(self, lease: AdapterLease) -> ProviderSnapshot:
-        """Возвращает snapshot провайдера."""
+        """Возвращает snapshot провайдера.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Снимок состояния провайдера ``ProviderSnapshot``.
+        """
         ...
 
     async def close(self, lease: AdapterLease) -> None:
-        """Идемпотентно освобождает ресурсы lease."""
+        """Идемпотентно освобождает ресурсы lease.
+
+        Args:
+            lease: Активный lease провайдера.
+        """
         ...
 
 

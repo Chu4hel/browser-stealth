@@ -46,7 +46,11 @@ class PlaywrightAdapter:
     """Управляет owned и CDP-подключённым Playwright-браузером."""
 
     def capabilities(self) -> ProviderCapabilities:
-        """Возвращает возможности Playwright."""
+        """Возвращает возможности Playwright.
+
+        Returns:
+            Матрица возможностей провайдера ``ProviderCapabilities``.
+        """
         return ProviderCapabilities(
             launch=True,
             attach=True,
@@ -68,18 +72,37 @@ class PlaywrightAdapter:
         )
 
     def validate_config(self, config: BrowserSessionConfig) -> None:
-        """Проверяет конфигурацию до side effects."""
+        """Проверяет конфигурацию до side effects.
+
+        Args:
+            config: Конфигурация браузерной сессии.
+        """
         if config.driver is not None:
             raise ValueError("Playwright не использует Selenium driver")
 
     async def prepare(
         self, config: BrowserSessionConfig, proxy: ProxyConfig | None
     ) -> SessionOpenRequest:
-        """Разрешает режим подключения."""
+        """Разрешает режим подключения.
+
+        Args:
+            config: Конфигурация браузерной сессии.
+            proxy: Конфигурация прокси или ``None``.
+
+        Returns:
+            Подготовленный запрос открытия сессии ``SessionOpenRequest``.
+        """
         return await prepare_cdp_request(config, proxy, self.capabilities())
 
     async def open(self, request: SessionOpenRequest) -> AdapterLease:
-        """Запускает или подключает Playwright."""
+        """Запускает или подключает Playwright.
+
+        Args:
+            request: Подготовленный запрос открытия сессии.
+
+        Returns:
+            Активный lease ресурсов провайдера ``AdapterLease``.
+        """
         try:
             from playwright.async_api import async_playwright
         except ImportError as exc:
@@ -188,11 +211,25 @@ class PlaywrightAdapter:
         )
 
     async def new_page(self, lease: AdapterLease) -> Any:
-        """Создаёт новую страницу в текущем контексте."""
+        """Создаёт новую страницу в текущем контексте.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Созданный объект ``Page`` Playwright.
+        """
         return await self._require_context(lease).new_page()
 
     async def pages(self, lease: AdapterLease) -> tuple[Any, ...]:
-        """Возвращает текущие страницы контекста."""
+        """Возвращает текущие страницы контекста.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Кортеж открытых страниц ``Page`` контекста.
+        """
         return tuple(self._require_context(lease).pages)
 
     async def apply_profile(
@@ -202,7 +239,16 @@ class PlaywrightAdapter:
         *,
         strict: bool,
     ) -> ProfileApplicationReport:
-        """Применяет переносимые данные профиля к контексту."""
+        """Применяет переносимые данные профиля к контексту.
+
+        Args:
+            lease: Активный lease провайдера.
+            profile: Профиль браузера.
+            strict: Прерывать ли применение при неподдерживаемых полях.
+
+        Returns:
+            Отчёт о применении профиля ``ProfileApplicationReport``.
+        """
         return await import_playwright_profile(
             self._require_context(lease),
             profile,
@@ -215,7 +261,15 @@ class PlaywrightAdapter:
         lease: AdapterLease,
         plan: AntidetectPlan,
     ) -> AntidetectApplyReport:
-        """Применяет init script из единого плана антидетекта."""
+        """Применяет init script из единого плана антидетекта.
+
+        Args:
+            lease: Активный lease провайдера.
+            plan: План антидетекта.
+
+        Returns:
+            Отчёт о применении антидетекта ``AntidetectApplyReport``.
+        """
         await apply_antidetect_playwright(self._require_context(lease), config=plan.config)
         return AntidetectApplyReport(
             state="applied",
@@ -224,7 +278,14 @@ class PlaywrightAdapter:
         )
 
     async def check_connection(self, lease: AdapterLease) -> bool:
-        """Проверяет браузер и контекст без повторного подключения."""
+        """Проверяет браузер и контекст без повторного подключения.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            ``True``, если контекст и браузер Playwright активны.
+        """
         context = lease.context
         if context is None:
             return False
@@ -246,7 +307,15 @@ class PlaywrightAdapter:
         return True
 
     async def install_route_guard(self, lease: AdapterLease, guard: RouteGuard) -> Any:
-        """Устанавливает native Playwright route."""
+        """Устанавливает native Playwright route.
+
+        Args:
+            lease: Активный lease провайдера.
+            guard: Обработчик проверки маршрутов.
+
+        Returns:
+            Функция отключения маршрутизации или ``None``, если контекст отсутствует.
+        """
         if lease.context is None:
             return None
 
@@ -266,11 +335,24 @@ class PlaywrightAdapter:
         return lambda: lease.context.unroute("**/*", handler)
 
     async def install_observer(self, lease: AdapterLease, observer: Observer) -> None:
-        """Core observer уже покрывает lifecycle Playwright."""
+        """Core observer уже покрывает lifecycle Playwright.
+
+        Args:
+            lease: Активный lease провайдера.
+            observer: Наблюдатель событий сессии.
+        """
         return
 
     async def goto(self, lease: AdapterLease, request: NavigationRequest) -> NavigationResult:
-        """Выполняет Page.goto."""
+        """Выполняет Page.goto.
+
+        Args:
+            lease: Активный lease провайдера.
+            request: Параметры навигации.
+
+        Returns:
+            Результат навигации ``NavigationResult``.
+        """
         if lease.page is None:
             if lease.context is None or not lease.ownership.browser_context:
                 raise RuntimeError("У подключённого браузера нет страницы для навигации")
@@ -289,7 +371,14 @@ class PlaywrightAdapter:
         )
 
     async def describe(self, lease: AdapterLease) -> ProviderSnapshot:
-        """Возвращает реальное состояние, безопасный URL и версию браузера."""
+        """Возвращает реальное состояние, безопасный URL и версию браузера.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Снимок состояния провайдера ``ProviderSnapshot``.
+        """
         version = getattr(lease.connection or lease.native, "version", None)
         return ProviderSnapshot(
             connected=await self.check_connection(lease),
@@ -299,7 +388,11 @@ class PlaywrightAdapter:
         )
 
     async def close(self, lease: AdapterLease) -> None:
-        """Закрывает owned context или отключает borrowed browser."""
+        """Закрывает owned context или отключает borrowed browser.
+
+        Args:
+            lease: Активный lease провайдера.
+        """
         await lease.cleanup()
 
     @staticmethod

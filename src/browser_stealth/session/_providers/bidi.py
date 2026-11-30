@@ -39,7 +39,11 @@ class BiDiAdapter:
     """Управляет borrowed WebDriver BiDi session."""
 
     def capabilities(self) -> ProviderCapabilities:
-        """Возвращает возможности BiDi."""
+        """Возвращает возможности BiDi.
+
+        Returns:
+            Матрица возможностей провайдера ``ProviderCapabilities``.
+        """
         return ProviderCapabilities(
             launch=False,
             attach=True,
@@ -60,7 +64,11 @@ class BiDiAdapter:
         )
 
     def validate_config(self, config: BrowserSessionConfig) -> None:
-        """Проверяет attach к pre-associated сессии до side effects."""
+        """Проверяет attach к pre-associated сессии до side effects.
+
+        Args:
+            config: Конфигурация браузерной сессии.
+        """
         capabilities = self.capabilities()
         if config.mode == "launch":
             raise UnsupportedProviderCapabilityError(
@@ -96,7 +104,15 @@ class BiDiAdapter:
     async def prepare(
         self, config: BrowserSessionConfig, proxy: ProxyConfig | None
     ) -> SessionOpenRequest:
-        """Готовит borrowed protocol session без запуска браузера."""
+        """Готовит borrowed protocol session без запуска браузера.
+
+        Args:
+            config: Конфигурация браузерной сессии.
+            proxy: Конфигурация прокси или ``None``.
+
+        Returns:
+            Подготовленный запрос открытия сессии ``SessionOpenRequest``.
+        """
         self.validate_config(config)
         target: str | object = config.driver if config.driver is not None else config.endpoint
         if target is None:
@@ -112,7 +128,14 @@ class BiDiAdapter:
         )
 
     async def open(self, request: SessionOpenRequest) -> AdapterLease:
-        """Подключает borrowed BiDiSession и выполняет startup rollback."""
+        """Подключает borrowed BiDiSession и выполняет startup rollback.
+
+        Args:
+            request: Подготовленный запрос открытия сессии.
+
+        Returns:
+            Активный lease ресурсов провайдера ``AdapterLease``.
+        """
         self.validate_config(request.config)
         target: str | object = (
             request.config.driver if request.config.driver is not None else request.config.endpoint
@@ -141,15 +164,33 @@ class BiDiAdapter:
         )
 
     async def install_route_guard(self, lease: AdapterLease, guard: RouteGuard) -> None:
-        """Native route interception для BiDi отсутствует."""
+        """Native route interception для BiDi отсутствует.
+
+        Args:
+            lease: Активный lease провайдера.
+            guard: Обработчик проверки маршрутов.
+        """
         return
 
     async def install_observer(self, lease: AdapterLease, observer: Observer) -> None:
-        """Core observer покрывает lifecycle BiDi."""
+        """Core observer покрывает lifecycle BiDi.
+
+        Args:
+            lease: Активный lease провайдера.
+            observer: Наблюдатель событий сессии.
+        """
         return
 
     async def goto(self, lease: AdapterLease, request: NavigationRequest) -> NavigationResult:
-        """Выполняет browsingContext.navigate."""
+        """Выполняет browsingContext.navigate.
+
+        Args:
+            lease: Активный lease провайдера.
+            request: Параметры навигации.
+
+        Returns:
+            Результат навигации ``NavigationResult``.
+        """
         session: BiDiSession = lease.native
         owns_session = bool(lease.provider_state.get("owns_session"))
         if not owns_session and session.active_context_id is None:
@@ -167,12 +208,26 @@ class BiDiAdapter:
         )
 
     async def new_page(self, lease: AdapterLease) -> str:
-        """Создаёт вкладку и возвращает идентификатор контекста."""
+        """Создаёт вкладку и возвращает идентификатор контекста.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Идентификатор созданного контекста верхнего уровня.
+        """
         session: BiDiSession = lease.native
         return await session.new_tab()
 
     async def pages(self, lease: AdapterLease) -> tuple[dict[str, object], ...]:
-        """Возвращает контексты верхнего уровня BiDi."""
+        """Возвращает контексты верхнего уровня BiDi.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Кортеж описаний контекстов верхнего уровня BiDi.
+        """
         session: BiDiSession = lease.native
         return tuple(await session.get_contexts())
 
@@ -183,7 +238,16 @@ class BiDiAdapter:
         *,
         strict: bool,
     ) -> ProfileApplicationReport:
-        """Запрещает импорт профиля до любой мутации браузера."""
+        """Запрещает импорт профиля до любой мутации браузера.
+
+        Args:
+            lease: Активный lease провайдера.
+            profile: Профиль браузера.
+            strict: Прерывать ли применение при неподдерживаемых полях.
+
+        Returns:
+            Отчёт о применении профиля ``ProfileApplicationReport``.
+        """
         _ = (lease, profile, strict)
         raise UnsupportedProviderCapabilityError(
             "Провайдер BiDi не поддерживает profile_data",
@@ -201,7 +265,15 @@ class BiDiAdapter:
         lease: AdapterLease,
         plan: AntidetectPlan,
     ) -> AntidetectApplyReport:
-        """Возвращает отчёт о неподдерживаемом antidetect без мутации."""
+        """Возвращает отчёт о неподдерживаемом antidetect без мутации.
+
+        Args:
+            lease: Активный lease провайдера.
+            plan: План антидетекта.
+
+        Returns:
+            Отчёт о пропуске применения антидетекта ``AntidetectApplyReport``.
+        """
         _ = (lease, plan)
         return AntidetectApplyReport(
             state="skipped",
@@ -210,16 +282,34 @@ class BiDiAdapter:
         )
 
     async def check_connection(self, lease: AdapterLease) -> bool:
-        """Пассивно проверяет состояние WebSocket BiDi."""
+        """Пассивно проверяет состояние WebSocket BiDi.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            ``True``, если WebSocket-клиент BiDi подключён.
+        """
         session: BiDiSession = lease.native
         return bool(session.client.is_connected)
 
     async def describe(self, lease: AdapterLease) -> ProviderSnapshot:
-        """Возвращает проверенное состояние WebSocket."""
+        """Возвращает проверенное состояние WebSocket.
+
+        Args:
+            lease: Активный lease провайдера.
+
+        Returns:
+            Снимок состояния провайдера ``ProviderSnapshot``.
+        """
         return ProviderSnapshot(connected=await self.check_connection(lease))
 
     async def close(self, lease: AdapterLease) -> None:
-        """Закрывает только принадлежащий WebSocket borrowed-сессии."""
+        """Закрывает только принадлежащий WebSocket borrowed-сессии.
+
+        Args:
+            lease: Активный lease провайдера.
+        """
         await lease.cleanup()
 
 

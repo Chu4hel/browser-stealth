@@ -101,7 +101,17 @@ class ProviderCapabilities(BaseModel):
         supported: bool,
         required: tuple[str, ...] = (),
     ) -> CapabilityReport:
-        """Строит отчёт без дублирования матрицы возможностей."""
+        """Строит отчёт без дублирования матрицы возможностей.
+
+        Args:
+            provider: Имя провайдера браузера.
+            operation: Проверяемая операция.
+            supported: Базовый флаг поддержки операции провайдером.
+            required: Кортеж обязательных флагов возможностей.
+
+        Returns:
+            Отчёт о поддержке операции ``CapabilityReport``.
+        """
         missing = tuple(name for name in required if getattr(self, name, False) is not True)
         return CapabilityReport(
             provider=provider,

@@ -33,7 +33,14 @@ async def _invoke_cleanup(cleanup: Cleanup) -> None:
 
 
 def once(cleanup: Cleanup) -> Cleanup:
-    """Оборачивает cleanup так, чтобы он выполнялся не более одного раза."""
+    """Оборачивает cleanup так, чтобы он выполнялся не более одного раза.
+
+    Args:
+        cleanup: Синхронная или асинхронная функция очистки.
+
+    Returns:
+        Идемпотентная асинхронная обёртка над функцией очистки.
+    """
     called = False
 
     async def wrapped() -> None:
@@ -154,7 +161,12 @@ class ResourceScope:
         self._resources: list[_Resource] = []
 
     def defer(self, label: str, cleanup: Cleanup) -> None:
-        """Регистрирует ресурс для обратного освобождения."""
+        """Регистрирует ресурс для обратного освобождения.
+
+        Args:
+            label: Имя ресурса для логирования и диагностики.
+            cleanup: Синхронная или асинхронная функция освобождения.
+        """
         self._resources.append(_Resource(label=label, cleanup=once(cleanup)))
 
     async def cleanup(
