@@ -123,7 +123,7 @@ jobs:
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == "Windows" ]]; then
-            temp_dir="$(cygpath -u "$RUNNER_TEMP")"
+            temp_dir="$(cygpath -m "$RUNNER_TEMP")"
             echo "path=$temp_dir/browser-stealth-smoke/Scripts/python.exe" >> "$GITHUB_OUTPUT"
           else
             temp_dir="$RUNNER_TEMP"
