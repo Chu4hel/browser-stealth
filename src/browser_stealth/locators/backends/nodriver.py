@@ -4,13 +4,10 @@ from __future__ import annotations
 
 import base64
 import json
-import weakref
-from typing import Any, cast
+from typing import Any
 
 from browser_stealth.exceptions import (
-    AmbiguousElementError,
     BrowserSessionDisconnectedError,
-    ElementNotFoundError,
     LocatorError,
     StaleTargetError,
     UnsupportedCapabilityError,
@@ -18,6 +15,15 @@ from browser_stealth.exceptions import (
 from browser_stealth.locators._deadline import Deadline
 from browser_stealth.locators._registry import SessionTargetRegistry
 from browser_stealth.locators.backends._js import build_probe_script
+from browser_stealth.locators.backends._nd_frames import (
+    ensure_nd_nav_listener,
+    get_nd_document_identity,
+    get_nd_nav_generation,
+    nd_frame_tree_info,
+    require_nodriver_cdp,
+    resolve_nd_frame_path,
+)
+from browser_stealth.locators.backends._parsing import parse_probe_payload
 from browser_stealth.locators.backends.protocol import (
     DocumentIdentity,
     FrameLocalPoint,
@@ -30,61 +36,30 @@ from browser_stealth.locators.backends.protocol import (
 )
 from browser_stealth.locators.models import (
     CandidateDescription,
-    CandidateKind,
     FrameSpec,
     LocatorSpec,
     LocatorState,
     StrategyKind,
 )
 
-_TAB_NAV_GENERATIONS: dict[int, int] = {}
-_TAB_LISTENERS: set[int] = set()
 
-
-def _to_candidate_kind(raw: object) -> CandidateKind:
-    allowed = {
-        "button",
-        "link",
-        "input",
-        "select",
-        "textarea",
-        "checkbox",
-        "radio",
-        "switch",
-        "tab",
-        "menuitem",
-        "option",
-        "combobox",
-        "interactive",
-        "element",
-    }
-    if isinstance(raw, str) and raw in allowed:
-        return cast(CandidateKind, raw)
-    return "element"
-
-
-def _require_nodriver_cdp() -> tuple[Any, Any, Any]:
-    """Лениво импортирует CDP модули nodriver или поднимает UnsupportedCapabilityError."""
-    try:
-        import nodriver.cdp.dom as cdp_dom
-        import nodriver.cdp.input_ as cdp_input
-        import nodriver.cdp.page as cdp_page
-    except Exception as exc:
-        raise UnsupportedCapabilityError(
-            "nodriver>=0.38 CDP модули недоступны", operation="resolve"
-        ) from exc
-    for attr in ("get_frame_tree", "capture_screenshot"):
-        if not hasattr(cdp_page, attr):
-            raise UnsupportedCapabilityError(
-                f"nodriver.cdp.page.{attr} не поддерживается этой версией",
-                operation="resolve",
-            )
-    if not hasattr(cdp_input, "dispatch_mouse_event"):
-        raise UnsupportedCapabilityError(
-            "nodriver.cdp.input_.dispatch_mouse_event не поддерживается",
-            operation="action",
-        )
-    return cdp_page, cdp_dom, cdp_input
+def _build_handle_probe_script(handle: dict[str, Any]) -> str:
+    """Строит JS-скрипт повторного поиска элемента по сохранённому дескриптору handle."""
+    return build_probe_script(
+        kind=handle["kind"],
+        selector=handle.get("selector"),
+        xpath=handle.get("xpath"),
+        test_id=handle.get("test_id"),
+        role=handle.get("role"),
+        name=handle.get("name"),
+        text=handle.get("text"),
+        exact=bool(handle.get("exact", False)),
+        scope=handle.get("scope"),
+        shadow=bool(handle.get("shadow", False)),
+        expected_state="attached",
+        return_element=True,
+        select_index=int(handle.get("index", 0)),
+    )
 
 
 class NodriverLocatorBackend:
@@ -99,44 +74,22 @@ class NodriverLocatorBackend:
         session_generation: int | None = None,
         registry: SessionTargetRegistry | None = None,
     ) -> None:
+        """Инициализирует адаптер nodriver для вкладки ``Tab``.
+
+        Args:
+            tab: Объект вкладки nodriver (``Tab``).
+            session_id: Идентификатор сессии.
+            target_key: Уникальный ключ целевой вкладки.
+            session_generation: Счётчик поколений сессии.
+            registry: Реестр ``ElementRef`` текущей сессии.
+        """
         self.provider = "nodriver"
         self._tab = tab
         self.session_id = session_id
         self.target_key = target_key or f"nd-{id(tab)}"
         self.session_generation = session_generation
         self.registry = registry
-        self._ensure_nav_listener()
-
-    def _ensure_nav_listener(self) -> None:
-        tab_id = id(self._tab)
-        if tab_id not in _TAB_NAV_GENERATIONS:
-            _TAB_NAV_GENERATIONS[tab_id] = 1
-            weakref.finalize(
-                self._tab,
-                lambda tid=tab_id: (
-                    _TAB_NAV_GENERATIONS.pop(tid, None),
-                    _TAB_LISTENERS.discard(tid),
-                ),
-            )
-        if tab_id in _TAB_LISTENERS:
-            return
-        try:
-            cdp_page, _, _ = _require_nodriver_cdp()
-        except UnsupportedCapabilityError:
-            return
-        nav_event = getattr(cdp_page, "NavigatedWithinDocument", None)
-        add_handler = getattr(self._tab, "add_handler", None)
-        if nav_event is not None and callable(add_handler):
-
-            def _on_same_doc(_event: Any) -> None:
-                if tab_id in _TAB_NAV_GENERATIONS:
-                    _TAB_NAV_GENERATIONS[tab_id] = _TAB_NAV_GENERATIONS.get(tab_id, 1) + 1
-
-            try:
-                add_handler(nav_event, _on_same_doc)
-                _TAB_LISTENERS.add(tab_id)
-            except Exception:
-                pass
+        ensure_nd_nav_listener(self._tab)
 
     async def is_target_alive(self) -> bool:
         """Проверяет, что вкладка nodriver ещё открыта и отвечает.
@@ -153,27 +106,6 @@ class NodriverLocatorBackend:
         except Exception:
             return False
 
-    async def _frame_tree_info(self, frame_path: tuple[str, ...]) -> tuple[str, str]:
-        """Возвращает (loader_id, url) через CDP Page.getFrameTree."""
-        cdp_page, _, _ = _require_nodriver_cdp()
-        tree = await self._tab.send(cdp_page.get_frame_tree())
-        node = tree
-        for step_id in frame_path:
-            children = getattr(node, "child_frames", None) or []
-            found = None
-            for ch in children:
-                ch_frame = getattr(ch, "frame", ch)
-                if str(getattr(ch_frame, "id_", "")) == step_id:
-                    found = ch
-                    break
-            if found is None:
-                raise StaleTargetError("Целевой frame исчез из дерева фреймов", operation="resolve")
-            node = found
-        frame_obj = getattr(node, "frame", node)
-        loader_id = str(getattr(frame_obj, "loader_id", "") or "")
-        url = str(getattr(frame_obj, "url", "") or "")
-        return loader_id, url
-
     async def resolve_frame_path(
         self,
         steps: tuple[FrameSpec, ...],
@@ -187,58 +119,8 @@ class NodriverLocatorBackend:
 
         Returns:
             Кортеж ``(frame_ctx, frame_path, frame_id)``.
-
-        Raises:
-            ElementNotFoundError: Если целевой фрейм не найден.
-            AmbiguousElementError: Если по шагу найдено несколько фреймов.
         """
-        if not steps:
-            cdp_page, _, _ = _require_nodriver_cdp()
-            tree = await self._tab.send(cdp_page.get_frame_tree())
-            frame_obj = getattr(tree, "frame", tree)
-            return self._tab, (), str(getattr(frame_obj, "id_", "main"))
-
-        cdp_page, _, _ = _require_nodriver_cdp()
-        tree = await self._tab.send(cdp_page.get_frame_tree())
-        current_node = tree
-        path: list[str] = []
-        for step in steps:
-            children = getattr(current_node, "child_frames", None) or []
-            matched: list[Any] = []
-            for ch in children:
-                fr = getattr(ch, "frame", ch)
-                if (step.name is not None and getattr(fr, "name", None) == step.name) or (
-                    step.url is not None and getattr(fr, "url", None) == step.url
-                ):
-                    matched.append(ch)
-                elif step.selector is not None:
-                    # Проверяем совпадение селектора через родительский документ
-                    matched_ids = await self._eval_json(
-                        f"Array.from(document.querySelectorAll({json.dumps(step.selector)})).length"
-                    )
-                    if int(matched_ids or 0) > 1:
-                        raise AmbiguousElementError(
-                            candidate_count=int(matched_ids),
-                            safe_message="Найдено несколько iframe по селектору",
-                            operation="resolve",
-                        )
-                    if int(matched_ids or 0) == 1:
-                        matched.append(ch)
-                        break
-
-            if len(matched) == 0:
-                raise ElementNotFoundError("Целевой frame не найден", operation="resolve")
-            if len(matched) > 1:
-                raise AmbiguousElementError(
-                    candidate_count=len(matched),
-                    safe_message="Найдено несколько подходящих frame",
-                    operation="resolve",
-                )
-            current_node = matched[0]
-            fr = getattr(current_node, "frame", current_node)
-            path.append(str(getattr(fr, "id_", "child")))
-
-        return self._tab, tuple(path), path[-1]
+        return await resolve_nd_frame_path(self._tab, steps, self._eval_json)
 
     async def get_document_identity(
         self,
@@ -256,17 +138,12 @@ class NodriverLocatorBackend:
         Returns:
             Снимок идентичности документа ``DocumentIdentity``.
         """
-        loader_id, url = await self._frame_tree_info(frame_path)
-        nav_gen = _TAB_NAV_GENERATIONS.get(id(self._tab), 1)
-        if self.session_generation is not None:
-            nav_gen += self.session_generation * 100000
-        return DocumentIdentity(
+        return await get_nd_document_identity(
+            tab=self._tab,
             target_key=self.target_key,
             frame_path=frame_path,
             frame_id=frame_id,
-            generation=nav_gen,
-            url=url,
-            document_token=loader_id,
+            session_generation=self.session_generation,
         )
 
     async def _eval_json(self, expression: str) -> Any:
@@ -297,9 +174,7 @@ class NodriverLocatorBackend:
             Результат прохода ``ProbeResult``.
 
         Raises:
-            LocatorError: При некорректном селекторе или ответе probe.
-            ElementNotFoundError: Если корневой элемент ``scope`` не найден.
-            AmbiguousElementError: Если ``scope`` соответствует нескольким элементам.
+            LocatorError: При некорректном ответе probe.
         """
         script = build_probe_script(
             kind=kind,
@@ -319,31 +194,9 @@ class NodriverLocatorBackend:
         payload = await self._eval_json(script)
         if not isinstance(payload, dict):
             raise LocatorError("Неожиданный ответ probe", operation="resolve")
-        error = payload.get("error")
-        if error == "invalid_selector":
-            raise LocatorError("Некорректный селектор", operation="resolve")
-        if error == "scope_not_found":
-            raise ElementNotFoundError("Корневой элемент scope не найден", operation="resolve")
-        if error == "scope_ambiguous":
-            raise AmbiguousElementError(
-                candidate_count=int(payload.get("count", 0)),
-                safe_message="Scope соответствует нескольким элементам",
-                operation="resolve",
-            )
-        candidates = tuple(
-            ProbeMatch(
-                index=int(item["index"]),
-                kind=_to_candidate_kind(item.get("kind")),
-                attached=bool(item.get("attached", True)),
-                visible=bool(item.get("visible", False)),
-                enabled=bool(item.get("enabled", False)),
-                editable=bool(item.get("editable", False)),
-            )
-            for item in (payload.get("candidates") or [])
-        )
-        count = int(payload.get("count", len(candidates)))
+        parsed = parse_probe_payload(payload)
         handle = None
-        if select_index is not None and 0 <= select_index < count:
+        if select_index is not None and 0 <= select_index < parsed.count:
             # Храним дескриптор воспроизведения внутри handle-словаря
             handle = {
                 "kind": kind,
@@ -359,7 +212,7 @@ class NodriverLocatorBackend:
                 "expected_state": expected_state,
                 "index": select_index,
             }
-        return ProbeResult(count=count, candidates=candidates, handle=handle)
+        return ProbeResult(count=parsed.count, candidates=parsed.candidates, handle=handle)
 
     async def probe_visible_candidates(
         self,
@@ -442,7 +295,7 @@ class NodriverLocatorBackend:
         if not await self.is_target_alive():
             return False
         try:
-            loader_id, url = await self._frame_tree_info(identity.frame_path)
+            loader_id, url = await nd_frame_tree_info(self._tab, identity.frame_path)
         except StaleTargetError:
             return False
         except Exception as exc:
@@ -451,10 +304,7 @@ class NodriverLocatorBackend:
             ) from exc
         if loader_id != identity.document_token or url != identity.url:
             return False
-        nav_gen = _TAB_NAV_GENERATIONS.get(id(self._tab), 1)
-        if self.session_generation is not None:
-            nav_gen += self.session_generation * 100000
-        return nav_gen == identity.generation
+        return get_nd_nav_generation(self._tab, self.session_generation) == identity.generation
 
     async def get_element_state(self, frame_ctx: Any, handle: Any) -> CandidateDescription:
         """Перепроверяет состояние элемента по сохранённым параметрам handle.
@@ -521,23 +371,11 @@ class NodriverLocatorBackend:
             )
         if not isinstance(handle, dict):
             raise StaleTargetError("Некорректный handle nodriver", operation="action")
-        script = build_probe_script(
-            kind=handle["kind"],
-            selector=handle.get("selector"),
-            xpath=handle.get("xpath"),
-            test_id=handle.get("test_id"),
-            role=handle.get("role"),
-            name=handle.get("name"),
-            text=handle.get("text"),
-            exact=bool(handle.get("exact", False)),
-            scope=handle.get("scope"),
-            shadow=bool(handle.get("shadow", False)),
-            expected_state="attached",
-            return_element=True,
-            select_index=int(handle.get("index", 0)),
-        )
+        script = _build_handle_probe_script(handle)
         rect = await self._eval_json(
-            f"(() => {{ const r = {script}; if (!r.element) return null; const b = r.element.getBoundingClientRect(); return {{ x: b.left, y: b.top, width: b.width, height: b.height }}; }})()"
+            f"(() => {{ const r = {script}; if (!r.element) return null; "
+            f"const b = r.element.getBoundingClientRect(); "
+            f"return {{ x: b.left, y: b.top, width: b.width, height: b.height }}; }})()"
         )
         if not isinstance(rect, dict):
             raise StaleTargetError("Элемент не найден для чтения координат", operation="action")
@@ -558,23 +396,10 @@ class NodriverLocatorBackend:
         """
         if not isinstance(handle, dict):
             return
-        script = build_probe_script(
-            kind=handle["kind"],
-            selector=handle.get("selector"),
-            xpath=handle.get("xpath"),
-            test_id=handle.get("test_id"),
-            role=handle.get("role"),
-            name=handle.get("name"),
-            text=handle.get("text"),
-            exact=bool(handle.get("exact", False)),
-            scope=handle.get("scope"),
-            shadow=bool(handle.get("shadow", False)),
-            expected_state="attached",
-            return_element=True,
-            select_index=int(handle.get("index", 0)),
-        )
+        script = _build_handle_probe_script(handle)
         await self._tab.evaluate(
-            f"(() => {{ const r = {script}; if (r.element) r.element.scrollIntoView({{ block: 'center', inline: 'center' }}); }})()"
+            f"(() => {{ const r = {script}; "
+            f"if (r.element) r.element.scrollIntoView({{ block: 'center', inline: 'center' }}); }})()"
         )
 
     async def to_top_level_point(
@@ -629,24 +454,11 @@ class NodriverLocatorBackend:
                 "Hit-test дочернего frame nodriver требует явного преобразования",
                 operation="action",
             )
-        target_expr = "null"
-        if isinstance(handle, dict):
-            probe_js = build_probe_script(
-                kind=handle["kind"],
-                selector=handle.get("selector"),
-                xpath=handle.get("xpath"),
-                test_id=handle.get("test_id"),
-                role=handle.get("role"),
-                name=handle.get("name"),
-                text=handle.get("text"),
-                exact=bool(handle.get("exact", False)),
-                scope=handle.get("scope"),
-                shadow=bool(handle.get("shadow", False)),
-                expected_state="attached",
-                return_element=True,
-                select_index=int(handle.get("index", 0)),
-            )
-            target_expr = f"({probe_js}).element"
+        target_expr = (
+            f"({_build_handle_probe_script(handle)}).element"
+            if isinstance(handle, dict)
+            else "null"
+        )
         res = await self._eval_json(
             f"""(() => {{
               const x = {point.x};
@@ -735,7 +547,7 @@ class NodriverLocatorBackend:
         Returns:
             Данные снимка ``ScreenshotInfo``.
         """
-        cdp_page, _, _ = _require_nodriver_cdp()
+        cdp_page, _, _ = require_nodriver_cdp()
         metrics = await self._eval_json(
             "({ w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1, sx: window.scrollX || 0, sy: window.scrollY || 0 })"
         )
@@ -761,21 +573,7 @@ class NodriverLocatorBackend:
         """
         if not isinstance(handle, dict) or handle.get("kind") == "point":
             return
-        probe_js = build_probe_script(
-            kind=handle["kind"],
-            selector=handle.get("selector"),
-            xpath=handle.get("xpath"),
-            test_id=handle.get("test_id"),
-            role=handle.get("role"),
-            name=handle.get("name"),
-            text=handle.get("text"),
-            exact=bool(handle.get("exact", False)),
-            scope=handle.get("scope"),
-            shadow=bool(handle.get("shadow", False)),
-            expected_state="attached",
-            return_element=True,
-            select_index=int(handle.get("index", 0)),
-        )
+        probe_js = _build_handle_probe_script(handle)
         await self._tab.evaluate(
             f"(() => {{ const r = {probe_js}; if (r.element) r.element.focus(); }})()"
         )
@@ -786,7 +584,7 @@ class NodriverLocatorBackend:
         Args:
             point: Целевая точка в координатах top-level viewport.
         """
-        _, _, cdp_input = _require_nodriver_cdp()
+        _, _, cdp_input = require_nodriver_cdp()
         await self._tab.send(
             cdp_input.dispatch_mouse_event("mouseMoved", x=float(point.x), y=float(point.y))
         )
@@ -797,7 +595,7 @@ class NodriverLocatorBackend:
         Args:
             point: Точка нажатия в координатах top-level viewport.
         """
-        _, _, cdp_input = _require_nodriver_cdp()
+        _, _, cdp_input = require_nodriver_cdp()
         await self._tab.send(
             cdp_input.dispatch_mouse_event(
                 "mousePressed",
@@ -814,7 +612,7 @@ class NodriverLocatorBackend:
         Args:
             point: Точка отпускания в координатах top-level viewport.
         """
-        _, _, cdp_input = _require_nodriver_cdp()
+        _, _, cdp_input = require_nodriver_cdp()
         await self._tab.send(
             cdp_input.dispatch_mouse_event(
                 "mouseReleased",
