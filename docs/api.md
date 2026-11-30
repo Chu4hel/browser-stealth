@@ -61,6 +61,8 @@
 | `human_sleep`, `async_human_sleep` | Случайная пауза в заданном диапазоне |
 | `async_touch_tap`, `async_touch_swipe` | Эмуляция мобильных тач-событий |
 | `safe_dom_insert_text`, `async_safe_insert_text` | Вставка в controlled inputs React/Vue/Angular через нативный setter и InputEvent |
+| `wait_for_page_ready`, `PageReadyResult` | Ожидание готовности SPA-страницы (`readyState`, непустой `body`, селекторы, антибот-проверка) |
+| `dismiss_overlays`, `async_dismiss_overlays`, `OverlayPolicy`, `OverlayDismissResult` | Декларативное закрытие фоновых промо-диалогов и оверлеев с защитой целевых форм |
 | `solve_cf_turnstile` | Поиск и решение интерактивного чекбокса Cloudflare Turnstile |
 
 ---
