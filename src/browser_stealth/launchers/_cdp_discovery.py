@@ -170,7 +170,21 @@ def inspect_cdp_endpoint(
     source: Literal["explicit", "devtools_active_port", "process_scan"] = "explicit",
     profile_verified: bool = False,
 ) -> CDPEndpoint | None:
-    """Проверяет CDP и возвращает metadata браузера."""
+    """Проверяет CDP и возвращает metadata браузера.
+
+    Args:
+        host: Хост CDP-эндпоинта.
+        port: Порт CDP-эндпоинта.
+        timeout: Таймаут HTTP-запроса в секундах.
+        scheme: Схема подключения (``http`` или ``https``).
+        profile_dir: Каталог профиля Chromium, если известен.
+        source: Источник обнаружения эндпоинта.
+        profile_verified: Подтверждена ли принадлежность эндпоинта профилю.
+
+    Returns:
+        Объект ``CDPEndpoint`` с метаданными браузера или ``None``, если
+        эндпоинт не отвечает.
+    """
     payload = _fetch_version(host, port, timeout=timeout, scheme=scheme)
     if payload is None:
         return None
@@ -268,7 +282,16 @@ def discover_cdp_connection(profile_dir: str | Path) -> CDPDiscoveryResult:
 
 
 def verify_cdp_endpoint(host: str, port: int, *, timeout: float = 1.0) -> bool:
-    """Проверяет, отвечает ли CDP-эндпоинт по HTTP."""
+    """Проверяет, отвечает ли CDP-эндпоинт по HTTP.
+
+    Args:
+        host: Хост CDP-эндпоинта.
+        port: Порт CDP-эндпоинта.
+        timeout: Таймаут HTTP-запроса в секундах.
+
+    Returns:
+        ``True``, если эндпоинт отвечает и содержит ``webSocketDebuggerUrl``.
+    """
     if not 0 < port <= 65535:
         return False
     payload = _fetch_version(host, port, timeout=timeout, scheme="http")
@@ -280,6 +303,13 @@ def discover_active_cdp_endpoint(profile_dir: str | Path) -> tuple[str, int] | N
 
     Сохраняет прежнюю совместимую семантику: сначала читает
     ``DevToolsActivePort``, затем сканирует процессы для заблокированного профиля.
+
+    Args:
+        profile_dir: Каталог ``user-data-dir`` профиля Chromium.
+
+    Returns:
+        Кортеж ``(host, port)`` активного CDP-эндпоинта или ``None``, если
+        эндпоинт не найден.
     """
     root = _resolve_path(profile_dir)
     if not root.exists():

@@ -120,7 +120,19 @@ async def execute_click(
     hold_time: tuple[float, float] = (0.04, 0.1),
     vision_provider: VisionProvider | None = None,
 ) -> ActionResult:
-    """Выполняет полный pipeline человеко-подобного клика по цели."""
+    """Выполняет полный pipeline человеко-подобного клика по цели.
+
+    Args:
+        context: Контекст страницы или сессии браузера.
+        target: Целевой элемент или локатор.
+        timeout: Общий таймаут операции в секундах.
+        algorithm: Алгоритм построения траектории движения курсора.
+        hold_time: Диапазон длительности удержания кнопки мыши в секундах.
+        vision_provider: Провайдер визуального поиска элементов, если используется.
+
+    Returns:
+        Результат выполнения действия ``ActionResult``.
+    """
     deadline = Deadline.from_timeout(timeout)
     resolver = ElementResolver()
     async with asyncio.timeout(deadline.remaining()):
@@ -163,7 +175,18 @@ async def execute_hover(
     algorithm: str = "windmouse",
     vision_provider: VisionProvider | None = None,
 ) -> ActionResult:
-    """Наводит курсор на цель с предварительным hit-test."""
+    """Наводит курсор на цель с предварительным hit-test.
+
+    Args:
+        context: Контекст страницы или сессии браузера.
+        target: Целевой элемент или локатор.
+        timeout: Общий таймаут операции в секундах.
+        algorithm: Алгоритм построения траектории движения курсора.
+        vision_provider: Провайдер визуального поиска элементов, если используется.
+
+    Returns:
+        Результат выполнения действия ``ActionResult``.
+    """
     deadline = Deadline.from_timeout(timeout)
     resolver = ElementResolver()
     async with asyncio.timeout(deadline.remaining()):
@@ -202,7 +225,17 @@ async def execute_scroll_to(
     timeout: float = 10.0,
     vision_provider: VisionProvider | None = None,
 ) -> ActionResult:
-    """Прокручивает страницу к цели (attached -> scroll -> visible)."""
+    """Прокручивает страницу к цели (attached -> scroll -> visible).
+
+    Args:
+        context: Контекст страницы или сессии браузера.
+        target: Целевой элемент или локатор.
+        timeout: Общий таймаут операции в секундах.
+        vision_provider: Провайдер визуального поиска элементов, если используется.
+
+    Returns:
+        Результат выполнения действия ``ActionResult``.
+    """
     deadline = Deadline.from_timeout(timeout)
     resolver = ElementResolver()
     async with asyncio.timeout(deadline.remaining()):
@@ -251,7 +284,28 @@ async def execute_type(
     react_fallback: bool = True,
     vision_provider: VisionProvider | None = None,
 ) -> ActionResult:
-    """Фокусирует редактируемую цель после hit-test и выполняет ввод текста."""
+    """Фокусирует редактируемую цель после hit-test и выполняет ввод текста.
+
+    Args:
+        context: Контекст страницы или сессии браузера.
+        target: Целевой элемент или локатор.
+        text: Текст для ввода.
+        timeout: Общий таймаут операции в секундах.
+        error_rate: Вероятность опечатки (0.0 - 1.0).
+        speed_wpm: Скорость ввода в словах в минуту (WPM).
+        key_hold_time: Диапазон времени удержания клавиши в секундах.
+        layout_error_rate: Вероятность ошибки раскладки (0.0 - 1.0).
+        delayed_fix_rate: Вероятность отложенного исправления опечатки (0.0 - 1.0).
+        paste_threshold: Порог длины текста для быстрой вставки.
+        paste_delay_before: Диапазон паузы перед вставкой в секундах.
+        paste_delay_after: Диапазон паузы после вставки в секундах.
+        paste_mode: Режим быстрой вставки текста.
+        react_fallback: Включать ли DOM-сверку для controlled inputs.
+        vision_provider: Провайдер визуального поиска элементов, если используется.
+
+    Returns:
+        Результат выполнения действия ``ActionResult``.
+    """
     deadline = Deadline.from_timeout(timeout)
     resolver = ElementResolver()
     async with asyncio.timeout(deadline.remaining()):
@@ -301,7 +355,19 @@ async def execute_drag(
     algorithm: str = "windmouse",
     vision_provider: VisionProvider | None = None,
 ) -> ActionResult:
-    """Выполняет drag-and-drop: проверка source перед mouse_down и target перед mouse_up."""
+    """Выполняет drag-and-drop: проверка source перед mouse_down и target перед mouse_up.
+
+    Args:
+        context: Контекст страницы или сессии браузера.
+        source: Исходный элемент для перетаскивания.
+        target: Целевой элемент назначения.
+        timeout: Общий таймаут операции в секундах.
+        algorithm: Алгоритм построения траектории движения курсора.
+        vision_provider: Провайдер визуального поиска элементов, если используется.
+
+    Returns:
+        Результат выполнения действия ``ActionResult``.
+    """
     deadline = Deadline.from_timeout(timeout)
     resolver = ElementResolver()
     async with asyncio.timeout(deadline.remaining()):

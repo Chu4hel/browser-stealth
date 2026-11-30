@@ -165,7 +165,11 @@ class AmbiguousElementError(LocatorError):
         )
 
     def to_dict(self) -> dict[str, JSONValue]:
-        """Добавляет candidate_count и безопасных candidates к диагностике."""
+        """Добавляет candidate_count и безопасных candidates к диагностике.
+
+        Returns:
+            Словарь с диагностической информацией об ошибке и кандидатах.
+        """
         payload = super().to_dict()
         payload["candidate_count"] = self.candidate_count
         payload["candidates"] = [item.model_dump(mode="json") for item in self.candidates]
@@ -438,7 +442,14 @@ class BrowserCancelledError(BrowserStealthError):
 
 
 def is_retryable_error(exc: BaseException) -> bool:
-    """Определяет политику повтора по классу ошибки без анализа текста."""
+    """Определяет политику повтора по классу ошибки без анализа текста.
+
+    Args:
+        exc: Возникшее исключение.
+
+    Returns:
+        ``True``, если операцию можно безопасно повторить, иначе ``False``.
+    """
     import asyncio
 
     if isinstance(exc, asyncio.CancelledError):

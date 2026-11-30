@@ -224,7 +224,16 @@ _JS_HIT_TEST = r"""
 
 
 def build_hit_test_script(*, selector: str, x: int, y: int) -> str:
-    """Собирает JavaScript-проверку верхнего элемента в точке клика."""
+    """Собирает JavaScript-проверку верхнего элемента в точке клика.
+
+    Args:
+        selector: CSS-селектор ожидаемого элемента.
+        x: Координата X точки проверки во viewport.
+        y: Координата Y точки проверки во viewport.
+
+    Returns:
+        Готовый JavaScript-вызов для выполнения в браузере.
+    """
     config = {"selector": selector, "x": x, "y": y}
     payload = json.dumps(config, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
     return f"({_JS_HIT_TEST})({payload})"

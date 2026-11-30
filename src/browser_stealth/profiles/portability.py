@@ -25,7 +25,15 @@ def build_backend_manifest(
     source_backend: str,
     target_backend: str | None = None,
 ) -> PortabilityManifest:
-    """Формирует честный manifest переносимости по реальным возможностям адаптеров."""
+    """Формирует честный manifest переносимости по реальным возможностям адаптеров.
+
+    Args:
+        source_backend: Имя исходного браузерного бэкенда.
+        target_backend: Имя целевого бэкенда или None, если не задан.
+
+    Returns:
+        Заполненный экземпляр `PortabilityManifest`.
+    """
     return PortabilityManifest(
         source_backend=source_backend,
         target_backend=target_backend,
@@ -46,7 +54,17 @@ def export_transfer_archive(
     source_backend: str,
     target_backend: str | None = None,
 ) -> PortabilityManifest:
-    """Экспортирует профиль и его честный manifest в ZIP-архив."""
+    """Экспортирует профиль и его честный manifest в ZIP-архив.
+
+    Args:
+        profile: Модель браузерного профиля для экспорта.
+        path: Путь к создаваемому ZIP-архиву.
+        source_backend: Имя исходного браузерного бэкенда.
+        target_backend: Имя целевого бэкенда или None.
+
+    Returns:
+        Сформированный `PortabilityManifest`, записанный в архив.
+    """
     manifest = build_backend_manifest(source_backend, target_backend)
     target_path = Path(path).expanduser().resolve()
     ensure_dir(target_path.parent)
@@ -59,7 +77,18 @@ def export_transfer_archive(
 
 
 def validate_transfer_archive(path: str | Path) -> tuple[PortabilityManifest, BrowserProfile]:
-    """Полностью проверяет архив и manifest до любых side effects."""
+    """Полностью проверяет архив и manifest до любых side effects.
+
+    Args:
+        path: Путь к ZIP-архиву переноса профиля.
+
+    Returns:
+        Кортеж `(PortabilityManifest, BrowserProfile)` после валидации.
+
+    Raises:
+        StorageError: При отсутствии файла, нарушении лимитов или повреждении ZIP.
+        BrowserSessionProfileError: При ошибке валидации `manifest.json` или `profile.json`.
+    """
     archive_path = Path(path).expanduser().resolve()
     if not archive_path.is_file():
         raise StorageError(f"Архив профиля не найден: {archive_path.name}")
@@ -105,7 +134,18 @@ def apply_import_policy(
     source_backend: str = "unknown",
     target_backend: str = "unknown",
 ) -> tuple[BrowserProfile, ProfileTransferReport]:
-    """Применяет политику импорта (replace/merge/fail_on_conflict) и формирует безопасный отчёт."""
+    """Применяет политику импорта (replace/merge/fail_on_conflict) и формирует безопасный отчёт.
+
+    Args:
+        target: Существующий целевой профиль.
+        incoming: Импортируемый профиль.
+        policy: Политика разрешения конфликтов (`replace`, `merge`, `fail_on_conflict`).
+        source_backend: Имя исходного бэкенда для отчёта.
+        target_backend: Имя целевого бэкенда для отчёта.
+
+    Returns:
+        Кортеж из обновлённого `BrowserProfile` и отчёта `ProfileTransferReport`.
+    """
     target_cookies: dict[tuple[str, str, str], CookieData] = {
         _cookie_key(c): c for c in target.cookies
     }

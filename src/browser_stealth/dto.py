@@ -47,7 +47,14 @@ class BrowserStatus(_StrictDTO):
 
     @classmethod
     def from_session_status(cls, status: BrowserSessionStatus) -> BrowserStatus:
-        """Преобразует BrowserSessionStatus в версионированный публичный BrowserStatus."""
+        """Преобразует BrowserSessionStatus в версионированный публичный BrowserStatus.
+
+        Args:
+            status: Внутренний статус сессии браузера.
+
+        Returns:
+            Версионированный публичный объект статуса ``BrowserStatus``.
+        """
         return cls(
             state=status.state,
             provider=status.provider,
@@ -142,7 +149,16 @@ class PageSnapshot(_StrictDTO):
         session_id: str | None = None,
         page_id: str | None = None,
     ) -> Self:
-        """Строит PageSnapshot из нормализованного/отредактированного словаря inspect."""
+        """Строит PageSnapshot из нормализованного/отредактированного словаря inspect.
+
+        Args:
+            payload: Словарь с данными снимка страницы от модуля инспекции.
+            session_id: Идентификатор сессии браузера, если известен.
+            page_id: Идентификатор страницы, если известен.
+
+        Returns:
+            Экземпляр ``PageSnapshot``, сформированный из входного словаря.
+        """
         raw_vp = payload.get("viewport")
         vp_dict = raw_vp if isinstance(raw_vp, dict) else {}
         viewport = ViewportInfo(

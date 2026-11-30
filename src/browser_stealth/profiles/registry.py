@@ -115,7 +115,18 @@ def verify_lease_active_sync(
     fencing_token: int,
     now: float | None = None,
 ) -> bool:
-    """Синхронно проверяет актуальность lease в SQLite реестре."""
+    """Синхронно проверяет актуальность lease в SQLite реестре.
+
+    Args:
+        db_path: Путь к файлу SQLite реестра профилей.
+        profile_id: Идентификатор профиля.
+        lease_token: Токен аренды.
+        fencing_token: Монотонный fencing-токен аренды.
+        now: Текущее Unix-время для проверки; None — использовать `time.time()`.
+
+    Returns:
+        True, если аренда активна и не истекла; иначе False.
+    """
     if not db_path.exists():
         return False
     check_now = time.time() if now is None else now
@@ -187,7 +198,14 @@ class ProfileLease:
         )
 
     async def heartbeat(self, *, ttl: float | None = None) -> ProfileLeaseRecord:
-        """Продлевает срок действия аренды с проверкой token/fencing_token."""
+        """Продлевает срок действия аренды с проверкой token/fencing_token.
+
+        Args:
+            ttl: Новое время жизни аренды в секундах; None — использовать исходный TTL.
+
+        Returns:
+            Обновлённая запись аренды `ProfileLeaseRecord`.
+        """
         updated = await self._registry.heartbeat(
             self._record.profile_id,
             lease_token=self._record.lease_token,
@@ -206,7 +224,11 @@ class ProfileLease:
         )
 
     async def release(self) -> ProfileLeaseRecord:
-        """Освобождает аренду с проверкой token/fencing_token."""
+        """Освобождает аренду с проверкой token/fencing_token.
+
+        Returns:
+            Итоговая запись аренды `ProfileLeaseRecord` после освобождения.
+        """
         if self._released:
             return self._record
         released = await self._registry.release(
@@ -312,7 +334,18 @@ class ProfileRegistry:
         fingerprint_metadata: dict[str, JSONScalar] | None = None,
         portability: PortabilityManifest | None = None,
     ) -> ProfileRecord:
-        """Регистрирует новый профиль в реестре без секретов."""
+        """Регистрирует новый профиль в реестре без секретов.
+
+        Args:
+            profile_id: Уникальный идентификатор профиля.
+            profile_dir: Путь к каталогу профиля на диске.
+            display_name: Отображаемое имя профиля; по умолчанию совпадает с `profile_id`.
+            fingerprint_metadata: Безопасные метаданные фингерпринта.
+            portability: Манифест переносимости профиля.
+
+        Returns:
+            Созданная запись `ProfileRecord`.
+        """
         resolved_dir, norm_dir = _normalize_windows_aware_path(profile_dir)
         now = self._clock()
         record = ProfileRecord(
@@ -358,7 +391,14 @@ class ProfileRegistry:
         return await asyncio.to_thread(self._run_tx, _tx)
 
     async def get_profile(self, profile_id: str) -> ProfileRecord:
-        """Возвращает запись профиля с диагностикой lock-файла и stale-состояния."""
+        """Возвращает запись профиля с диагностикой lock-файла и stale-состояния.
+
+        Args:
+            profile_id: Идентификатор запрашиваемого профиля.
+
+        Returns:
+            Запись профиля `ProfileRecord`.
+        """
         now = self._clock()
 
         def _tx(conn: sqlite3.Connection) -> ProfileRecord:
@@ -384,7 +424,15 @@ class ProfileRegistry:
         include_archived: bool = False,
         include_deleted: bool = False,
     ) -> tuple[ProfileRecord, ...]:
-        """Возвращает список профилей из реестра."""
+        """Возвращает список профилей из реестра.
+
+        Args:
+            include_archived: Включать архивированные профили.
+            include_deleted: Включать профили, помеченные как удалённые.
+
+        Returns:
+            Кортеж записей `ProfileRecord`, отсортированный по дате создания.
+        """
         now = self._clock()
 
         def _tx(conn: sqlite3.Connection) -> tuple[ProfileRecord, ...]:
@@ -413,11 +461,25 @@ class ProfileRegistry:
         return await asyncio.to_thread(self._run_tx, _tx)
 
     async def archive_profile(self, profile_id: str) -> ProfileRecord:
-        """Переводит профиль в состояние archived без удаления каталога на диске."""
+        """Переводит профиль в состояние archived без удаления каталога на диске.
+
+        Args:
+            profile_id: Идентификатор архивируемого профиля.
+
+        Returns:
+            Обновлённая запись `ProfileRecord`.
+        """
         return await self._set_state(profile_id, "archived")
 
     async def mark_deleted(self, profile_id: str) -> ProfileRecord:
-        """Помечает профиль как deleted без удаления пользовательского каталога."""
+        """Помечает профиль как deleted без удаления пользовательского каталога.
+
+        Args:
+            profile_id: Идентификатор удаляемого профиля.
+
+        Returns:
+            Обновлённая запись `ProfileRecord`.
+        """
         return await self._set_state(profile_id, "deleted")
 
     async def _set_state(self, profile_id: str, new_state: str) -> ProfileRecord:
@@ -451,7 +513,14 @@ class ProfileRegistry:
     async def get_last_usage(
         self, profile_id: str
     ) -> tuple[float | None, ProfileLeaseRecord | None]:
-        """Возвращает last_used_at и последнюю запись аренды для профиля."""
+        """Возвращает last_used_at и последнюю запись аренды для профиля.
+
+        Args:
+            profile_id: Идентификатор профиля.
+
+        Returns:
+            Кортеж `(last_used_at, ProfileLeaseRecord | None)`.
+        """
 
         def _tx(conn: sqlite3.Connection) -> tuple[float | None, ProfileLeaseRecord | None]:
             p_row = conn.execute(
@@ -474,7 +543,16 @@ class ProfileRegistry:
         owner: str,
         ttl: float = 60.0,
     ) -> _AcquireOp:
-        """Атомарно арендует профиль на указанный TTL с поддержкой async with и await."""
+        """Атомарно арендует профиль на указанный TTL с поддержкой async with и await.
+
+        Args:
+            profile_id: Идентификатор арендуемого профиля.
+            owner: Идентификатор владельца аренды (воркера/сессии).
+            ttl: Время жизни аренды в секундах (должно быть > 0).
+
+        Returns:
+            Объект ожидания/контекстный менеджер `_AcquireOp`, возвращающий `ProfileLease`.
+        """
         if ttl <= 0:
             raise ValueError("ttl должен быть положительным")
 
@@ -546,7 +624,17 @@ class ProfileRegistry:
         fencing_token: int,
         ttl: float = 60.0,
     ) -> ProfileLeaseRecord:
-        """Продлевает аренду при совпадении lease_token и fencing_token."""
+        """Продлевает аренду при совпадении lease_token и fencing_token.
+
+        Args:
+            profile_id: Идентификатор профиля.
+            lease_token: Токен текущей аренды.
+            fencing_token: Монотонный fencing-токен аренды.
+            ttl: Новое время жизни аренды в секундах.
+
+        Returns:
+            Обновлённая запись аренды `ProfileLeaseRecord`.
+        """
         now = self._clock()
 
         def _tx(conn: sqlite3.Connection) -> ProfileLeaseRecord:
@@ -577,7 +665,13 @@ class ProfileRegistry:
         lease_token: str,
         fencing_token: int,
     ) -> None:
-        """Атомарно обновляет last_used_at только при валидном lease_token и fencing_token."""
+        """Атомарно обновляет last_used_at только при валидном lease_token и fencing_token.
+
+        Args:
+            profile_id: Идентификатор профиля.
+            lease_token: Токен текущей аренды.
+            fencing_token: Монотонный fencing-токен аренды.
+        """
         now = self._clock()
 
         def _tx(conn: sqlite3.Connection) -> None:
@@ -603,7 +697,16 @@ class ProfileRegistry:
         lease_token: str,
         fencing_token: int,
     ) -> ProfileLeaseRecord:
-        """Освобождает аренду при совпадении lease_token и fencing_token."""
+        """Освобождает аренду при совпадении lease_token и fencing_token.
+
+        Args:
+            profile_id: Идентификатор профиля.
+            lease_token: Токен текущей аренды.
+            fencing_token: Монотонный fencing-токен аренды.
+
+        Returns:
+            Обновлённая запись аренды `ProfileLeaseRecord`.
+        """
         now = self._clock()
 
         def _tx(conn: sqlite3.Connection) -> ProfileLeaseRecord:
@@ -631,7 +734,14 @@ class ProfileRegistry:
     async def reclaim_expired(
         self, *, profile_id: str | None = None
     ) -> tuple[ProfileLeaseRecord, ...]:
-        """Инвалидирует просроченные аренды и увеличивает fencing_token."""
+        """Инвалидирует просроченные аренды и увеличивает fencing_token.
+
+        Args:
+            profile_id: Идентификатор конкретного профиля или None для проверки всех.
+
+        Returns:
+            Кортеж записей `ProfileLeaseRecord` для отозванных аренд.
+        """
         now = self._clock()
 
         def _tx(conn: sqlite3.Connection) -> tuple[ProfileLeaseRecord, ...]:

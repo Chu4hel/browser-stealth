@@ -74,6 +74,11 @@ async def async_type_text(
         timeout: Таймаут выполнения операции в секундах.
         react_fallback: Выполнять ли DOM-сверку и вставку через нативный setter
             после посимвольного ввода для React/Vue/Angular controlled inputs.
+        clear_before: Очищать ли поле ввода перед набором текста.
+        verify_value: Проверять ли итоговое значение поля после завершения ввода.
+
+    Returns:
+        Результат выполнения действия ``ActionResult``.
     """
 
     if paste_threshold is None:
