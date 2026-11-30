@@ -180,21 +180,7 @@ overlay от страницы нельзя. `inspect.snapshot()` и `inspect.fin
 
 `wait_for_page_ready()` поллит `document.readyState`, наличие непустого `document.body`, появление хотя бы одного из `expected_selectors` и при `check_anti_bot=True` периодически проверяет антибот-челленджи (включая Cloudflare Turnstile и image-капчи):
 
-```python
-from browser_stealth import wait_for_page_ready
-
-status = await wait_for_page_ready(
-    tab,
-    expected_selectors=["[data-qa='vacancy-title']", "main form"],
-    timeout=20.0,
-    poll_interval=0.25,
-    check_anti_bot=True,
-)
-if status:
-    print("Готово:", status.matched_selector)
-elif status.anti_bot_detected:
-    print("Обнаружен антибот:", status.anti_bot_kind)
-```
+--8<-- "examples/humanize_page_ready.py"
 
 Возвращаемая модель `PageReadyResult` поддерживает приведение к `bool` (`if await wait_for_page_ready(...):`) и содержит поля `ready`, `ready_state`, `has_body`, `matched_selector`, `anti_bot_detected`, `anti_bot_kind`, `timed_out`, `elapsed_ms`. Параметры `raise_on_timeout=True` и `raise_on_anti_bot=True` позволяют сразу прерывать ожидание исключением (`BrowserSessionTimeoutError` / `BrowserStealthError`).
 
@@ -204,17 +190,6 @@ elif status.anti_bot_detected:
 
 `dismiss_overlays()` (алиас `async_dismiss_overlays`) безопасно закрывает мешающие промо-окна, cookie-баннеры и модальные оверлеи на страницах Playwright и nodriver, не затрагивая защищённые целевые формы:
 
-```python
-from browser_stealth import OverlayPolicy, dismiss_overlays
-
-policy = OverlayPolicy(
-    protected_selectors=("form#auth-form", "[data-qa='checkout']"),
-    allow_escape=True,
-    allow_backdrop_click=True,
-    max_rounds=3,
-)
-result = await dismiss_overlays(tab, policy, timeout=5.0)
-print(result.dismissed, result.closed_count, result.methods)
-```
+--8<-- "examples/humanize_overlays.py"
 
 Сначала функция ищет кнопки закрытия по селекторам (`close_selectors`) и тексту (`close_texts`), а при отсутствии защищённых форм может использовать клик по безопасному краю backdrop или клавишу `Escape`. Результат возвращается в модели `OverlayDismissResult`.

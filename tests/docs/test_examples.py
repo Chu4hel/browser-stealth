@@ -71,6 +71,8 @@ ILLUSTRATIVE_EXAMPLES = frozenset(
         "humanize_controlled_inputs.py",
         "humanize_hit_test.py",
         "humanize_locators.py",
+        "humanize_overlays.py",
+        "humanize_page_ready.py",
         "humanize_touch.py",
         "humanize_turnstile.py",
         "humanize_typing.py",
