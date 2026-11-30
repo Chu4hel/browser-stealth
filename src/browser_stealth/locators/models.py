@@ -165,7 +165,11 @@ class LocatorSpec(_StrictLocatorModel):
         return self.frame
 
     def digest(self) -> str:
-        """Возвращает необратимый SHA-256 дайджест спецификации без раскрытия query."""
+        """Возвращает необратимый SHA-256 дайджест спецификации без раскрытия query.
+
+        Returns:
+            Первые 16 шестнадцатеричных символов SHA-256 дайджеста.
+        """
         payload = "|".join(
             [
                 self.css_selector or "",

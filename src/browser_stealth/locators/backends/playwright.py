@@ -143,7 +143,11 @@ class PlaywrightLocatorBackend:
         _attach_navigation_listener(self._page)
 
     async def is_target_alive(self) -> bool:
-        """Проверяет, что Page/Frame не закрыты."""
+        """Проверяет, что Page/Frame не закрыты.
+
+        Returns:
+            ``True``, если страница и целевой фрейм активны.
+        """
         is_closed = getattr(self._page, "is_closed", None)
         if callable(is_closed) and is_closed():
             return False
@@ -163,7 +167,19 @@ class PlaywrightLocatorBackend:
         steps: tuple[FrameSpec, ...],
         deadline: Deadline,
     ) -> tuple[Any, tuple[str, ...], str]:
-        """Строго разрешает путь FrameSpec от текущего target."""
+        """Строго разрешает путь FrameSpec от текущего target.
+
+        Args:
+            steps: Последовательность шагов ``FrameSpec`` до целевого фрейма.
+            deadline: Единый дедлайн операции.
+
+        Returns:
+            Кортеж ``(frame_ctx, frame_path, frame_id)``.
+
+        Raises:
+            ElementNotFoundError: Если целевой фрейм не найден.
+            AmbiguousElementError: Если по шагу найдено несколько фреймов.
+        """
         current = getattr(self._target, "main_frame", self._target)
         path: list[str] = []
         for idx, step in enumerate(steps):
@@ -222,7 +238,16 @@ class PlaywrightLocatorBackend:
         frame_path: tuple[str, ...],
         frame_id: str,
     ) -> DocumentIdentity:
-        """Фиксирует JSHandle на document и baseline URL."""
+        """Фиксирует JSHandle на document и baseline URL.
+
+        Args:
+            frame_ctx: Контекст фрейма Playwright.
+            frame_path: Путь фреймов от корня.
+            frame_id: Идентификатор фрейма.
+
+        Returns:
+            Снимок идентичности документа ``DocumentIdentity``.
+        """
         gen = self._generation()
         url = str(getattr(frame_ctx, "url", "") or "")
         old = self._doc_handles.get(frame_path)
@@ -268,7 +293,19 @@ class PlaywrightLocatorBackend:
         select_index: int | None = None,
         deadline: Deadline,
     ) -> ProbeResult:
-        """Выполняет JS-probe с полным подсчётом кандидатов."""
+        """Выполняет JS-probe с полным подсчётом кандидатов.
+
+        Args:
+            frame_ctx: Контекст целевого фрейма.
+            kind: Стратегия поиска элемента.
+            spec: Спецификация локатора.
+            expected_state: Ожидаемое состояние элемента.
+            select_index: Индекс кандидата для извлечения handle или ``None``.
+            deadline: Единый дедлайн операции.
+
+        Returns:
+            Результат прохода ``ProbeResult``.
+        """
         script = build_probe_script(
             kind=kind,
             selector=spec.css_selector,
@@ -307,7 +344,18 @@ class PlaywrightLocatorBackend:
         expected_state: LocatorState,
         select_index: int | None = None,
     ) -> ProbeResult:
-        """Ищет интерактивных кандидатов для финального этапа healing."""
+        """Ищет интерактивных кандидатов для финального этапа healing.
+
+        Args:
+            frame_ctx: Контекст целевого фрейма.
+            scope: CSS-селектор ограничивающего контейнера или ``None``.
+            shadow: Искать ли внутри открытого Shadow DOM.
+            expected_state: Ожидаемое состояние элемента.
+            select_index: Индекс кандидата для извлечения handle или ``None``.
+
+        Returns:
+            Результат прохода ``ProbeResult``.
+        """
         script = build_probe_script(
             kind="visible_candidate",
             selector=None,
@@ -346,7 +394,18 @@ class PlaywrightLocatorBackend:
         candidate_index: int | None,
         deadline: Deadline,
     ) -> tuple[Any, tuple[str, ...], str, ProbeResult]:
-        """Разрешает Playwright Locator без извлечения сырого селектора."""
+        """Разрешает Playwright Locator без извлечения сырого селектора.
+
+        Args:
+            locator: Нативный Playwright ``Locator``.
+            expected_state: Ожидаемое состояние элемента.
+            strict: Требовать ли единственность совпадения.
+            candidate_index: Явный индекс кандидата при нескольких совпадениях.
+            deadline: Единый дедлайн операции.
+
+        Returns:
+            Кортеж ``(frame_ctx, frame_path, frame_id, ProbeResult)``.
+        """
         handles = await locator.element_handles()
         state_fn = build_element_state_script()
         qualified_handles: list[Any] = []
@@ -401,7 +460,19 @@ class PlaywrightLocatorBackend:
         handle: Any,
         identity: DocumentIdentity,
     ) -> bool:
-        """Проверяет generation, URL, savedDocument === document и isConnected."""
+        """Проверяет generation, URL, savedDocument === document и isConnected.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Нативный ``ElementHandle``.
+            identity: Ожидаемая идентичность документа.
+
+        Returns:
+            ``True``, если элемент жив и относится к тому же документу.
+
+        Raises:
+            BrowserSessionDisconnectedError: При потере связи со страницей.
+        """
         if not await self.is_target_alive():
             return False
         if self._generation() != identity.generation:
@@ -432,7 +503,15 @@ class PlaywrightLocatorBackend:
         return bool(connected)
 
     async def get_element_state(self, frame_ctx: Any, handle: Any) -> CandidateDescription:
-        """Читает state-флаги живого ElementHandle."""
+        """Читает state-флаги живого ElementHandle.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Нативный ``ElementHandle``.
+
+        Returns:
+            Описание состояния элемента ``CandidateDescription``.
+        """
         st = await handle.evaluate(build_element_state_script())
         return CandidateDescription(
             index=0,
@@ -449,7 +528,19 @@ class PlaywrightLocatorBackend:
         frame_path: tuple[str, ...],
         handle: Any,
     ) -> ViewportRect:
-        """Playwright ElementHandle.bounding_box() возвращает top-level viewport координаты."""
+        """Playwright ElementHandle.bounding_box() возвращает top-level viewport координаты.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            frame_path: Путь фреймов до элемента.
+            handle: Нативный ``ElementHandle``.
+
+        Returns:
+            Прямоугольник ``ViewportRect`` в координатах top-level viewport.
+
+        Raises:
+            StaleTargetError: Если элемент не имеет геометрии во viewport.
+        """
         box = await handle.bounding_box()
         if box is None:
             raise StaleTargetError("Элемент не имеет геометрии в viewport", operation="action")
@@ -461,7 +552,13 @@ class PlaywrightLocatorBackend:
         )
 
     async def scroll_into_view(self, frame_ctx: Any, handle: Any, deadline: Deadline) -> None:
-        """Прокручивает ElementHandle в видимую область."""
+        """Прокручивает ElementHandle в видимую область.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Нативный ``ElementHandle``.
+            deadline: Единый дедлайн операции.
+        """
         await handle.scroll_into_view_if_needed(timeout=max(100, int(deadline.remaining() * 1000)))
 
     async def _frame_content_origin(self, frame_ctx: Any) -> FrameLocalPoint:
@@ -497,7 +594,16 @@ class PlaywrightLocatorBackend:
         frame_path: tuple[str, ...],
         point: FrameLocalPoint,
     ) -> TopLevelPoint:
-        """Преобразует frame-local координаты в top-level viewport."""
+        """Преобразует frame-local координаты в top-level viewport.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            frame_path: Путь фреймов.
+            point: Точка в локальных координатах фрейма.
+
+        Returns:
+            Точка ``TopLevelPoint`` в координатах top-level viewport.
+        """
         origin = await self._frame_content_origin(frame_ctx)
         return TopLevelPoint(x=origin.x + point.x, y=origin.y + point.y)
 
@@ -508,7 +614,17 @@ class PlaywrightLocatorBackend:
         handle: Any | None,
         point: TopLevelPoint,
     ) -> HitTestOutcome:
-        """Проверяет перекрытие от top-level документа до целевого frame."""
+        """Проверяет перекрытие от top-level документа до целевого frame.
+
+        Args:
+            frame_ctx: Контекст целевого фрейма.
+            frame_path: Путь фреймов до целевого фрейма.
+            handle: Ожидаемый ``ElementHandle`` или ``None``.
+            point: Точка в координатах top-level viewport.
+
+        Returns:
+            Результат проверки перекрытия ``HitTestOutcome``.
+        """
         # 1. Если цель в дочернем frame, проверяем, не перекрыт ли сам iframe в родителе
         main_frame = getattr(self._page, "main_frame", self._page)
         if frame_ctx is not main_frame and frame_ctx is not self._page:
@@ -544,7 +660,17 @@ class PlaywrightLocatorBackend:
         *,
         expected_state: LocatorState,
     ) -> ProbeResult:
-        """Находит элемент по top-level координатам через elementsFromPoint (для Vision)."""
+        """Находит элемент по top-level координатам через elementsFromPoint (для Vision).
+
+        Args:
+            frame_ctx: Контекст целевого фрейма.
+            frame_path: Путь фреймов до целевого фрейма.
+            point: Точка в координатах top-level viewport.
+            expected_state: Ожидаемое состояние найденного элемента.
+
+        Returns:
+            Результат ``ProbeResult`` с найденным элементом.
+        """
         origin = await self._frame_content_origin(frame_ctx)
         lx = point.x - origin.x
         ly = point.y - origin.y
@@ -582,7 +708,15 @@ class PlaywrightLocatorBackend:
         frame_ctx: Any,
         frame_path: tuple[str, ...],
     ) -> ScreenshotInfo:
-        """Снимает viewport страницы и читает размеры CSS + DPR."""
+        """Снимает viewport страницы и читает размеры CSS + DPR.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            frame_path: Путь фреймов.
+
+        Returns:
+            Данные снимка ``ScreenshotInfo``.
+        """
         metrics = await frame_ctx.evaluate(
             "() => ({ w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1, sx: window.scrollX || 0, sy: window.scrollY || 0 })"
         )
@@ -599,20 +733,37 @@ class PlaywrightLocatorBackend:
         )
 
     async def focus_element(self, frame_ctx: Any, handle: Any) -> None:
-        """Фокусирует ElementHandle."""
+        """Фокусирует ElementHandle.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Нативный ``ElementHandle``.
+        """
         await handle.focus()
 
     async def move_mouse(self, point: TopLevelPoint) -> None:
-        """Перемещает мышь Playwright в top-level viewport."""
+        """Перемещает мышь Playwright в top-level viewport.
+
+        Args:
+            point: Целевая точка в координатах top-level viewport.
+        """
         await self._page.mouse.move(point.x, point.y)
 
     async def mouse_down(self, point: TopLevelPoint) -> None:
-        """Нажимает левую кнопку мыши в top-level viewport."""
+        """Нажимает левую кнопку мыши в top-level viewport.
+
+        Args:
+            point: Точка нажатия в координатах top-level viewport.
+        """
         await self._page.mouse.move(point.x, point.y)
         await self._page.mouse.down()
 
     async def mouse_up(self, point: TopLevelPoint) -> None:
-        """Отпускает левую кнопку мыши в top-level viewport."""
+        """Отпускает левую кнопку мыши в top-level viewport.
+
+        Args:
+            point: Точка отпускания в координатах top-level viewport.
+        """
         await self._page.mouse.move(point.x, point.y)
         await self._page.mouse.up()
 
@@ -633,7 +784,23 @@ class PlaywrightLocatorBackend:
         paste_mode: str = "cdp_insert",
         react_fallback: bool = True,
     ) -> None:
-        """Вводит текст в разрешённый ElementHandle."""
+        """Вводит текст в разрешённый ElementHandle.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Нативный ``ElementHandle`` поля ввода.
+            text: Вводимый текст.
+            error_rate: Вероятность опечатки.
+            speed_wpm: Скорость печати в словах в минуту.
+            key_hold_time: Диапазон длительности удержания клавиши в секундах.
+            layout_error_rate: Вероятность ошибки раскладки клавиатуры.
+            delayed_fix_rate: Вероятность отложенного исправления опечатки.
+            paste_threshold: Порог длины текста для переключения на вставку.
+            paste_delay_before: Диапазон паузы перед вставкой в секундах.
+            paste_delay_after: Диапазон паузы после вставки в секундах.
+            paste_mode: Режим вставки текста.
+            react_fallback: Использовать ли fallback для управляемых React-полей.
+        """
         from browser_stealth.humanize.input.typing_engine import _async_type_playwright_handle
 
         await _async_type_playwright_handle(

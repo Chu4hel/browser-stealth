@@ -23,7 +23,17 @@ def _is_nodriver_target(obj: Any) -> bool:
 
 
 async def resolve_backend(context: Any) -> LocatorBackend:
-    """Нормализует контекст в конкретный LocatorBackend."""
+    """Нормализует контекст в конкретный LocatorBackend.
+
+    Args:
+        context: Экземпляр ``BrowserSession``, Playwright ``Page``/``Frame`` или nodriver ``Tab``.
+
+    Returns:
+        Экземпляр ``LocatorBackend``, соответствующий переданному контексту.
+
+    Raises:
+        UnsupportedCapabilityError: Если провайдер или тип контекста не поддерживается.
+    """
     snapshot_fn = getattr(context, "_action_target_snapshot", None)
     if callable(snapshot_fn):
         snap = await snapshot_fn()

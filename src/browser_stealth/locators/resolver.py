@@ -182,7 +182,11 @@ class ResolvedTarget:
         return self.resolution.healed
 
     async def is_alive(self) -> bool:
-        """Проверяет актуальность цели в том же документе и поколении."""
+        """Проверяет актуальность цели в том же документе и поколении.
+
+        Returns:
+            ``True``, если элемент всё ещё подключён к тому же документу.
+        """
         return await self._backend.check_element_alive(
             self._frame_ctx,
             self._handle,
@@ -190,7 +194,11 @@ class ResolvedTarget:
         )
 
     def snapshot(self) -> ResolvedElement:
-        """Возвращает безопасный сериализуемый снимок без backend handle."""
+        """Возвращает безопасный сериализуемый снимок без backend handle.
+
+        Returns:
+            Сериализуемая модель ``ResolvedElement``.
+        """
         return ResolvedElement(ref=self.ref, resolution=self.resolution)
 
 
@@ -217,7 +225,25 @@ class ElementResolver:
         vision_provider: VisionProvider | None = None,
         _deadline: Deadline | None = None,
     ) -> ResolvedTarget:
-        """Разрешает цель в живой ResolvedTarget в пределах единого deadline."""
+        """Разрешает цель в живой ResolvedTarget в пределах единого deadline.
+
+        Args:
+            context: Контекст браузера (``BrowserSession``, ``Page``, ``Frame``, ``Tab``
+                или ``LocatorBackend``).
+            target: Целевой локатор, ``ResolvedTarget``, ``ElementRef``, ``VisionMatch``
+                или нативный Playwright ``Locator``.
+            timeout: Таймаут ожидания в секундах.
+            state: Переопределение ожидаемого состояния элемента.
+            vision_provider: Провайдер визуального поиска для ``visual``-запросов.
+            _deadline: Внутренний общий дедлайн операции.
+
+        Returns:
+            Живой объект ``ResolvedTarget``, готовый к выполнению действий.
+
+        Raises:
+            BrowserSessionDisconnectedError: Если вкладка или сессия закрыта.
+            LocatorError: Если передан неподдерживаемый тип цели.
+        """
         deadline = _deadline or Deadline.from_timeout(timeout, clock=self._clock)
         backend = await self._ensure_backend(context)
         if not await backend.is_target_alive():
@@ -257,7 +283,22 @@ class ElementResolver:
         deadline: Deadline,
         vision_provider: VisionProvider | None = None,
     ) -> ResolvedTarget:
-        """Повторно проверяет цель перед действием, не начиная новый каскад."""
+        """Повторно проверяет цель перед действием, не начиная новый каскад.
+
+        Args:
+            backend: Адаптер бэкенда локаторов.
+            target: Ранее разрешённый объект ``ResolvedTarget``.
+            expected_state: Ожидаемое состояние элемента перед действием.
+            deadline: Единый дедлайн операции.
+            vision_provider: Провайдер визуального поиска (резервный параметр).
+
+        Returns:
+            Актуальный ``ResolvedTarget`` (тот же или найденный через оставшиеся fallback-и).
+
+        Raises:
+            BrowserSessionDisconnectedError: Если вкладка закрыта перед действием.
+            StaleTargetError: Если документ или его поколение изменились.
+        """
         if not await backend.is_target_alive():
             raise BrowserSessionDisconnectedError("Целевая вкладка закрыта перед действием")
 

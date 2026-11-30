@@ -94,7 +94,11 @@ class ProbeMatch:
     editable: bool
 
     def to_candidate_description(self) -> CandidateDescription:
-        """Конвертирует в публичный DTO CandidateDescription."""
+        """Конвертирует в публичный DTO CandidateDescription.
+
+        Returns:
+            Экземпляр ``CandidateDescription`` с полями кандидата.
+        """
         return CandidateDescription(
             index=self.index,
             kind=self.kind,
@@ -133,7 +137,11 @@ class LocatorBackend(Protocol):
     registry: SessionTargetRegistry | None
 
     async def is_target_alive(self) -> bool:
-        """Проверяет, что сама вкладка/страница ещё жива и подключена."""
+        """Проверяет, что сама вкладка/страница ещё жива и подключена.
+
+        Returns:
+            ``True``, если цель активна и доступна для команд.
+        """
         ...
 
     async def resolve_frame_path(
@@ -141,7 +149,15 @@ class LocatorBackend(Protocol):
         steps: tuple[FrameSpec, ...],
         deadline: Deadline,
     ) -> tuple[Any, tuple[str, ...], str]:
-        """Строго разрешает путь FrameSpec и возвращает (frame_ctx, frame_path, frame_id)."""
+        """Строго разрешает путь FrameSpec и возвращает (frame_ctx, frame_path, frame_id).
+
+        Args:
+            steps: Последовательность шагов ``FrameSpec`` до целевого фрейма.
+            deadline: Единый дедлайн операции.
+
+        Returns:
+            Кортеж ``(frame_ctx, frame_path, frame_id)``.
+        """
         ...
 
     async def get_document_identity(
@@ -150,7 +166,16 @@ class LocatorBackend(Protocol):
         frame_path: tuple[str, ...],
         frame_id: str,
     ) -> DocumentIdentity:
-        """Возвращает текущую идентичность документа и generation."""
+        """Возвращает текущую идентичность документа и generation.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            frame_path: Путь фреймов от корня.
+            frame_id: Идентификатор фрейма.
+
+        Returns:
+            Снимок идентичности документа ``DocumentIdentity``.
+        """
         ...
 
     async def probe(
@@ -163,7 +188,19 @@ class LocatorBackend(Protocol):
         select_index: int | None = None,
         deadline: Deadline,
     ) -> ProbeResult:
-        """Подсчитывает всех кандидатов стратегии и извлекает handle при select_index."""
+        """Подсчитывает всех кандидатов стратегии и извлекает handle при select_index.
+
+        Args:
+            frame_ctx: Контекст целевого фрейма.
+            kind: Стратегия поиска элемента.
+            spec: Спецификация локатора.
+            expected_state: Ожидаемое состояние элемента.
+            select_index: Индекс кандидата для извлечения handle или ``None``.
+            deadline: Единый дедлайн операции.
+
+        Returns:
+            Результат прохода ``ProbeResult``.
+        """
         ...
 
     async def probe_visible_candidates(
@@ -175,7 +212,18 @@ class LocatorBackend(Protocol):
         expected_state: LocatorState,
         select_index: int | None = None,
     ) -> ProbeResult:
-        """Ищет интерактивных кандидатов (последний этап built-in healing)."""
+        """Ищет интерактивных кандидатов (последний этап built-in healing).
+
+        Args:
+            frame_ctx: Контекст целевого фрейма.
+            scope: CSS-селектор ограничивающего контейнера или ``None``.
+            shadow: Искать ли внутри открытого Shadow DOM.
+            expected_state: Ожидаемое состояние элемента.
+            select_index: Индекс кандидата для извлечения handle или ``None``.
+
+        Returns:
+            Результат прохода ``ProbeResult``.
+        """
         ...
 
     async def resolve_native_locator(
@@ -187,7 +235,18 @@ class LocatorBackend(Protocol):
         candidate_index: int | None,
         deadline: Deadline,
     ) -> tuple[Any, tuple[str, ...], str, ProbeResult]:
-        """Разрешает переданный Playwright Locator в (frame_ctx, frame_path, frame_id, ProbeResult)."""
+        """Разрешает переданный Playwright Locator в (frame_ctx, frame_path, frame_id, ProbeResult).
+
+        Args:
+            locator: Нативный Playwright ``Locator``.
+            expected_state: Ожидаемое состояние элемента.
+            strict: Требовать ли единственность совпадения.
+            candidate_index: Явный индекс кандидата при нескольких совпадениях.
+            deadline: Единый дедлайн операции.
+
+        Returns:
+            Кортеж ``(frame_ctx, frame_path, frame_id, ProbeResult)``.
+        """
         ...
 
     async def check_element_alive(
@@ -196,11 +255,28 @@ class LocatorBackend(Protocol):
         handle: Any,
         identity: DocumentIdentity,
     ) -> bool:
-        """Проверяет, что handle принадлежит тому же документу и подключён к DOM."""
+        """Проверяет, что handle принадлежит тому же документу и подключён к DOM.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Нативный handle элемента.
+            identity: Ожидаемая идентичность документа.
+
+        Returns:
+            ``True``, если элемент жив и относится к тому же документу.
+        """
         ...
 
     async def get_element_state(self, frame_ctx: Any, handle: Any) -> CandidateDescription:
-        """Читает актуальные state-флаги живого handle."""
+        """Читает актуальные state-флаги живого handle.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Нативный handle элемента.
+
+        Returns:
+            Описание состояния элемента ``CandidateDescription``.
+        """
         ...
 
     async def get_top_level_bbox(
@@ -209,11 +285,26 @@ class LocatorBackend(Protocol):
         frame_path: tuple[str, ...],
         handle: Any,
     ) -> ViewportRect:
-        """Возвращает прямоугольник элемента в координатах top-level viewport."""
+        """Возвращает прямоугольник элемента в координатах top-level viewport.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            frame_path: Путь фреймов до элемента.
+            handle: Нативный handle элемента.
+
+        Returns:
+            Прямоугольник ``ViewportRect`` в координатах top-level viewport.
+        """
         ...
 
     async def scroll_into_view(self, frame_ctx: Any, handle: Any, deadline: Deadline) -> None:
-        """Прокручивает элемент в видимую область viewport."""
+        """Прокручивает элемент в видимую область viewport.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Нативный handle элемента.
+            deadline: Единый дедлайн операции.
+        """
         ...
 
     async def hit_test_top_level(
@@ -223,7 +314,17 @@ class LocatorBackend(Protocol):
         handle: Any | None,
         point: TopLevelPoint,
     ) -> HitTestOutcome:
-        """Выполняет hit-test от top-level документа вниз по frame_path."""
+        """Выполняет hit-test от top-level документа вниз по frame_path.
+
+        Args:
+            frame_ctx: Контекст целевого фрейма.
+            frame_path: Путь фреймов до целевого фрейма.
+            handle: Ожидаемый handle элемента или ``None``.
+            point: Точка в координатах top-level viewport.
+
+        Returns:
+            Результат проверки перекрытия ``HitTestOutcome``.
+        """
         ...
 
     async def element_at_top_level_point(
@@ -234,7 +335,17 @@ class LocatorBackend(Protocol):
         *,
         expected_state: LocatorState,
     ) -> ProbeResult:
-        """Находит DOM-элемент в точке top-level viewport (для VisionMatch)."""
+        """Находит DOM-элемент в точке top-level viewport (для VisionMatch).
+
+        Args:
+            frame_ctx: Контекст целевого фрейма.
+            frame_path: Путь фреймов до целевого фрейма.
+            point: Точка в координатах top-level viewport.
+            expected_state: Ожидаемое состояние найденного элемента.
+
+        Returns:
+            Результат ``ProbeResult`` с найденным элементом.
+        """
         ...
 
     async def capture_viewport(
@@ -242,7 +353,15 @@ class LocatorBackend(Protocol):
         frame_ctx: Any,
         frame_path: tuple[str, ...],
     ) -> ScreenshotInfo:
-        """Снимает изображение viewport выбранного frame и фиксирует DPR/размеры."""
+        """Снимает изображение viewport выбранного frame и фиксирует DPR/размеры.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            frame_path: Путь фреймов.
+
+        Returns:
+            Данные снимка ``ScreenshotInfo``.
+        """
         ...
 
     async def to_top_level_point(
@@ -251,23 +370,49 @@ class LocatorBackend(Protocol):
         frame_path: tuple[str, ...],
         point: FrameLocalPoint,
     ) -> TopLevelPoint:
-        """Преобразует frame-local CSS-координаты в top-level viewport."""
+        """Преобразует frame-local CSS-координаты в top-level viewport.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            frame_path: Путь фреймов.
+            point: Точка в локальных координатах фрейма.
+
+        Returns:
+            Точка ``TopLevelPoint`` в координатах top-level viewport.
+        """
         ...
 
     async def focus_element(self, frame_ctx: Any, handle: Any) -> None:
-        """Устанавливает фокус на элемент."""
+        """Устанавливает фокус на элемент.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Нативный handle элемента.
+        """
         ...
 
     async def move_mouse(self, point: TopLevelPoint) -> None:
-        """Перемещает указатель мыши в координаты top-level viewport."""
+        """Перемещает указатель мыши в координаты top-level viewport.
+
+        Args:
+            point: Целевая точка в координатах top-level viewport.
+        """
         ...
 
     async def mouse_down(self, point: TopLevelPoint) -> None:
-        """Нажимает кнопку мыши в координатах top-level viewport."""
+        """Нажимает кнопку мыши в координатах top-level viewport.
+
+        Args:
+            point: Точка нажатия в координатах top-level viewport.
+        """
         ...
 
     async def mouse_up(self, point: TopLevelPoint) -> None:
-        """Отпускает кнопку мыши в координатах top-level viewport."""
+        """Отпускает кнопку мыши в координатах top-level viewport.
+
+        Args:
+            point: Точка отпускания в координатах top-level viewport.
+        """
         ...
 
     async def type_into_handle(
@@ -287,7 +432,23 @@ class LocatorBackend(Protocol):
         paste_mode: str = "cdp_insert",
         react_fallback: bool = True,
     ) -> None:
-        """Выполняет человеко-подобный ввод текста в уже разрешённый handle."""
+        """Выполняет человеко-подобный ввод текста в уже разрешённый handle.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Нативный handle элемента ввода.
+            text: Вводимый текст.
+            error_rate: Вероятность опечатки.
+            speed_wpm: Скорость печати в словах в минуту.
+            key_hold_time: Диапазон длительности удержания клавиши в секундах.
+            layout_error_rate: Вероятность ошибки раскладки клавиатуры.
+            delayed_fix_rate: Вероятность отложенного исправления опечатки.
+            paste_threshold: Порог длины текста для переключения на вставку.
+            paste_delay_before: Диапазон паузы перед вставкой в секундах.
+            paste_delay_after: Диапазон паузы после вставки в секундах.
+            paste_mode: Режим вставки текста.
+            react_fallback: Использовать ли fallback для управляемых React-полей.
+        """
         ...
 
 

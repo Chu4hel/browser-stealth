@@ -44,15 +44,27 @@ class Deadline:
         return cls(deadline_at=now + timeout, started_at=now, clock=clock)
 
     def remaining(self) -> float:
-        """Возвращает оставшееся время в секундах (не меньше 0.0)."""
+        """Возвращает оставшееся время в секундах (не меньше 0.0).
+
+        Returns:
+            Оставшееся время в секундах (``>= 0.0``).
+        """
         return max(0.0, self.deadline_at - self.clock())
 
     def expired(self) -> bool:
-        """Проверяет, истёк ли дедлайн."""
+        """Проверяет, истёк ли дедлайн.
+
+        Returns:
+            ``True``, если текущее время достигло или превысило дедлайн.
+        """
         return self.clock() >= self.deadline_at
 
     def elapsed_ms(self) -> float:
-        """Возвращает прошедшее с момента старта время в миллисекундах."""
+        """Возвращает прошедшее с момента старта время в миллисекундах.
+
+        Returns:
+            Прошедшее время в миллисекундах (``>= 0.0``).
+        """
         return max(0.0, (self.clock() - self.started_at) * 1000.0)
 
     def slice_window(self, max_window: float) -> float:

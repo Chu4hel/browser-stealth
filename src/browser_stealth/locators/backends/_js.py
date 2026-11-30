@@ -212,7 +212,26 @@ def build_probe_script(
     return_element: bool = False,
     select_index: int | None = None,
 ) -> str:
-    """Строит JS-скрипт подсчёта кандидатов и опционального возврата одного элемента."""
+    """Строит JS-скрипт подсчёта кандидатов и опционального возврата одного элемента.
+
+    Args:
+        kind: Тип стратегии поиска (``css``, ``xpath``, ``test_id``, ``role``, ``text``).
+        selector: CSS-селектор.
+        xpath: XPath-выражение.
+        test_id: Значение ``data-testid``.
+        role: ARIA-роль элемента.
+        name: Доступное имя элемента.
+        text: Текст элемента.
+        exact: Точное совпадение текста.
+        scope: CSS-селектор контейнера области поиска.
+        shadow: Проникать ли в открытый Shadow DOM.
+        expected_state: Ожидаемое состояние элемента.
+        return_element: Возвращать ли найденный DOM-элемент.
+        select_index: Индекс выбираемого кандидата при нескольких совпадениях.
+
+    Returns:
+        Строка с самовызывающимся JS-выражением (IIFE).
+    """
     params = json.dumps(
         {
             "kind": kind,
@@ -325,7 +344,11 @@ return {
 
 
 def build_element_state_script() -> str:
-    """Возвращает JS-функцию (el) => state DTO."""
+    """Возвращает JS-функцию (el) => state DTO.
+
+    Returns:
+        Строка с JS-функцией, возвращающей словарь состояния элемента.
+    """
     return (
         "(el) => {\n"
         + _SHARED_HELPERS_JS
@@ -343,7 +366,11 @@ return {
 
 
 def build_hit_test_at_point_script() -> str:
-    """Возвращает JS-функцию ({x, y, target}) для hit-test в frame-local координатах."""
+    """Возвращает JS-функцию ({x, y, target}) для hit-test в frame-local координатах.
+
+    Returns:
+        Строка с JS-функцией, выполняющей проверку ``elementFromPoint``.
+    """
     return r"""({ x, y, target }) => {
   const vw = window.innerWidth || document.documentElement.clientWidth || 0;
   const vh = window.innerHeight || document.documentElement.clientHeight || 0;

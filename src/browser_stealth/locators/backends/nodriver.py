@@ -139,7 +139,11 @@ class NodriverLocatorBackend:
                 pass
 
     async def is_target_alive(self) -> bool:
-        """Проверяет, что вкладка nodriver ещё открыта и отвечает."""
+        """Проверяет, что вкладка nodriver ещё открыта и отвечает.
+
+        Returns:
+            ``True``, если вкладка открыта и отвечает на команды.
+        """
         closed = getattr(self._tab, "closed", False)
         if closed is True:
             return False
@@ -175,7 +179,19 @@ class NodriverLocatorBackend:
         steps: tuple[FrameSpec, ...],
         deadline: Deadline,
     ) -> tuple[Any, tuple[str, ...], str]:
-        """Разрешает путь FrameSpec строго; при отсутствии шагов возвращает main tab."""
+        """Разрешает путь FrameSpec строго; при отсутствии шагов возвращает main tab.
+
+        Args:
+            steps: Последовательность шагов ``FrameSpec`` до целевого фрейма.
+            deadline: Единый дедлайн операции.
+
+        Returns:
+            Кортеж ``(frame_ctx, frame_path, frame_id)``.
+
+        Raises:
+            ElementNotFoundError: Если целевой фрейм не найден.
+            AmbiguousElementError: Если по шагу найдено несколько фреймов.
+        """
         if not steps:
             cdp_page, _, _ = _require_nodriver_cdp()
             tree = await self._tab.send(cdp_page.get_frame_tree())
@@ -230,7 +246,16 @@ class NodriverLocatorBackend:
         frame_path: tuple[str, ...],
         frame_id: str,
     ) -> DocumentIdentity:
-        """Возвращает идентичность на основе CDP loaderId + same-document generation + URL."""
+        """Возвращает идентичность на основе CDP loaderId + same-document generation + URL.
+
+        Args:
+            frame_ctx: Контекст фрейма (вкладка nodriver).
+            frame_path: Путь фреймов от корня.
+            frame_id: Идентификатор фрейма.
+
+        Returns:
+            Снимок идентичности документа ``DocumentIdentity``.
+        """
         loader_id, url = await self._frame_tree_info(frame_path)
         nav_gen = _TAB_NAV_GENERATIONS.get(id(self._tab), 1)
         if self.session_generation is not None:
@@ -258,7 +283,24 @@ class NodriverLocatorBackend:
         select_index: int | None = None,
         deadline: Deadline,
     ) -> ProbeResult:
-        """Выполняет JS-probe в nodriver Tab."""
+        """Выполняет JS-probe в nodriver Tab.
+
+        Args:
+            frame_ctx: Контекст целевого фрейма.
+            kind: Стратегия поиска элемента.
+            spec: Спецификация локатора.
+            expected_state: Ожидаемое состояние элемента.
+            select_index: Индекс кандидата для извлечения handle или ``None``.
+            deadline: Единый дедлайн операции.
+
+        Returns:
+            Результат прохода ``ProbeResult``.
+
+        Raises:
+            LocatorError: При некорректном селекторе или ответе probe.
+            ElementNotFoundError: Если корневой элемент ``scope`` не найден.
+            AmbiguousElementError: Если ``scope`` соответствует нескольким элементам.
+        """
         script = build_probe_script(
             kind=kind,
             selector=spec.css_selector,
@@ -328,7 +370,18 @@ class NodriverLocatorBackend:
         expected_state: LocatorState,
         select_index: int | None = None,
     ) -> ProbeResult:
-        """Ищет интерактивных кандидатов для healing."""
+        """Ищет интерактивных кандидатов для healing.
+
+        Args:
+            frame_ctx: Контекст целевого фрейма.
+            scope: CSS-селектор ограничивающего контейнера или ``None``.
+            shadow: Искать ли внутри открытого Shadow DOM.
+            expected_state: Ожидаемое состояние элемента.
+            select_index: Индекс кандидата для извлечения handle или ``None``.
+
+        Returns:
+            Результат прохода ``ProbeResult``.
+        """
         dummy = LocatorSpec(selector="*", scope=scope, shadow=shadow, state=expected_state)
         return await self.probe(
             frame_ctx,
@@ -348,7 +401,21 @@ class NodriverLocatorBackend:
         candidate_index: int | None,
         deadline: Deadline,
     ) -> tuple[Any, tuple[str, ...], str, ProbeResult]:
-        """Отклоняет Playwright Locator для nodriver."""
+        """Отклоняет Playwright Locator для nodriver.
+
+        Args:
+            locator: Нативный Playwright ``Locator``.
+            expected_state: Ожидаемое состояние элемента.
+            strict: Требовать ли единственность совпадения.
+            candidate_index: Явный индекс кандидата.
+            deadline: Единый дедлайн операции.
+
+        Returns:
+            Не возвращается; всегда выбрасывает исключение.
+
+        Raises:
+            UnsupportedCapabilityError: nodriver не поддерживает Playwright ``Locator``.
+        """
         raise UnsupportedCapabilityError(
             "nodriver не поддерживает Playwright Locator", operation="resolve"
         )
@@ -359,7 +426,19 @@ class NodriverLocatorBackend:
         handle: Any,
         identity: DocumentIdentity,
     ) -> bool:
-        """Проверяет loaderId, same-document generation и URL."""
+        """Проверяет loaderId, same-document generation и URL.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Дескриптор элемента nodriver.
+            identity: Ожидаемая идентичность документа.
+
+        Returns:
+            ``True``, если документ и поколение не изменились.
+
+        Raises:
+            BrowserSessionDisconnectedError: При сбое связи с nodriver.
+        """
         if not await self.is_target_alive():
             return False
         try:
@@ -378,7 +457,18 @@ class NodriverLocatorBackend:
         return nav_gen == identity.generation
 
     async def get_element_state(self, frame_ctx: Any, handle: Any) -> CandidateDescription:
-        """Перепроверяет состояние элемента по сохранённым параметрам handle."""
+        """Перепроверяет состояние элемента по сохранённым параметрам handle.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Дескриптор элемента nodriver.
+
+        Returns:
+            Описание состояния элемента ``CandidateDescription``.
+
+        Raises:
+            StaleTargetError: Если целевой элемент больше недоступен.
+        """
         if isinstance(handle, dict) and "kind" in handle:
             res = await self.probe(
                 frame_ctx,
@@ -410,7 +500,20 @@ class NodriverLocatorBackend:
         frame_path: tuple[str, ...],
         handle: Any,
     ) -> ViewportRect:
-        """Вычисляет top-level viewport rect для элемента."""
+        """Вычисляет top-level viewport rect для элемента.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            frame_path: Путь фреймов до элемента.
+            handle: Дескриптор элемента nodriver.
+
+        Returns:
+            Прямоугольник ``ViewportRect`` в координатах top-level viewport.
+
+        Raises:
+            UnsupportedCapabilityError: При попытке работы с дочерним фреймом.
+            StaleTargetError: Если handle некорректен или элемент не найден.
+        """
         if frame_path:
             raise UnsupportedCapabilityError(
                 "Преобразование координат дочернего frame nodriver требует явной поддержки",
@@ -446,7 +549,13 @@ class NodriverLocatorBackend:
         )
 
     async def scroll_into_view(self, frame_ctx: Any, handle: Any, deadline: Deadline) -> None:
-        """Прокручивает элемент в видимую область."""
+        """Прокручивает элемент в видимую область.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Дескриптор элемента nodriver.
+            deadline: Единый дедлайн операции.
+        """
         if not isinstance(handle, dict):
             return
         script = build_probe_script(
@@ -474,7 +583,19 @@ class NodriverLocatorBackend:
         frame_path: tuple[str, ...],
         point: FrameLocalPoint,
     ) -> TopLevelPoint:
-        """Преобразует frame-local координаты в top-level."""
+        """Преобразует frame-local координаты в top-level.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            frame_path: Путь фреймов.
+            point: Точка в локальных координатах фрейма.
+
+        Returns:
+            Точка ``TopLevelPoint`` в координатах top-level viewport.
+
+        Raises:
+            UnsupportedCapabilityError: При попытке cross-frame преобразования.
+        """
         if frame_path:
             raise UnsupportedCapabilityError(
                 "Преобразование координат дочернего frame nodriver не поддерживается для cross-frame",
@@ -489,7 +610,20 @@ class NodriverLocatorBackend:
         handle: Any | None,
         point: TopLevelPoint,
     ) -> HitTestOutcome:
-        """Выполняет hit-test в точке для nodriver Tab."""
+        """Выполняет hit-test в точке для nodriver Tab.
+
+        Args:
+            frame_ctx: Контекст целевого фрейма.
+            frame_path: Путь фреймов до целевого фрейма.
+            handle: Ожидаемый дескриптор элемента или ``None``.
+            point: Точка в координатах top-level viewport.
+
+        Returns:
+            Результат проверки перекрытия ``HitTestOutcome``.
+
+        Raises:
+            UnsupportedCapabilityError: При попытке hit-test в дочернем фрейме.
+        """
         if frame_path:
             raise UnsupportedCapabilityError(
                 "Hit-test дочернего frame nodriver требует явного преобразования",
@@ -545,7 +679,17 @@ class NodriverLocatorBackend:
         *,
         expected_state: LocatorState,
     ) -> ProbeResult:
-        """Находит элемент по координатам через elementsFromPoint."""
+        """Находит элемент по координатам через elementsFromPoint.
+
+        Args:
+            frame_ctx: Контекст целевого фрейма.
+            frame_path: Путь фреймов до целевого фрейма.
+            point: Точка в координатах top-level viewport.
+            expected_state: Ожидаемое состояние найденного элемента.
+
+        Returns:
+            Результат ``ProbeResult`` с найденным элементом.
+        """
         res = await self._eval_json(
             f"""(() => {{
               const stack = document.elementsFromPoint({point.x}, {point.y});
@@ -582,7 +726,15 @@ class NodriverLocatorBackend:
         frame_ctx: Any,
         frame_path: tuple[str, ...],
     ) -> ScreenshotInfo:
-        """Снимает viewport через CDP Page.captureScreenshot."""
+        """Снимает viewport через CDP Page.captureScreenshot.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            frame_path: Путь фреймов.
+
+        Returns:
+            Данные снимка ``ScreenshotInfo``.
+        """
         cdp_page, _, _ = _require_nodriver_cdp()
         metrics = await self._eval_json(
             "({ w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1, sx: window.scrollX || 0, sy: window.scrollY || 0 })"
@@ -601,7 +753,12 @@ class NodriverLocatorBackend:
         )
 
     async def focus_element(self, frame_ctx: Any, handle: Any) -> None:
-        """Фокусирует элемент в nodriver."""
+        """Фокусирует элемент в nodriver.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Дескриптор элемента nodriver.
+        """
         if not isinstance(handle, dict) or handle.get("kind") == "point":
             return
         probe_js = build_probe_script(
@@ -624,14 +781,22 @@ class NodriverLocatorBackend:
         )
 
     async def move_mouse(self, point: TopLevelPoint) -> None:
-        """Перемещает мышь в точку top-level viewport через CDP."""
+        """Перемещает мышь в точку top-level viewport через CDP.
+
+        Args:
+            point: Целевая точка в координатах top-level viewport.
+        """
         _, _, cdp_input = _require_nodriver_cdp()
         await self._tab.send(
             cdp_input.dispatch_mouse_event("mouseMoved", x=float(point.x), y=float(point.y))
         )
 
     async def mouse_down(self, point: TopLevelPoint) -> None:
-        """Нажимает левую кнопку мыши в точке top-level viewport через CDP."""
+        """Нажимает левую кнопку мыши в точке top-level viewport через CDP.
+
+        Args:
+            point: Точка нажатия в координатах top-level viewport.
+        """
         _, _, cdp_input = _require_nodriver_cdp()
         await self._tab.send(
             cdp_input.dispatch_mouse_event(
@@ -644,7 +809,11 @@ class NodriverLocatorBackend:
         )
 
     async def mouse_up(self, point: TopLevelPoint) -> None:
-        """Отпускает левую кнопку мыши в точке top-level viewport через CDP."""
+        """Отпускает левую кнопку мыши в точке top-level viewport через CDP.
+
+        Args:
+            point: Точка отпускания в координатах top-level viewport.
+        """
         _, _, cdp_input = _require_nodriver_cdp()
         await self._tab.send(
             cdp_input.dispatch_mouse_event(
@@ -673,7 +842,23 @@ class NodriverLocatorBackend:
         paste_mode: str = "cdp_insert",
         react_fallback: bool = True,
     ) -> None:
-        """Вводит текст в уже сфокусированный handle nodriver."""
+        """Вводит текст в уже сфокусированный handle nodriver.
+
+        Args:
+            frame_ctx: Контекст фрейма.
+            handle: Дескриптор поля ввода nodriver.
+            text: Вводимый текст.
+            error_rate: Вероятность опечатки.
+            speed_wpm: Скорость печати в словах в минуту.
+            key_hold_time: Диапазон длительности удержания клавиши в секундах.
+            layout_error_rate: Вероятность ошибки раскладки клавиатуры.
+            delayed_fix_rate: Вероятность отложенного исправления опечатки.
+            paste_threshold: Порог длины текста для переключения на вставку.
+            paste_delay_before: Диапазон паузы перед вставкой в секундах.
+            paste_delay_after: Диапазон паузы после вставки в секундах.
+            paste_mode: Режим вставки текста.
+            react_fallback: Использовать ли fallback для управляемых React-полей.
+        """
         from browser_stealth.humanize.input.typing_engine import _async_type_nodriver_focused
 
         await self.focus_element(frame_ctx, handle)
