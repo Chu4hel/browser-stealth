@@ -500,10 +500,10 @@ async def test_malformed_json_fails_pending_command_without_breaking_transport()
     async with start_mock_bidi_server(responder=responder) as server:
         async with bidi_session(server.session_url()) as session:
             websocket = server.clients[0]
-            pending = asyncio.create_task(session.client.session_status())
+            pending = asyncio.create_task(session.client.session.status())
             await server.wait_for_command("session.status")
             await websocket.send("not-json")
 
             with pytest.raises(BiDiProtocolError, match="JSON"):
                 await asyncio.wait_for(pending, timeout=1)
-            assert (await session.client.session_status(timeout=1))["ready"] is True
+            assert (await session.client.session.status(timeout=1))["ready"] is True

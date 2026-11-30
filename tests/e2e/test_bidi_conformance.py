@@ -325,16 +325,16 @@ async def test_bidi_core_operations(
         client = session.client
         assert session.ws_url == handle.driver.capabilities["webSocketUrl"]
         assert not session.owns_session
-        status = await client.session_status()
+        status = await client.session.status()
         assert isinstance(status.get("ready"), bool)
         message = status.get("message")
         assert isinstance(message, str) and message
 
-        contexts = await client.browsing_context_get_tree(max_depth=0)
+        contexts = await client.browsing_context.get_tree(max_depth=0)
         assert isinstance(contexts, list)
-        created_context = _required_context(await client.browsing_context_create(type="tab"))
+        created_context = _required_context(await client.browsing_context.create(type="tab"))
         try:
-            navigation = await client.browsing_context_navigate(
+            navigation = await client.browsing_context.navigate(
                 created_context,
                 page_url,
                 wait="complete",
@@ -342,19 +342,19 @@ async def test_bidi_core_operations(
             assert navigation.get("url") == page_url
 
             target = {"context": created_context}
-            evaluated = await client.script_evaluate("document.title", target)
+            evaluated = await client.script.evaluate("document.title", target)
             assert _remote_value(evaluated) == "BiDi conformance"
 
-            called = await client.script_call_function(
+            called = await client.script.call_function(
                 "(value) => value + 1",
                 target,
                 arguments=[{"type": "number", "value": 41}],
             )
             assert _remote_value(called) == 42
         finally:
-            await client.browsing_context_close(created_context)
+            await client.browsing_context.close(created_context)
 
-        remaining = await client.browsing_context_get_tree(max_depth=0)
+        remaining = await client.browsing_context.get_tree(max_depth=0)
         assert created_context not in _context_ids(remaining)
 
 
@@ -378,16 +378,16 @@ async def test_bidi_events_subscribe_unsubscribe(
             await events.put(params)
 
         client = session.client
-        client.on("browsingContext.load", record_load)
+        client.events.on("browsingContext.load", record_load)
         subscribed = False
         try:
-            await client.session_subscribe(["browsingContext.load"])
+            await client.session.subscribe(["browsingContext.load"])
             subscribed = True
             await session.navigate(page_url, context_id=context, wait="complete")
             event = await _wait_for_load(events, context, page_url)
             assert event["context"] == context
 
-            await client.session_unsubscribe(["browsingContext.load"])
+            await client.session.unsubscribe(["browsingContext.load"])
             subscribed = False
             while not events.empty():
                 events.get_nowait()
@@ -397,9 +397,9 @@ async def test_bidi_events_subscribe_unsubscribe(
             with pytest.raises(TimeoutError):
                 await asyncio.wait_for(events.get(), timeout=0.5)
         finally:
-            client.remove_listener("browsingContext.load", record_load)
+            client.events.off("browsingContext.load", record_load)
             if subscribed:
-                await client.session_unsubscribe(["browsingContext.load"])
+                await client.session.unsubscribe(["browsingContext.load"])
 
 
 @pytest.mark.parametrize("browser_name", _BROWSERS)
@@ -981,7 +981,7 @@ async def test_bidi_only_owned_session_core_chrome(
         try:
             await client.connect()
             assert not client.session_bound
-            assert (await client.session_status()).get("ready") is True
+            assert (await client.session.status()).get("ready") is True
             capabilities = {
                 "alwaysMatch": {
                     "browserName": "chrome",
@@ -994,21 +994,21 @@ async def test_bidi_only_owned_session_core_chrome(
                     },
                 }
             }
-            created = await client.session_new(capabilities)
+            created = await client.session.new(capabilities)
             owned_session_id = client.session_id
             assert isinstance(owned_session_id, str) and owned_session_id
             assert created.get("sessionId") == owned_session_id
             assert client.session_created is True
             assert client.session_bound is True
 
-            contexts = await client.browsing_context_get_tree(max_depth=0)
+            contexts = await client.browsing_context.get_tree(max_depth=0)
             if contexts:
                 context = _required_context(contexts[0])
             else:
-                context = _required_context(await client.browsing_context_create(type="tab"))
+                context = _required_context(await client.browsing_context.create(type="tab"))
             target = {"context": context}
-            assert _remote_value(await client.script_evaluate("1 + 1", target)) == 2
-            assert _remote_value(await client.script_call_function("() => 1 + 1", target)) == 2
+            assert _remote_value(await client.script.evaluate("1 + 1", target)) == 2
+            assert _remote_value(await client.script.call_function("() => 1 + 1", target)) == 2
 
             report = await get_bidi_capability_report(client, timeout=10.0)
             assert report.session_bound is True
@@ -1020,7 +1020,7 @@ async def test_bidi_only_owned_session_core_chrome(
             assert statuses["script.evaluate"] == "supported"
             assert statuses["script.callFunction"] == "supported"
 
-            await client.session_end()
+            await client.session.end()
             assert client.session_id is None
             assert client.session_bound is False
         except BiDiError as exc:
@@ -1035,7 +1035,7 @@ async def test_bidi_only_owned_session_core_chrome(
         finally:
             try:
                 if client.session_bound and client.is_connected:
-                    await client.session_end()
+                    await client.session.end()
             except Exception:
                 pass
             finally:

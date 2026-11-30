@@ -141,12 +141,12 @@ class BiDiSession:
             try:
                 await self.client.connect()
                 if self.auto_create_session:
-                    result = await self.client.session_new()
+                    result = await self.client.session.new()
                     capabilities = result.get("capabilities")
                     if isinstance(capabilities, dict):
                         self.declared_capabilities = capabilities
                 self.session_id = self.client.session_id
-                contexts = await self.client.browsing_context_get_tree(max_depth=0)
+                contexts = await self.client.browsing_context.get_tree(max_depth=0)
                 self.active_context_id = self._first_context(contexts)
                 self._started = True
             except BaseException:
@@ -155,7 +155,7 @@ class BiDiSession:
                 except BaseException as cleanup_error:
                     logger.debug(
                         "Ошибка очистки BiDiSession после неуспешного старта: %s",
-                        self.client._safe_message(cleanup_error),
+                        self.client.safe_message(cleanup_error),
                     )
                 raise
 
@@ -178,11 +178,11 @@ class BiDiSession:
         try:
             if self._owns_session and self.client.session_bound and self.client.is_connected:
                 try:
-                    await self.client.session_end()
+                    await self.client.session.end()
                 except Exception as exc:
                     logger.debug(
                         "Не удалось завершить owned BiDi-сессию: %s",
-                        self.client._safe_message(exc),
+                        self.client.safe_message(exc),
                     )
         finally:
             try:
@@ -207,7 +207,7 @@ class BiDiSession:
             BiDiCommandError: Если браузер вернул ошибку команды.
             BiDiProtocolError: Если ответ имеет некорректную структуру.
         """
-        return await self.client.browsing_context_get_tree(max_depth=0)
+        return await self.client.browsing_context.get_tree(max_depth=0)
 
     async def new_tab(self) -> str:
         """Создаёт вкладку и делает её активной.
@@ -222,7 +222,7 @@ class BiDiSession:
             BiDiCommandError: Если браузер вернул ошибку команды.
             BiDiProtocolError: Если ответ не содержит идентификатор контекста.
         """
-        result = await self.client.browsing_context_create(type="tab")
+        result = await self.client.browsing_context.create(type="tab")
         context_id = result.get("context")
         if not isinstance(context_id, str) or not context_id:
             raise BiDiProtocolError("browsingContext.create response не содержит context")
@@ -250,7 +250,7 @@ class BiDiSession:
         target = context_id or self.active_context_id
         if not target:
             raise BiDiError("Не указан идентификатор контекста для закрытия")
-        await self.client.browsing_context_close(target)
+        await self.client.browsing_context.close(target)
         if target == self.active_context_id:
             contexts = await self.get_contexts()
             self.active_context_id = self._first_context(contexts)
@@ -290,7 +290,7 @@ class BiDiSession:
             self.active_context_id = target
             if not target:
                 target = await self.new_tab()
-        return await self.client.browsing_context_navigate(context=target, url=url, wait=wait)
+        return await self.client.browsing_context.navigate(context=target, url=url, wait=wait)
 
     async def evaluate(
         self,
@@ -319,7 +319,7 @@ class BiDiSession:
         target = context_id or self.active_context_id
         if not target:
             raise BiDiError("Нет активного контекста для выполнения JavaScript")
-        return await self.client.script_evaluate(
+        return await self.client.script.evaluate(
             expression=expression,
             target={"context": target},
             await_promise=await_promise,
@@ -383,7 +383,7 @@ class BiDiSession:
             BiDiProtocolError: Если ответ имеет некорректную структуру или не содержит
                 идентификатор ``script``.
         """
-        return await self.client.script_add_preload_script(
+        return await self.client.script.add_preload_script(
             function_declaration=function_declaration,
             arguments=arguments,
             contexts=contexts,
@@ -408,7 +408,7 @@ class BiDiSession:
             BiDiCommandError: Если браузер вернул ошибку команды.
             BiDiProtocolError: Если ответ имеет некорректную структуру.
         """
-        return await self.client.script_remove_preload_script(script_id)
+        return await self.client.script.remove_preload_script(script_id)
 
     @staticmethod
     def _first_context(contexts: list[dict[str, object]]) -> str | None:

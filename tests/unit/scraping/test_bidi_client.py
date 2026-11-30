@@ -211,13 +211,13 @@ async def test_unbound_client_allows_only_status_and_new() -> None:
         client = BiDiClient(server.url)
         await client.connect()
         try:
-            status = await client.session_status()
+            status = await client.session.status()
             assert status["ready"] is True
             assert not client.session_bound
             assert client.session_id is None
 
             with pytest.raises(BiDiSessionError, match="привязанной"):
-                await client.session_end()
+                await client.session.end()
 
             for method in (
                 "session.subscribe",
@@ -250,10 +250,10 @@ async def test_pre_associated_client_is_ready_without_status_or_new() -> None:
             assert client.session_bound
             assert not client.session_created
             assert client.session_id == SESSION_ID
-            assert (await client.browsing_context_get_tree())[0]["context"] == CONTEXT_ID
+            assert (await client.browsing_context.get_tree())[0]["context"] == CONTEXT_ID
 
             with pytest.raises(BiDiSessionError, match="уже привязан"):
-                await client.session_new()
+                await client.session.new()
             assert [command["method"] for command in server.commands] == ["browsingContext.getTree"]
         finally:
             await client.close()
@@ -273,11 +273,11 @@ async def test_session_new_binds_client_and_prevents_second_transition() -> None
         client = BiDiClient(server.url)
         await client.connect()
         try:
-            first = asyncio.create_task(client.session_new())
+            first = asyncio.create_task(client.session.new())
             await server.wait_for_command("session.new")
 
             with pytest.raises(BiDiSessionError, match="уже выполняется"):
-                await client.session_new()
+                await client.session.new()
 
             release.set()
             result = await asyncio.wait_for(first, timeout=2)
@@ -287,7 +287,7 @@ async def test_session_new_binds_client_and_prevents_second_transition() -> None
             assert client.session_created
 
             with pytest.raises(BiDiSessionError, match="уже привязан"):
-                await client.session_new()
+                await client.session.new()
             assert len(server.commands_for("session.new")) == 1
         finally:
             release.set()
@@ -312,12 +312,12 @@ async def test_invalid_session_new_response_does_not_bind_and_allows_retry() -> 
         await client.connect()
         try:
             with pytest.raises(BiDiProtocolError, match="sessionId"):
-                await client.session_new()
+                await client.session.new()
             assert not client.session_bound
             assert client.session_id is None
             assert not client.session_created
 
-            result = await client.session_new()
+            result = await client.session.new()
             assert result["sessionId"] == SESSION_ID
             assert client.session_bound
         finally:
@@ -331,22 +331,22 @@ async def test_bidi_client_methods_and_payload_do_not_include_session_id() -> No
         client = BiDiClient(server.url)
         await client.connect()
         try:
-            assert (await client.session_new())["sessionId"] == SESSION_ID
-            assert (await client.browsing_context_get_tree())[0]["context"] == CONTEXT_ID
-            assert (await client.browsing_context_navigate(CONTEXT_ID, "https://example.com"))[
+            assert (await client.session.new())["sessionId"] == SESSION_ID
+            assert (await client.browsing_context.get_tree())[0]["context"] == CONTEXT_ID
+            assert (await client.browsing_context.navigate(CONTEXT_ID, "https://example.com"))[
                 "url"
             ] == "https://example.com"
-            assert (await client.browsing_context_create(type="tab"))["context"] == "ctx-new-tab"
-            assert await client.browsing_context_close("ctx-new-tab") == {}
+            assert (await client.browsing_context.create(type="tab"))["context"] == "ctx-new-tab"
+            assert await client.browsing_context.close("ctx-new-tab") == {}
 
-            evaluated = await client.script_evaluate("2 + 2", {"context": CONTEXT_ID})
+            evaluated = await client.script.evaluate("2 + 2", {"context": CONTEXT_ID})
             assert evaluated["result"]["value"] == "eval_result_123"
-            called = await client.script_call_function("() => 42", {"context": CONTEXT_ID})
+            called = await client.script.call_function("() => 42", {"context": CONTEXT_ID})
             assert called["result"]["value"] == 42
 
-            script_id = await client.script_add_preload_script("() => console.log('preload')")
+            script_id = await client.script.add_preload_script("() => console.log('preload')")
             assert script_id == "preload-script-uuid-999"
-            assert await client.script_remove_preload_script(script_id) == {}
+            assert await client.script.remove_preload_script(script_id) == {}
 
             for command in server.commands:
                 assert set(command) == {"id", "method", "params"}
@@ -362,15 +362,15 @@ async def test_session_end_unbinds_client_and_prevents_reuse() -> None:
     async with start_mock_bidi_server() as server:
         client = BiDiClient(server.url)
         await client.connect()
-        await client.session_new()
+        await client.session.new()
         server.commands.clear()
 
-        assert await client.session_end() == {}
+        assert await client.session.end() == {}
         assert client.session_id is None
         assert not client.session_bound
         assert not client.is_connected
         with pytest.raises(BiDiError):
-            await client.session_end()
+            await client.session.end()
         assert [command["method"] for command in server.commands] == ["session.end"]
         await client.close()
 
@@ -390,11 +390,11 @@ async def test_concurrent_session_lifecycle_transition_is_rejected() -> None:
     async with start_mock_bidi_server(responder=responder) as server:
         client = BiDiClient(server.url)
         await client.connect()
-        creating = asyncio.create_task(client.session_new())
+        creating = asyncio.create_task(client.session.new())
         try:
             await entered.wait()
             with pytest.raises(BiDiSessionError, match="уже выполняется"):
-                await client.session_end()
+                await client.session.end()
             release.set()
             result = await asyncio.wait_for(creating, timeout=1)
             assert result["sessionId"] == SESSION_ID
@@ -424,14 +424,14 @@ async def test_invalid_response_id_fails_pending_without_breaking_listener() -> 
         client = BiDiClient(server.session_url())
         await client.connect()
         websocket = await server.wait_for_client()
-        pending = asyncio.create_task(client.session_status())
+        pending = asyncio.create_task(client.session.status())
         await server.wait_for_command("session.status")
         await websocket.send(json.dumps({"type": "success", "id": True, "result": {}}))
 
         with pytest.raises(BiDiProtocolError, match="id"):
             await asyncio.wait_for(pending, timeout=1)
         assert not client._pending_commands
-        assert (await client.session_status(timeout=1))["ready"] is True
+        assert (await client.session.status(timeout=1))["ready"] is True
         await client.close()
 
 
@@ -441,7 +441,7 @@ async def test_client_close_does_not_end_created_session() -> None:
     async with start_mock_bidi_server() as server:
         client = BiDiClient(server.url)
         await client.connect()
-        await client.session_new()
+        await client.session.new()
         await client.close()
 
         assert [command["method"] for command in server.commands] == ["session.new"]
@@ -561,7 +561,7 @@ async def test_timeout_removes_pending_command_and_ignores_late_response() -> No
             command = await server.wait_for_command("slow.command")
             await websocket.send(json.dumps(success_response(command, {"late": True})))
 
-            assert (await client.session_status())["ready"] is True
+            assert (await client.session.status())["ready"] is True
         finally:
             await client.close()
 
@@ -585,7 +585,7 @@ async def test_cancel_removes_pending_command_and_ignores_late_response() -> Non
                 await pending
 
             await websocket.send(json.dumps(success_response(command, {"late": True})))
-            assert (await client.session_status())["ready"] is True
+            assert (await client.session.status())["ready"] is True
         finally:
             await client.close()
 
@@ -609,9 +609,9 @@ async def test_event_dispatch_and_listener_removal_are_synchronized() -> None:
         def on_any(params: dict[str, Any]) -> None:
             received.append({"wildcard": True, **params})
 
-        client.on("browsingContext.load", on_load)
-        client.on("browsingContext.load", on_async_load)
-        client.on("*", on_any)
+        client.events.on("browsingContext.load", on_load)
+        client.events.on("browsingContext.load", on_async_load)
+        client.events.on("*", on_any)
         try:
             await server.send_event(
                 "browsingContext.load",
@@ -630,10 +630,10 @@ async def test_event_dispatch_and_listener_removal_are_synchronized() -> None:
             }
             assert all(item["url"] == "https://example.com/loaded" for item in received)
 
-            client.remove_listener("browsingContext.load", on_load)
-            client.remove_listener("browsingContext.load", on_async_load)
-            client.remove_listener("*", on_any)
-            assert (await client.session_status())["ready"] is True
+            client.events.off("browsingContext.load", on_load)
+            client.events.off("browsingContext.load", on_async_load)
+            client.events.off("*", on_any)
+            assert (await client.session.status())["ready"] is True
             assert len(received) == 3
         finally:
             await client.close()

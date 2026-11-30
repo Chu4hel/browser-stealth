@@ -19,6 +19,7 @@ from browser_stealth.bidi.exceptions import (
     BiDiTimeoutError,
 )
 from browser_stealth.bidi.session import BiDiSession, bidi_session, extract_bidi_url
+from browser_stealth.bidi.transport import BiDiTransport, BiDiTransportFactory
 
 __all__ = [
     "BiDiCapabilityReport",
@@ -32,6 +33,8 @@ __all__ = [
     "BiDiSession",
     "BiDiSessionError",
     "BiDiTimeoutError",
+    "BiDiTransport",
+    "BiDiTransportFactory",
     "apply_antidetect_bidi",
     "bidi_session",
     "extract_bidi_url",

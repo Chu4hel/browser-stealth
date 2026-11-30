@@ -62,7 +62,7 @@ async def apply_antidetect_bidi(
             sandbox=sandbox,
         )
     elif isinstance(session_or_client, BiDiClient):
-        script_id = await session_or_client.script_add_preload_script(
+        script_id = await session_or_client.script.add_preload_script(
             function_declaration=function_declaration,
             contexts=contexts,
             sandbox=sandbox,

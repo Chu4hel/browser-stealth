@@ -143,8 +143,8 @@ async def get_bidi_capability_report(
             if method == "session.new":
                 if client.session_created:
                     record(operation, "supported", evidence="lifecycle")
-                elif client._session_new_error_code is not None:
-                    error_code = _safe_error_code_value(client._session_new_error_code)
+                elif client.last_session_new_error_code is not None:
+                    error_code = _safe_error_code_value(client.last_session_new_error_code)
                     status: OperationStatus = (
                         "unsupported" if error_code in _UNSUPPORTED_ERRORS else "failed"
                     )
@@ -168,10 +168,10 @@ async def get_bidi_capability_report(
                 continue
 
             if method == "session.status":
-                await probe(operation, client.session_status(timeout=timeout))
+                await probe(operation, client.session.status(timeout=timeout))
             elif method == "session.subscribe":
                 status, _, error_code = await _run_probe(
-                    client.session_subscribe(["browsingContext.load"], timeout=timeout)
+                    client.session.subscribe(["browsingContext.load"], timeout=timeout)
                 )
                 record(operation, status, evidence="probe", error_code=error_code)
                 subscribed = status == "supported"
@@ -180,7 +180,7 @@ async def get_bidi_capability_report(
                     unknown(operation, "Подписка не была подтверждена")
                 else:
                     status, _, error_code = await _run_probe(
-                        client.session_unsubscribe(["browsingContext.load"], timeout=timeout)
+                        client.session.unsubscribe(["browsingContext.load"], timeout=timeout)
                     )
                     record(operation, status, evidence="probe", error_code=error_code)
                     if status == "supported":
@@ -188,14 +188,14 @@ async def get_bidi_capability_report(
             elif method == "browsingContext.getTree":
 
                 async def get_tree() -> object:
-                    contexts = await client.browsing_context_get_tree(max_depth=0, timeout=timeout)
+                    contexts = await client.browsing_context.get_tree(max_depth=0, timeout=timeout)
                     return contexts[0].get("context") if contexts else None
 
                 value = await probe(operation, get_tree())
                 if isinstance(value, str) and value:
                     active_context = value
             elif method == "browsingContext.create":
-                value = await probe(operation, client.browsing_context_create(timeout=timeout))
+                value = await probe(operation, client.browsing_context.create(timeout=timeout))
                 if isinstance(value, dict):
                     context = value.get("context")
                     if isinstance(context, str) and context:
@@ -213,7 +213,7 @@ async def get_bidi_capability_report(
                 else:
                     await probe(
                         operation,
-                        client.browsing_context_navigate(
+                        client.browsing_context.navigate(
                             temporary_context, "about:blank", wait="none", timeout=timeout
                         ),
                     )
@@ -222,7 +222,7 @@ async def get_bidi_capability_report(
                     unknown(operation, "Нет временного контекста после проверки create")
                 else:
                     status, _, error_code = await _run_probe(
-                        client.browsing_context_close(temporary_context, timeout=timeout)
+                        client.browsing_context.close(temporary_context, timeout=timeout)
                     )
                     record(operation, status, evidence="probe", error_code=error_code)
                     if status == "supported":
@@ -233,7 +233,7 @@ async def get_bidi_capability_report(
                 else:
                     await probe(
                         operation,
-                        client.script_evaluate(
+                        client.script.evaluate(
                             "1 + 1", {"context": active_context}, timeout=timeout
                         ),
                     )
@@ -243,13 +243,13 @@ async def get_bidi_capability_report(
                 else:
                     await probe(
                         operation,
-                        client.script_call_function(
+                        client.script.call_function(
                             "() => 1 + 1", {"context": active_context}, timeout=timeout
                         ),
                     )
             elif method == "script.addPreloadScript":
                 value = await probe(
-                    operation, client.script_add_preload_script("() => {}", timeout=timeout)
+                    operation, client.script.add_preload_script("() => {}", timeout=timeout)
                 )
                 if isinstance(value, str) and value:
                     preload_script = value
@@ -260,7 +260,7 @@ async def get_bidi_capability_report(
                     unknown(operation, "Preload script не был зарегистрирован")
                 else:
                     status, _, error_code = await _run_probe(
-                        client.script_remove_preload_script(preload_script, timeout=timeout)
+                        client.script.remove_preload_script(preload_script, timeout=timeout)
                     )
                     record(operation, status, evidence="probe", error_code=error_code)
                     if status == "supported":
@@ -268,19 +268,19 @@ async def get_bidi_capability_report(
     finally:
         if subscribed:
             status, _, _ = await _run_probe(
-                client.session_unsubscribe(["browsingContext.load"], timeout=timeout)
+                client.session.unsubscribe(["browsingContext.load"], timeout=timeout)
             )
             if status != "supported":
                 warnings.append("Не удалось отписаться от browsingContext.load")
         if preload_script:
             status, _, _ = await _run_probe(
-                client.script_remove_preload_script(preload_script, timeout=timeout)
+                client.script.remove_preload_script(preload_script, timeout=timeout)
             )
             if status != "supported":
                 warnings.append("Не удалось удалить временный preload script")
         if temporary_context:
             status, _, _ = await _run_probe(
-                client.browsing_context_close(temporary_context, timeout=timeout)
+                client.browsing_context.close(temporary_context, timeout=timeout)
             )
             if status != "supported":
                 warnings.append("Не удалось закрыть временную вкладку")
@@ -343,7 +343,7 @@ def _capability_value(capabilities: dict[str, object], key: str) -> object:
 
 
 def _session_identifiers(client: BiDiClient) -> frozenset[str]:
-    return frozenset(identifier.casefold() for identifier in client._redaction_identifiers())
+    return frozenset(identifier.casefold() for identifier in client.redaction_identifiers())
 
 
 def _redact_session_identifiers(value: str, identifiers: frozenset[str]) -> str:

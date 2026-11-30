@@ -172,7 +172,7 @@ async def test_owned_client_report_uses_session_new_lifecycle_evidence() -> None
         client = BiDiClient(server.url)
         await client.connect()
         try:
-            await client.session_new({"alwaysMatch": {"browserName": "mock-browser"}})
+            await client.session.new({"alwaysMatch": {"browserName": "mock-browser"}})
             server.commands.clear()
             report = await get_bidi_capability_report(client, timeout=1)
             operations = _operations(report)
@@ -216,7 +216,7 @@ async def test_failed_session_new_is_reported_without_repeating_probe(
         await client.connect()
         try:
             with pytest.raises(BiDiCommandError) as exc_info:
-                await client.session_new()
+                await client.session.new()
             assert exc_info.value.error_code == error_code
             server.commands.clear()
 
@@ -626,7 +626,7 @@ async def test_report_redacts_owned_session_id_from_error_code() -> None:
         client = BiDiClient(server.url)
         await client.connect()
         try:
-            await client.session_new()
+            await client.session.new()
             report = await get_bidi_capability_report(client, timeout=1)
             operation = _operations(report)["session.status"]
 
@@ -657,7 +657,7 @@ async def test_report_remembers_session_identifiers_after_disconnect() -> None:
         client = BiDiClient(server.url)
         await client.connect()
         try:
-            await client.session_new()
+            await client.session.new()
             await server.close_clients()
             async with asyncio.timeout(1):
                 while client.session_bound:
