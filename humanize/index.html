@@ -1,0 +1,1724 @@
+
+<!doctype html>
+<html lang="ru" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Глубокая маскировка рантайма и биомеханика поведения человека для Playwright, nodriver, Selenium и BiDi.">
+      
+      
+        <meta name="author" content="Chu4hel">
+      
+      
+        <link rel="canonical" href="https://Chu4hel.github.io/browser-stealth/humanize/">
+      
+      
+        <link rel="prev" href="../quickstart/">
+      
+      
+        <link rel="next" href="../antidetect/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+    
+    
+      
+        <title>Биомеханика и действия (humanize) - browser-stealth</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#humanize" class="md-skip">
+          Перейти к содержанию
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Верхний колонтитул">
+    <a href=".." title="browser-stealth" class="md-header__button md-logo" aria-label="browser-stealth" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            browser-stealth
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Биомеханика и действия (humanize)
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Темная тема"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Темная тема" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Светлая тема"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Светлая тема" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Поиск" placeholder="Поиск" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Поиск">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Очистить" aria-label="Очистить" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Инициализация поиска
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Вкладки" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Главная
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../quickstart/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Быстрый старт
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="./" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Биомеханика и действия (humanize)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../antidetect/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Антидетект и маскировка (antidetect)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../bidi/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  WebDriver BiDi (bidi)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../inspection/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Инспекция страницы (inspect)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../concurrency/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Конкурентность и пулы (concurrency)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../crypto/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Портативное шифрование (crypto)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../profiles/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Менеджер профилей (profiles)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../proxy/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Управление прокси (proxy)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../fingerprint/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Синтез цифровой личности (fingerprint)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../testing/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Автотестирование и моки (testing)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../extraction_spec/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Спецификация экстракции
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../api/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Справочник API
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Навигация" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="browser-stealth" class="md-nav__button md-logo" aria-label="browser-stealth" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    browser-stealth
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Главная
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Быстрый старт
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Биомеханика и действия (humanize)
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Биомеханика и действия (humanize)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Содержание">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Содержание
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-windmouse-windmousegenerator" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Модель движения мыши WindMouse (WindMouseGenerator)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Модель движения мыши WindMouse (WindMouseGenerator)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Проверка перекрытия перед кликом
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-beziercurvegenerator" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Кубические кривые Безье (BezierCurveGenerator)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-type_text-async_type_text" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Человекоподобный ввод текста (type_text, async_type_text)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-touchgesturegenerator" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Мобильные тач-жесты (TouchGestureGenerator)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-controlled-inputs-reactvue-safe_dom_insert_text" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Ввод в controlled inputs React/Vue (safe_dom_insert_text)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-cloudflare-turnstile-solve_cf_turnstile" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Обход Cloudflare Turnstile (solve_cf_turnstile)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-virtualcursor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Программный курсор внутри страницы (VirtualCursor)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="7. Программный курсор внутри страницы (VirtualCursor)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#playwright" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Playwright
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nodriver" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        nodriver
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        API и координаты
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ограничения
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-locatorspec-human_" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Строгие локаторы и действия (LocatorSpec, human_*)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="8. Строгие локаторы и действия (LocatorSpec, human_*)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#visionprovider" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Поиск через VisionProvider
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-spa-wait_for_page_ready" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Ожидание готовности SPA-страницы (wait_for_page_ready)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-dismiss_overlays" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Декларативное закрытие фоновых оверлеев (dismiss_overlays)
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../antidetect/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Антидетект и маскировка (antidetect)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bidi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    WebDriver BiDi (bidi)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../inspection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Инспекция страницы (inspect)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concurrency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Конкурентность и пулы (concurrency)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../crypto/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Портативное шифрование (crypto)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../profiles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Менеджер профилей (profiles)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Управление прокси (proxy)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fingerprint/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Синтез цифровой личности (fingerprint)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Автотестирование и моки (testing)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../extraction_spec/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Спецификация экстракции
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Справочник API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Содержание">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Содержание
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-windmouse-windmousegenerator" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Модель движения мыши WindMouse (WindMouseGenerator)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Модель движения мыши WindMouse (WindMouseGenerator)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Проверка перекрытия перед кликом
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-beziercurvegenerator" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Кубические кривые Безье (BezierCurveGenerator)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-type_text-async_type_text" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Человекоподобный ввод текста (type_text, async_type_text)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-touchgesturegenerator" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Мобильные тач-жесты (TouchGestureGenerator)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-controlled-inputs-reactvue-safe_dom_insert_text" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Ввод в controlled inputs React/Vue (safe_dom_insert_text)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-cloudflare-turnstile-solve_cf_turnstile" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Обход Cloudflare Turnstile (solve_cf_turnstile)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-virtualcursor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Программный курсор внутри страницы (VirtualCursor)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="7. Программный курсор внутри страницы (VirtualCursor)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#playwright" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Playwright
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nodriver" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        nodriver
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        API и координаты
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ограничения
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-locatorspec-human_" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Строгие локаторы и действия (LocatorSpec, human_*)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="8. Строгие локаторы и действия (LocatorSpec, human_*)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#visionprovider" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Поиск через VisionProvider
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-spa-wait_for_page_ready" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Ожидание готовности SPA-страницы (wait_for_page_ready)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-dismiss_overlays" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Декларативное закрытие фоновых оверлеев (dismiss_overlays)
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="humanize">Биомеханика и действия человека (humanize)<a class="headerlink" href="#humanize" title="Permanent link">&para;</a></h1>
+<p>Модуль <code>browser_stealth.humanize</code> предназначен для генерации физиологически достоверных действий человека при автоматизации браузеров.</p>
+<hr />
+<h2 id="1-windmouse-windmousegenerator">1. Модель движения мыши WindMouse (<code>WindMouseGenerator</code>)<a class="headerlink" href="#1-windmouse-windmousegenerator" title="Permanent link">&para;</a></h2>
+<p>В отличие от простых прямых линий или примитивных сплайнов, <code>WindMouseGenerator</code> моделирует физику реальной кисти руки:
+* <strong>Гравитация (<code>gravity</code>):</strong> Сила притяжения курсора к целевой точке.
+* <strong>Мышечный шум (<code>wind</code>):</strong> Случайные колебания и микродрожания мышц руки.
+* <strong>Инерция и максимальный шаг (<code>max_step</code>):</strong> Ограничение максимальной скорости перемещения.
+* <strong>Зона замедления (<code>target_area</code>):</strong> Физиологическое притормаживание кисти при приближении к элементу.</p>
+<p>"""Генерация траектории WindMouse без браузера."""</p>
+<p>from browser_stealth.humanize import WindMouseGenerator</p>
+<p>generator = WindMouseGenerator(
+    gravity=9.0,
+    wind=3.0,
+    max_step=12.0,
+    target_area=8.0,
+)
+start = (100, 100)
+end = (800, 500)</p>
+<p>trajectory = generator.generate(start, end)
+for x, y, delay in trajectory:
+    assert 0 &lt;= x &lt;= 800
+    assert 95 &lt;= y &lt;= 505
+    assert delay &gt;= 0</p>
+<p>bounded = generator.generate(start, end, bounds=(100, 95, 800, 105))
+assert all(100 &lt;= x &lt;= 800 and 95 &lt;= y &lt;= 105 for x, y, _ in bounded[:-1])
+print(len(trajectory), len(bounded))</p>
+<p>Параметр <code>bounds</code> пробрасывают <code>async_move_mouse</code>, <code>async_click</code>,
+Selenium <code>move_mouse</code> и <code>click</code>, поэтому защита работает и на уровне готовых
+действий.</p>
+<h3 id="_1">Проверка перекрытия перед кликом<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h3>
+<p><code>async_click</code> поддерживает opt-in hit-test через <code>document.elementFromPoint</code>.
+Проверка выполняется после перемещения курсора и паузы, непосредственно перед
+физическим нажатием. Цель считается доступной, если верхний элемент — это
+<code>selector</code> или его потомок.</p>
+<p>"""Пример проверки перекрытия элемента перед физическим кликом (hit_test)."""</p>
+<p>from typing import Any</p>
+<p>from browser_stealth import async_click</p>
+<p>async def main(page: Any) -&gt; None:
+    result = await async_click(
+        page,
+        selector="#submit",
+        hit_test=True,
+        on_intercept="return",
+    )
+    if not result.clicked:
+        print(result.status, result.reason, result.top_element)</p>
+<p>При <code>on_intercept="raise"</code> отказ поднимает <code>ClickInterceptedError</code>, а результат
+доступен в <code>exc.result</code>. Статусы отказа: <code>intercepted</code>, <code>target_not_found</code> и
+<code>outside_viewport</code>. При включённом hit-test selector обязателен даже вместе с
+явными <code>x/y</code>. Курсор к моменту отказа уже может быть перемещён, но mouse-события
+нажатия не отправляются. Ошибки <code>evaluate</code> не подавляются; retry, прокрутка и
+закрытие overlay остаются на стороне вызывающего кода.</p>
+<hr />
+<h2 id="2-beziercurvegenerator">2. Кубические кривые Безье (<code>BezierCurveGenerator</code>)<a class="headerlink" href="#2-beziercurvegenerator" title="Permanent link">&para;</a></h2>
+<p>Альтернативный генератор гладких сглаженных кривых с динамическим разбросом контрольных точек.</p>
+<p>"""Генерация гладкой траектории Безье без браузера."""</p>
+<p>from browser_stealth.humanize import BezierCurveGenerator</p>
+<p>bezier = BezierCurveGenerator()
+points = bezier.generate((50, 50), (600, 400), steps=35, deviation=50.0)</p>
+<p>print(len(points), points[0], points[-1])</p>
+<hr />
+<h2 id="3-type_text-async_type_text">3. Человекоподобный ввод текста (<code>type_text</code>, <code>async_type_text</code>)<a class="headerlink" href="#3-type_text-async_type_text" title="Permanent link">&para;</a></h2>
+<p>Симулирует реальный набор текста человеком:
+* Переменная пауза между клавишами по Гауссову распределению (<code>JitterDelayGenerator</code>).
+* Случайные опечатки на соседних клавишах раскладки клавиатуры (<code>KeyboardTypoGenerator</code>).
+* Естественная реакция на опечатку: пауза осознания, стирание клавишей <code>Backspace</code> и ввод верного символа.</p>
+<p>"""Человекоподобный набор текста в странице Playwright или nodriver."""</p>
+<p>from browser_stealth.humanize.actions import async_type_text</p>
+<p>async def type_query(page: object) -&gt; None:
+    """Вводит текст с опечатками и естественными паузами."""
+    await async_type_text(
+        page,
+        "input[name='q']",
+        "Купить авиабилеты онлайн",
+        error_rate=0.08,
+    )</p>
+<p>Заранее оценить время ввода позволяет <code>estimate_typing_duration()</code> — её удобно
+использовать для расчёта внешних таймаутов:</p>
+<p>"""Оценка длительности человеко-подобного ввода текста."""</p>
+<p>from browser_stealth import estimate_typing_duration</p>
+<p>timeout = estimate_typing_duration("Купить авиабилеты онлайн") * 1.5
+print(timeout)</p>
+<p>Если <code>paste_threshold=None</code> и расчётное время посимвольного набора превышает
+60 секунд, библиотека пишет информационное сообщение в лог.</p>
+<hr />
+<h2 id="4-touchgesturegenerator">4. Мобильные тач-жесты (<code>TouchGestureGenerator</code>)<a class="headerlink" href="#4-touchgesturegenerator" title="Permanent link">&para;</a></h2>
+<p>Поддержка мобильной автоматизации:
+* <code>async_touch_tap</code> — тап пальцем с учетом пятна контакта и микросмещения.
+* <code>async_touch_swipe</code> — свайп по экрану с ускорением и замедлением (инерция тачпада).</p>
+<p>"""Мобильные тач-жесты с ограничением внутри компактного элемента."""</p>
+<p>from browser_stealth.humanize.actions import async_touch_swipe, async_touch_tap</p>
+<p>async def swipe_mobile_page(page: object) -&gt; None:
+    """Выполняет тап и свайп на странице с touch-поддержкой."""
+    await async_touch_tap(page, x=200, y=450)
+    await async_touch_swipe(page, start=(250, 700), end=(250, 200), steps=25)
+    await async_touch_tap(page, x=200, y=163, bounds=(100, 135, 300, 165))
+    await async_touch_swipe(
+        page,
+        start=(110, 150),
+        end=(290, 150),
+        bounds=(100, 135, 300, 165),
+    )</p>
+<hr />
+<h2 id="5-controlled-inputs-reactvue-safe_dom_insert_text">5. Ввод в controlled inputs React/Vue (<code>safe_dom_insert_text</code>)<a class="headerlink" href="#5-controlled-inputs-reactvue-safe_dom_insert_text" title="Permanent link">&para;</a></h2>
+<p>В SPA присваивание <code>element.value</code> может быть сброшено Virtual DOM. Для таких
+полей используйте <code>safe_dom_insert_text</code> (алиас <code>async_safe_insert_text</code>):
+функция берёт нативный setter из прототипа, отправляет <code>beforeinput</code> с
+<code>insertFromPaste</code>, затем <code>input</code> и <code>change</code>.</p>
+<p>"""Корректный ввод в controlled inputs React/Vue."""</p>
+<p>from browser_stealth import async_safe_insert_text, async_type_text</p>
+<p>async def fill_controlled_form(tab: object) -&gt; None:
+    """Вставляет ответ через нативный setter и вводит email посимвольно."""
+    await async_safe_insert_text(tab, "textarea[name='answer']", "Текст ответа")
+    await async_type_text(tab, "input[name='email']", "user@example.com")</p>
+<p><code>react_fallback=False</code> отключает финальную DOM-сверку и оставляет только
+посимвольный ввод.</p>
+<h2 id="6-cloudflare-turnstile-solve_cf_turnstile">6. Обход Cloudflare Turnstile (<code>solve_cf_turnstile</code>)<a class="headerlink" href="#6-cloudflare-turnstile-solve_cf_turnstile" title="Permanent link">&para;</a></h2>
+<p>Интеллектуальный механизм обнаружения и решения интерактивных капч Cloudflare:
+1. Поиск iframe с виджетом <code>challenges.cloudflare.com</code>.
+2. Ожидание готовности чекбокса.
+3. Плавное наведение курсора через <code>WindMouseGenerator</code>.
+4. Естественный клик и подтверждение прохождения проверки (<code>is_cf_turnstile_solved</code>).</p>
+<p>"""Обнаружение и интерактивное решение Cloudflare Turnstile."""</p>
+<p>from browser_stealth.humanize.turnstile import solve_cf_turnstile</p>
+<p>async def solve_turnstile(page: object) -&gt; None:
+    """Передвигает курсор и нажимает чекбокс доступными браузеру событиями."""
+    solved = await solve_cf_turnstile(page, timeout=15.0)
+    if solved:
+        print("Turnstile успешно пройден!")</p>
+<hr />
+<h2 id="7-virtualcursor">7. Программный курсор внутри страницы (<code>VirtualCursor</code>)<a class="headerlink" href="#7-virtualcursor" title="Permanent link">&para;</a></h2>
+<p><code>VirtualCursor</code> рисует SVG-стрелку и короткий след последних позиций прямо в
+веб-странице. Он не перемещает системный указатель, не создаёт mouse-события и
+не перехватывает реальные клики: корневой SVG имеет <code>pointer-events: none</code>.
+Overlay работает в headed и headless Chromium; в headless его видно на скриншотах,
+в screencast и через DOM.</p>
+<p>Поддерживаются async Playwright <code>Page</code> и nodriver <code>Tab</code>. Объекты Camoufox с
+Playwright API работают автоматически. Selenium и WebDriver BiDi пока не
+поддерживаются.</p>
+<h3 id="playwright">Playwright<a class="headerlink" href="#playwright" title="Permanent link">&para;</a></h3>
+<p>"""Пассивный виртуальный курсор на странице Playwright."""</p>
+<p>from browser_stealth.humanize import VirtualCursor</p>
+<p>async def draw_cursor(page: object) -&gt; None:
+    """Показывает движение, скрытие и повторное отображение overlay."""
+    async with VirtualCursor(page, x=100, y=100, trail_length=12) as cursor:
+        await cursor.move_to(320, 180)
+        await cursor.hide()
+        await cursor.show()</p>
+<h3 id="nodriver">nodriver<a class="headerlink" href="#nodriver" title="Permanent link">&para;</a></h3>
+<p>"""Пассивный виртуальный курсор на вкладке nodriver."""</p>
+<p>from browser_stealth.humanize import VirtualCursor</p>
+<p>async def draw_cursor(tab: object) -&gt; None:
+    """Перемещает SVG-стрелку и автоматически удаляет overlay при выходе."""
+    async with VirtualCursor(tab, x=100, y=100, trail_length=12) as cursor:
+        await cursor.move_to(320, 180)</p>
+<h3 id="api">API и координаты<a class="headerlink" href="#api" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>install()</code> регистрирует создание overlay для новых документов и сразу
+  применяет его к текущему. Повторный вызов идемпотентен и переносит последнее
+  состояние Python-объекта в документ.</li>
+<li><code>move_to(x, y)</code> задаёт конечные CSS-пиксели viewport; кончик стрелки находится
+  в <code>(x, y)</code>. В скрытом состоянии позиция меняется, но видимый след не растёт.</li>
+<li><code>show()</code> / <code>hide()</code> управляют видимостью без изменения позиции и очищают старый
+  след.</li>
+<li><code>remove()</code> удаляет overlay и запрещает его создание в будущих документах.
+  Метод идемпотентен и терминален; <code>async with</code> вызывает его автоматически.</li>
+<li><code>trail_length</code> — целое число от 2 до 100. <code>bool</code>, нечисловые координаты, <code>NaN</code>
+  и бесконечности отклоняются. Каждый браузерный вызов ограничен <code>timeout</code>,
+  по умолчанию 5 секунд.</li>
+</ul>
+<p>После navigation/reload preload сначала создаёт курсор с начальными параметрами
+конструктора; следующий вызов API применяет последнее сохранённое состояние.
+В одном документе допустим один активный курсор. Второй handle получает
+<code>RuntimeError</code>, а удалённый страницей узел восстанавливается следующим вызовом.</p>
+<p>Плавное движение не встроено: вызывающий код может последовательно передавать
+точки из <code>WindMouseGenerator</code> или <code>BezierCurveGenerator</code>, а overlay будет
+отображать их и формировать след.</p>
+<h3 id="_2">Ограничения<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h3>
+<p>Overlay создаётся только в верхнем документе, без дублирования в iframe.
+Playwright не умеет удалять init scripts, поэтому cleanup оставляет безвредный
+token-bound tombstone до закрытия страницы. В nodriver <code>ScriptIdentifier</code>
+удаляется при той же CDP-сессии; после её смены используется token-bound
+tombstone, и исходный preload может остаться неактивным до закрытия вкладки.</p>
+<p>Это обычный DOM/SVG, а не маскировка: страница может обнаружить маркер
+<code>data-bs-overlay="virtual-cursor"</code>, mutation или стили и удалить узел. Скрыть
+overlay от страницы нельзя. <code>inspect.snapshot()</code> и <code>inspect.find()</code> исключают
+служебный курсор из семантических результатов, но скриншоты его сохраняют.</p>
+<hr />
+<h2 id="8-locatorspec-human_">8. Строгие локаторы и действия (<code>LocatorSpec</code>, <code>human_*</code>)<a class="headerlink" href="#8-locatorspec-human_" title="Permanent link">&para;</a></h2>
+<p>Для безопасного и предсказуемого взаимодействия используйте типизированные
+локаторы <a href="../api/"><code>LocatorSpec</code></a> и строгие действия <code>human_click</code>, <code>human_type</code>,
+<code>human_hover</code>, <code>human_drag</code>, <code>human_scroll_to</code>. Они проверяют уникальность
+кандидата, поддерживают контролируемый healing, явные <code>FrameSpec</code> и возвращают
+структурированный <code>ActionResult</code> без раскрытия чувствительных данных.</p>
+<p>"""Пример строгих локаторов и человеко-подобных действий human_*."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth import (
+    BrowserSession,
+    FrameSpec,
+    LocatorSpec,
+    human_click,
+    human_type,
+)</p>
+<p>async def main() -&gt; None:
+    async with BrowserSession.open(provider="playwright", headless=True) as session:
+        await session.goto("https://example.com/login")</p>
+<div class="language-text highlight"><pre><span></span><code>    email_spec = LocatorSpec(
+        primary="#email",
+        role="textbox",
+        name="Почта",
+        state="editable",
+    )
+    await human_type(session, email_spec, text="user@example.com")
+
+    submit_spec = LocatorSpec(
+        frame=FrameSpec(name="auth-frame"),
+        primary="button.submit",
+        role="button",
+        name="Войти",
+    )
+    result = await human_click(session, submit_spec)
+    print(result.status, result.resolution.resolved_by if result.resolution else None)
+</code></pre></div>
+<p>if <strong>name</strong> == "<strong>main</strong>":
+    asyncio.run(main())</p>
+<h3 id="visionprovider">Поиск через <code>VisionProvider</code><a class="headerlink" href="#visionprovider" title="Permanent link">&para;</a></h3>
+<p>При передаче <code>VisualQuery</code> резолвер снимает viewport, вызывает явный
+<code>VisionProvider</code> в пределах общего deadline и подтверждает центр совпадения
+через DOM hit-test:</p>
+<p>"""Пример использования VisionProvider совместно с LocatorSpec и human_click."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth import (
+    BrowserSession,
+    LocatorSpec,
+    VisionMatch,
+    VisualQuery,
+    human_click,
+)</p>
+<p>class CustomVisionProvider:
+    """Минимальная реализация асинхронного VisionProvider."""</p>
+<div class="language-text highlight"><pre><span></span><code>async def locate(self, image: bytes, query: VisualQuery) -&gt; list[VisionMatch]:
+    # В реальном коде здесь вызывается OCR/VLM-сервис
+    return [VisionMatch(bbox=(120.0, 240.0, 140.0, 42.0), confidence=0.92, label="submit")]
+</code></pre></div>
+<p>async def main() -&gt; None:
+    provider = CustomVisionProvider()
+    async with BrowserSession.open(provider="playwright", headless=True) as session:
+        await session.goto("https://example.com")
+        target = LocatorSpec(vision=VisualQuery(text="Кнопка Войти"))
+        result = await human_click(session, target, vision_provider=provider)
+        print(result.status, result.target.ref_id if result.target else None)</p>
+<p>if <strong>name</strong> == "<strong>main</strong>":
+    asyncio.run(main())</p>
+<hr />
+<h2 id="9-spa-wait_for_page_ready">9. Ожидание готовности SPA-страницы (<code>wait_for_page_ready</code>)<a class="headerlink" href="#9-spa-wait_for_page_ready" title="Permanent link">&para;</a></h2>
+<p><code>wait_for_page_ready()</code> поллит <code>document.readyState</code>, наличие непустого <code>document.body</code>, появление хотя бы одного из <code>expected_selectors</code> и при <code>check_anti_bot=True</code> периодически проверяет антибот-челленджи (включая Cloudflare Turnstile и image-капчи):</p>
+<p>"""Пример ожидания готовности SPA-страницы через wait_for_page_ready."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth import wait_for_page_ready</p>
+<p>async def main(tab: object) -&gt; None:
+    status = await wait_for_page_ready(
+        tab,
+        expected_selectors=["[data-qa='vacancy-title']", "main form"],
+        timeout=20.0,
+        poll_interval=0.25,
+        check_anti_bot=True,
+    )
+    if status:
+        print("Готово:", status.matched_selector)
+    elif status.anti_bot_detected:
+        print("Обнаружен антибот:", status.anti_bot_kind)</p>
+<p>if <strong>name</strong> == "<strong>main</strong>":
+    asyncio.run(main(None))</p>
+<p>Возвращаемая модель <code>PageReadyResult</code> поддерживает приведение к <code>bool</code> (<code>if await wait_for_page_ready(...):</code>) и содержит поля <code>ready</code>, <code>ready_state</code>, <code>has_body</code>, <code>matched_selector</code>, <code>anti_bot_detected</code>, <code>anti_bot_kind</code>, <code>timed_out</code>, <code>elapsed_ms</code>. Параметры <code>raise_on_timeout=True</code> и <code>raise_on_anti_bot=True</code> позволяют сразу прерывать ожидание исключением (<code>BrowserSessionTimeoutError</code> / <code>BrowserStealthError</code>).</p>
+<hr />
+<h2 id="10-dismiss_overlays">10. Декларативное закрытие фоновых оверлеев (<code>dismiss_overlays</code>)<a class="headerlink" href="#10-dismiss_overlays" title="Permanent link">&para;</a></h2>
+<p><code>dismiss_overlays()</code> (алиас <code>async_dismiss_overlays</code>) безопасно закрывает мешающие промо-окна, cookie-баннеры и модальные оверлеи на страницах Playwright и nodriver, не затрагивая защищённые целевые формы:</p>
+<p>"""Пример декларативного закрытия фоновых оверлеев через dismiss_overlays."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth import OverlayPolicy, dismiss_overlays</p>
+<p>async def main(tab: object) -&gt; None:
+    policy = OverlayPolicy(
+        protected_selectors=("form#auth-form", "[data-qa='checkout']"),
+        allow_escape=True,
+        allow_backdrop_click=True,
+        max_rounds=3,
+    )
+    result = await dismiss_overlays(tab, policy, timeout=5.0)
+    print(result.dismissed, result.closed_count, result.methods)</p>
+<p>if <strong>name</strong> == "<strong>main</strong>":
+    asyncio.run(main(None))</p>
+<p>Сначала функция ищет кнопки закрытия по селекторам (<code>close_selectors</code>) и тексту (<code>close_texts</code>), а при отсутствии защищённых форм может использовать клик по безопасному краю backdrop или клавишу <code>Escape</code>. Результат возвращается в модели <code>OverlayDismissResult</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  К началу
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.code.copy", "navigation.tabs", "navigation.top", "navigation.expand", "search.suggest", "search.highlight"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "\u0421\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u043e \u0432 \u0431\u0443\u0444\u0435\u0440", "clipboard.copy": "\u041a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0432 \u0431\u0443\u0444\u0435\u0440", "search.result.more.one": "\u0415\u0449\u0451 1 \u043d\u0430 \u044d\u0442\u043e\u0439 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0435", "search.result.more.other": "\u0415\u0449\u0451 # \u043d\u0430 \u044d\u0442\u043e\u0439 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0435", "search.result.none": "\u0421\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e", "search.result.one": "\u041d\u0430\u0439\u0434\u0435\u043d\u043e 1 \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0435", "search.result.other": "\u041d\u0430\u0439\u0434\u0435\u043d\u043e \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439: #", "search.result.placeholder": "\u041d\u0430\u0447\u043d\u0438\u0442\u0435 \u043f\u0435\u0447\u0430\u0442\u0430\u0442\u044c \u0434\u043b\u044f \u043f\u043e\u0438\u0441\u043a\u0430", "search.result.term.missing": "\u041e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442", "select.version": "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0432\u0435\u0440\u0441\u0438\u044e"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      
+    
+  </body>
+</html>

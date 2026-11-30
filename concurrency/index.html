@@ -1,0 +1,1586 @@
+
+<!doctype html>
+<html lang="ru" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Глубокая маскировка рантайма и биомеханика поведения человека для Playwright, nodriver, Selenium и BiDi.">
+      
+      
+        <meta name="author" content="Chu4hel">
+      
+      
+        <link rel="canonical" href="https://Chu4hel.github.io/browser-stealth/concurrency/">
+      
+      
+        <link rel="prev" href="../inspection/">
+      
+      
+        <link rel="next" href="../crypto/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+    
+    
+      
+        <title>Конкурентность и пулы (concurrency) - browser-stealth</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#concurrency" class="md-skip">
+          Перейти к содержанию
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Верхний колонтитул">
+    <a href=".." title="browser-stealth" class="md-header__button md-logo" aria-label="browser-stealth" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            browser-stealth
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Конкурентность и пулы (concurrency)
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Темная тема"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Темная тема" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Светлая тема"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Светлая тема" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Поиск" placeholder="Поиск" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Поиск">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Очистить" aria-label="Очистить" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Инициализация поиска
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Вкладки" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Главная
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../quickstart/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Быстрый старт
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../humanize/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Биомеханика и действия (humanize)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../antidetect/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Антидетект и маскировка (antidetect)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../bidi/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  WebDriver BiDi (bidi)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../inspection/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Инспекция страницы (inspect)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="./" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Конкурентность и пулы (concurrency)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../crypto/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Портативное шифрование (crypto)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../profiles/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Менеджер профилей (profiles)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../proxy/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Управление прокси (proxy)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../fingerprint/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Синтез цифровой личности (fingerprint)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../testing/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Автотестирование и моки (testing)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../extraction_spec/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Спецификация экстракции
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../api/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Справочник API
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Навигация" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="browser-stealth" class="md-nav__button md-logo" aria-label="browser-stealth" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    browser-stealth
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Главная
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Быстрый старт
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../humanize/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Биомеханика и действия (humanize)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../antidetect/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Антидетект и маскировка (antidetect)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bidi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    WebDriver BiDi (bidi)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../inspection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Инспекция страницы (inspect)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Конкурентность и пулы (concurrency)
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Конкурентность и пулы (concurrency)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Содержание">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Содержание
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-jobqueue" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Контракт JobQueue
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Контракт JobQueue">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#claim-heartbeat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ручной claim с heartbeat
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Бэкенды очередей
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Бэкенды очередей">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#api-scrapingtask" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Старый API ScrapingTask
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Пул воркеров
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Пул браузерных процессов
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Пул сессионных вкладок
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Ограничитель частоты
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-reaper" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Reaper простоя
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../crypto/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Портативное шифрование (crypto)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../profiles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Менеджер профилей (profiles)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Управление прокси (proxy)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fingerprint/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Синтез цифровой личности (fingerprint)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Автотестирование и моки (testing)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../extraction_spec/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Спецификация экстракции
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Справочник API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Содержание">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Содержание
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-jobqueue" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Контракт JobQueue
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Контракт JobQueue">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#claim-heartbeat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ручной claim с heartbeat
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Бэкенды очередей
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Бэкенды очередей">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#api-scrapingtask" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Старый API ScrapingTask
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Пул воркеров
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Пул браузерных процессов
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Пул сессионных вкладок
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Ограничитель частоты
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-reaper" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Reaper простоя
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="concurrency">Конкурентность и пулы (concurrency)<a class="headerlink" href="#concurrency" title="Permanent link">&para;</a></h1>
+<p>Модуль <code>browser_stealth.concurrency</code> предоставляет durable-очереди заданий,
+пул воркеров, пул браузерных процессов и сессионных вкладок, ограничитель
+частоты запросов и фоновый reaper простаивающих браузеров.</p>
+<h2 id="1-jobqueue">1. Контракт JobQueue<a class="headerlink" href="#1-jobqueue" title="Permanent link">&para;</a></h2>
+<p><code>JobQueue[T]</code> — общий интерфейс для произвольных JSON-совместимых заданий.
+Встроенные очереди реализуют его одновременно со старым <code>BaseTaskQueue</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Модель</th>
+<th>Назначение</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Job[T]</code></td>
+<td>Неизменяемое задание: <code>payload</code>, <code>job_id</code>, <code>priority</code>, <code>dedup_key</code>, <code>max_attempts</code>, <code>created_at</code></td>
+</tr>
+<tr>
+<td><code>Lease</code></td>
+<td>Непрозрачный fencing-токен и срок владения заданием</td>
+</tr>
+<tr>
+<td><code>ClaimedJob[T]</code></td>
+<td>Задание, номер попытки, lease и последняя безопасная ошибка</td>
+</tr>
+<tr>
+<td><code>DeadLetter[T]</code></td>
+<td>Терминально не выполненное задание, число попыток, ошибка и время отказа</td>
+</tr>
+</tbody>
+</table>
+<p>Гарантия доставки — <strong>at-least-once</strong>, а не exactly-once. После падения воркера
+задание может быть обработано повторно, поэтому handler обязан быть
+идемпотентным. Fencing-токен запрещает устаревшему владельцу изменить состояние
+очереди, но не отменяет уже выполненные внешние побочные эффекты.</p>
+<p>Основные методы:</p>
+<ul>
+<li><code>enqueue(job)</code> добавляет задание; <code>False</code> означает только дедупликацию;</li>
+<li><code>claim()</code> атомарно захватывает готовое задание;</li>
+<li><code>heartbeat(claim)</code> продлевает lease текущего владельца;</li>
+<li><code>ack(claim)</code> завершает задание при совпадении токена и непросроченного lease;</li>
+<li><code>nack(claim, error, retry_at)</code> планирует retry или создаёт dead-letter;</li>
+<li><code>release(claim, retry_at)</code> возвращает задание без расходования попытки;</li>
+<li><code>size()</code> считает pending, processing и отложенные retry;</li>
+<li><code>dead_letters(limit)</code> возвращает терминальные отказы;</li>
+<li><code>clear()</code> удаляет задания, dead-letter и dedup-историю.</li>
+</ul>
+<p>Номер попытки начинается с 1. Истечение lease расходует попытку и возвращает
+задание с новым токеном. Ошибка очищается от control characters и traceback,
+сжимается в одну строку и ограничивается 2048 символами.</p>
+<p>Общие настройки бэкендов:</p>
+<p>"""Создание durable-очереди SQLite во временном каталоге."""</p>
+<p>import asyncio
+from pathlib import Path
+from tempfile import TemporaryDirectory</p>
+<p>from browser_stealth.concurrency import PersistentTaskQueue</p>
+<p>async def main() -&gt; None:
+    with TemporaryDirectory() as tmp_dir:
+        queue = PersistentTaskQueue(
+            Path(tmp_dir) / "scraping_queue.db",
+            lease_ttl=30.0,
+            dedup_ttl=3600.0,
+            max_pending=1000,
+        )
+        try:
+            print(type(queue).<strong>name</strong>)
+        finally:
+            await queue.close()</p>
+<p>asyncio.run(main())</p>
+<p>Dedup-ключ удерживается до terminal state (<code>completed</code> или <code>dead</code>), затем живёт
+<code>dedup_ttl</code>. При переполнении <code>enqueue</code> выбрасывает <code>QueueFullError</code>.</p>
+<h3 id="claim-heartbeat">Ручной claim с heartbeat<a class="headerlink" href="#claim-heartbeat" title="Permanent link">&para;</a></h3>
+<p>Для долгой обработки heartbeat нужно вызывать периодически, примерно раз в
+<code>lease_ttl / 3</code>. <code>WorkerPool</code> делает это автоматически.</p>
+<p>"""Ручной claim, heartbeat и ACK без сетевой обработки."""</p>
+<p>import asyncio
+from pathlib import Path
+from tempfile import TemporaryDirectory</p>
+<p>from browser_stealth.concurrency import Job, PersistentTaskQueue</p>
+<p>async def main() -&gt; None:
+    with TemporaryDirectory() as tmp_dir:
+        queue = PersistentTaskQueue(Path(tmp_dir) / "jobs.db")
+        processed: list[str] = []</p>
+<div class="language-text highlight"><pre><span></span><code>    def process(payload: dict[str, object]) -&gt; None:
+        processed.append(str(payload["url"]))
+
+    try:
+        await queue.enqueue(Job(payload={"url": "https://example.com"}, priority=10))
+        claim = await queue.claim()
+        if claim is None:
+            return
+        try:
+            if not await queue.heartbeat(claim):
+                return
+            process(claim.job.payload)
+            if not await queue.ack(claim):
+                return
+        except Exception as exc:
+            await queue.nack(claim, str(exc))
+
+        assert processed == ["https://example.com"]
+        assert await queue.size() == 0
+    finally:
+        await queue.close()
+</code></pre></div>
+<p>asyncio.run(main())</p>
+<p>При отмене обработчика используйте <code>release</code>, чтобы не расходовать попытку.
+Не вызывайте <code>ack</code> повторно после успешного завершения: CAS отклонит устаревший
+токен.</p>
+<h2 id="2">2. Бэкенды очередей<a class="headerlink" href="#2" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Очередь</th>
+<th>Хранение</th>
+<th>Особенности</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>InMemoryTaskQueue(name="default")</code></td>
+<td>память</td>
+<td>Приоритеты, lease/recovery и TTL dedup; состояние теряется при перезапуске</td>
+</tr>
+<tr>
+<td><code>PersistentTaskQueue(db_path="scraping_queue.db")</code></td>
+<td>SQLite</td>
+<td>WAL, атомарный claim/CAS, миграция старой схемы до <code>user_version=2</code></td>
+</tr>
+<tr>
+<td><code>RedisTaskQueue(redis_url=..., queue_name="scraping_queue")</code></td>
+<td>Redis</td>
+<td>Атомарные Lua-скрипты, canonical HASH и ZSET-индексы, подходит для нескольких consumers</td>
+</tr>
+</tbody>
+</table>
+<p>SQLite использует стандартную библиотеку <code>sqlite3</code>; синхронные операции
+выполняются через <code>asyncio.to_thread</code>. Старые таблицы <code>tasks</code> и <code>seen</code> при
+миграции сохраняются: <code>processing</code> возвращается в <code>pending</code>, <code>failed</code> — в
+<code>dead</code>.</p>
+<p>Для Redis установите optional extra:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>uv<span class="w"> </span>add<span class="w"> </span><span class="s2">"browser-stealth[redis]"</span>
+</span></code></pre></div>
+<p>Все ключи одной очереди находятся в одном Redis Cluster hash tag. Время lease
+и retry берётся из Redis <code>TIME</code>. Live-тесты не входят в unit suite и запускаются
+только при явно указанном адресе:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>uv<span class="w"> </span>run<span class="w"> </span>pytest<span class="w"> </span>tests/integration<span class="w"> </span>-q<span class="w"> </span>--redis-url<span class="w"> </span>redis://127.0.0.1:6379/0
+</span></code></pre></div>
+<h3 id="api-scrapingtask">Старый API ScrapingTask<a class="headerlink" href="#api-scrapingtask" title="Permanent link">&para;</a></h3>
+<p>Старые методы сохранены через адаптеры над claim API:</p>
+<p>"""Совместимый legacy-API очереди без сетевой обработки."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth.concurrency import InMemoryTaskQueue, ScrapingTask</p>
+<p>async def main() -&gt; None:
+    queue = InMemoryTaskQueue()
+    await queue.push(ScrapingTask(url="https://example.com/1", priority=10))
+    task = await queue.pop()
+    if task is not None:
+        await queue.complete(task)
+    assert await queue.size() == 0</p>
+<p>asyncio.run(main())</p>
+<p>Адаптер регистрирует lease-токен в возвращённом <code>ScrapingTask</code>. Неизвестный или
+устаревший токен не изменяет задачу. Legacy <code>pop()</code> сам не запускает heartbeat;
+для долгой обработки используйте <code>WorkerPool</code> или новый <code>JobQueue</code> API.</p>
+<h2 id="3">3. Пул воркеров<a class="headerlink" href="#3" title="Permanent link">&para;</a></h2>
+<p><code>WorkerPool</code> забирает задания через <code>claim</code>, запускает heartbeat, вызывает
+sync/async-обработчик и выполняет ACK/NACK/release. Ошибки повторяются с
+ограниченным экспоненциальным backoff и джиттером.</p>
+<p>"""Обработка заданий WorkerPool без сети и браузера."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth.concurrency import (
+    DomainRateLimiter,
+    InMemoryTaskQueue,
+    Job,
+    WorkerPool,
+)</p>
+<p>async def main() -&gt; None:
+    queue = InMemoryTaskQueue()
+    processed: list[str] = []</p>
+<div class="language-text highlight"><pre><span></span><code>async def handle(task: Job[str]) -&gt; None:
+    processed.append(task.payload)
+
+await queue.enqueue(Job(payload="first"))
+await queue.enqueue(Job(payload="second"))
+pool = WorkerPool(
+    queue=queue,
+    handler=handle,
+    limiter=DomainRateLimiter(default_delay=0.0),
+    max_workers=2,
+    retry_backoff=0.0,
+)
+await pool.run_until_complete()
+
+assert sorted(processed) == ["first", "second"]
+assert pool.completed_count == 2
+assert pool.failed_count == 0
+</code></pre></div>
+<p>asyncio.run(main())</p>
+<p>Для generic <code>Job</code> handler получает <code>Job</code>; для legacy <code>ScrapingTask</code> получает
+<code>ScrapingTask</code>. <code>completed_count</code> увеличивается только при успешном ACK,
+<code>failed_count</code> — при принятом NACK.</p>
+<p>Sync handler выполняется через <code>asyncio.to_thread</code>. Отмена asyncio-task не
+останавливает уже запущенный поток: lease будет освобождён, но внешняя работа
+может продолжиться. Это ещё одна причина требовать идемпотентность.</p>
+<h2 id="4">4. Пул браузерных процессов<a class="headerlink" href="#4" title="Permanent link">&para;</a></h2>
+<p><code>BrowserProcessPool</code> — супервизор тяжёлых воркеров: по одному на ключ, с
+LRU-вытеснением свободных воркеров и интеграцией с <code>IdleBrowserReaper</code>.</p>
+<p>"""Пул браузеров nodriver с user_data_dir по имени профиля."""</p>
+<p>import asyncio
+from pathlib import Path
+from tempfile import TemporaryDirectory</p>
+<p>from browser_stealth import launch_nodriver
+from browser_stealth.concurrency import BrowserProcessPool</p>
+<p>async def close_browser(browser: object) -&gt; None:
+    """Останавливает браузер перед освобождением слота пула."""
+    await browser.stop()</p>
+<p>async def use_profile(profile: str) -&gt; None:
+    """Открывает отдельный браузер для профиля."""
+    async with TemporaryDirectory() as tmp_dir:
+        pool = BrowserProcessPool(
+            worker_factory=lambda name: launch_nodriver(
+                user_data_dir=Path(tmp_dir) / name,
+                headless=False,
+            ),
+            worker_closer=close_browser,
+            max_parallel_workers=2,
+            max_waiting=32,
+            acquire_timeout=None,
+            idle_timeout_seconds=120,
+            scale_to_zero_seconds=300,
+        )
+        try:
+            async with pool.get_worker_lock(profile):
+                browser = await pool.get_or_create_worker(profile)
+                page = await browser.get("data:text/html,<title>Worker</title>")
+                print(await page.evaluate("document.title"))
+        finally:
+            await pool.close_all()</p>
+<p>asyncio.run(use_profile("profile-a"))</p>
+<p>Инвариант <code>живые + создаваемые + закрываемые &lt;= max_parallel_workers</code>
+соблюдается reservation слота до вызова фабрики. Параллельные запросы одного
+ключа коалесцируются в одну фабрику. Занятый воркер не возвращается второму
+потребителю и не вытесняется LRU.</p>
+<p>По умолчанию допускается 32 ожидающих запроса. Следующий получает
+<code>BulkheadLimitExceeded</code>; <code>max_waiting</code> настраивается, а <code>acquire_timeout</code>
+ограничивает время ожидания. Отмена waiter не отменяет общую фабрику.
+<code>close_all()</code> закрывает только свободные процессы; занятые остаются живыми до
+явного <code>close_worker()</code>.</p>
+<h2 id="5">5. Пул сессионных вкладок<a class="headerlink" href="#5" title="Permanent link">&para;</a></h2>
+<p><code>SessionTabPool</code> удерживает вкладки по <code>session_id</code> с TTL и LRU-вытеснением:</p>
+<p>"""Пулу вкладок передаётся асинхронная фабрика открытой вкладки."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth.concurrency import SessionTabPool</p>
+<p>async def open_tab() -&gt; object:
+    """Замените заглушку вызовом browser.get() или context.new_page()."""
+    return object()</p>
+<p>async def main() -&gt; None:
+    tabs = SessionTabPool(max_tabs=5, session_ttl_seconds=600)
+    try:
+        tab = await tabs.get_or_create_tab("session-1", factory=open_tab)
+        print(tab is not None)
+    finally:
+        await tabs.close_session("session-1")</p>
+<p>asyncio.run(main())</p>
+<p>Метод <code>is_tab_alive</code> проверяет отзывчивость вкладки, <code>close_all_sessions</code> —
+закрывает всё при завершении.</p>
+<h2 id="6">6. Ограничитель частоты<a class="headerlink" href="#6" title="Permanent link">&para;</a></h2>
+<p><code>DomainRateLimiter</code> ограничивает частоту и параллельность по домену:</p>
+<p>"""Ограничение частоты без выполнения сетевого запроса."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth.concurrency import DomainRateLimiter</p>
+<p>async def process_page() -&gt; None:
+    """Локальная заглушка вместо HTTP-запроса."""</p>
+<p>async def main() -&gt; None:
+    limiter = DomainRateLimiter(
+        default_delay=0.0,
+        domain_rules={"*.wikipedia.org": 0.0},
+        max_domain_concurrency={"example.com": 2},
+    )
+    url = "https://example.com/page"
+    await limiter.acquire(url)
+    try:
+        await process_page()
+    finally:
+        limiter.release(url)</p>
+<p>asyncio.run(main())</p>
+<p>Semaphore освобождается только после успешного <code>acquire</code>; отмена во время
+ожидания не увеличивает capacity следующих запросов.</p>
+<h2 id="7-reaper">7. Reaper простоя<a class="headerlink" href="#7-reaper" title="Permanent link">&para;</a></h2>
+<p><code>IdleBrowserReaper</code> в фоне закрывает лишние воркеры после <code>idle_timeout_seconds</code>
+и все воркеры после <code>scale_to_zero_seconds</code>. Используется внутри
+<code>BrowserProcessPool</code>, но может подключаться отдельно:</p>
+<p>"""Проверка одной итерации reaper на локальных идентификаторах воркеров."""</p>
+<p>import asyncio
+import time</p>
+<p>from browser_stealth.concurrency import IdleBrowserReaper, IdleReaperConfig</p>
+<p>async def main() -&gt; None:
+    workers = ["profile-a"]</p>
+<div class="language-text highlight"><pre><span></span><code>async def close_browser(profile: str) -&gt; None:
+    workers.remove(profile)
+
+async with IdleBrowserReaper(
+    close_worker_fn=close_browser,
+    is_worker_busy_fn=lambda profile: False,
+    get_active_workers_fn=lambda: list(workers),
+    get_last_used_fn=lambda profile: time.time() - 3600.0,
+    config=IdleReaperConfig(
+        idle_timeout_seconds=1.0,
+        scale_to_zero_seconds=2.0,
+        check_interval_seconds=60.0,
+    ),
+) as reaper:
+    assert await reaper.reap() == 1
+
+assert workers == []
+</code></pre></div>
+<p>asyncio.run(main())</p>
+<p><code>QueueMetricsCollector</code> собирает размер очереди, активных воркеров и длительность
+обработки, если <code>enable_metrics=True</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  К началу
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.code.copy", "navigation.tabs", "navigation.top", "navigation.expand", "search.suggest", "search.highlight"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "\u0421\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u043e \u0432 \u0431\u0443\u0444\u0435\u0440", "clipboard.copy": "\u041a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0432 \u0431\u0443\u0444\u0435\u0440", "search.result.more.one": "\u0415\u0449\u0451 1 \u043d\u0430 \u044d\u0442\u043e\u0439 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0435", "search.result.more.other": "\u0415\u0449\u0451 # \u043d\u0430 \u044d\u0442\u043e\u0439 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0435", "search.result.none": "\u0421\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e", "search.result.one": "\u041d\u0430\u0439\u0434\u0435\u043d\u043e 1 \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0435", "search.result.other": "\u041d\u0430\u0439\u0434\u0435\u043d\u043e \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439: #", "search.result.placeholder": "\u041d\u0430\u0447\u043d\u0438\u0442\u0435 \u043f\u0435\u0447\u0430\u0442\u0430\u0442\u044c \u0434\u043b\u044f \u043f\u043e\u0438\u0441\u043a\u0430", "search.result.term.missing": "\u041e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442", "select.version": "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0432\u0435\u0440\u0441\u0438\u044e"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      
+    
+  </body>
+</html>
