@@ -319,7 +319,8 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 | Имя | Описание |
 |---|---|
-| `BiDiClient` | Stateful WebSocket-клиент: один клиент работает максимум с одной привязанной сессией |
+| `BiDiClient` | Stateful WebSocket-клиент: один клиент работает максимум с одной привязанной сессией; предоставляет домены `session`, `browsing_context`, `script` и шину `events` |
+| `BiDiTransport`, `BiDiTransportFactory` | Протокол и фабрика асинхронного транспорта для `BiDiClient` |
 | `BiDiSession` | Высокоуровневый lifecycle, контексты, навигация, JavaScript и preload scripts |
 | `bidi_session` | Асинхронный контекстный менеджер `BiDiSession` |
 | `extract_bidi_url` | Извлечение и проверка BiDi URL из строки или Selenium WebDriver |
@@ -338,7 +339,7 @@ Read-only инспекция страницы для ИИ-агентов и от
 
 ### Lifecycle
 
-`BiDiClient` различает состояния `new`, `connecting`, `connected`, `ready`, `closing` и `closed`. В `connected` клиент непривязан: команды, требующие сессии, блокируются, а штатный сценарий — `session.status()` и `session_new()`. В `ready` доступны остальные обёртки. Повторный `session.new()` на привязанном клиенте запрещён. `session.end()` снимает привязку и переводит клиент в `closing`; закрытый клиент нельзя переподключить.
+`BiDiClient` различает состояния `new`, `connecting`, `connected`, `ready`, `closing` и `closed`. В `connected` клиент непривязан: команды, требующие сессии, блокируются, а штатный сценарий — `client.session.status()` и `client.session.new()`. В `ready` доступны остальные команды доменов `session`, `browsing_context` и `script`. Повторный `session.new()` на привязанном клиенте запрещён. `session.end()` снимает привязку и переводит клиент в `closing`; закрытый клиент нельзя переподключить.
 
 `BiDiSession(endpoint_or_driver, *, auto_create_session=False)` и `bidi_session(...)` имеют тот же параметр режима:
 

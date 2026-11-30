@@ -71,7 +71,7 @@ W3C WebDriver BiDi связывает сессию с WebSocket одним из 
 | `closing` | Выполняется `session.end` либо закрытие транспорта |
 | `closed` | Клиент закрыт; повторный `connect()` запрещён |
 
-В состоянии `connected` команды, требующие сессии, отклоняются с `BiDiSessionError`. Штатный сценарий — `session.status()` и затем `session_new()`. Повторный `session.new()` на привязанном WebSocket также запрещён. В состоянии `ready` доступны обёртки `session`, `browsingContext` и `script`.
+В состоянии `connected` команды, требующие сессии, отклоняются с `BiDiSessionError`. Штатный сценарий — `session.status()` и затем `session.new()`. Повторный `session.new()` на привязанном WebSocket также запрещён. В состоянии `ready` доступны доменные фасады `client.session`, `client.browsing_context` и `client.script`.
 
 Дополнительные гарантии:
 
@@ -114,7 +114,7 @@ Endpoint `/session` можно использовать для создания 
 
 --8<-- "examples/bidi_preassociated_session.py"
 
-Важно: `BiDiClient.close()` сам не отправляет `session.end`, даже если клиент создал сессию через `session_new()`. Для owned lifecycle используйте `BiDiSession` либо явно вызовите `session_end()` перед закрытием клиента.
+Важно: `BiDiClient.close()` сам не отправляет `session.end`, даже если клиент создал сессию через `session.new()`. Для owned lifecycle используйте `BiDiSession` либо явно вызовите `client.session.end()` перед закрытием клиента.
 
 ## Низкоуровневый `BiDiClient`
 
@@ -141,23 +141,25 @@ Endpoint `/session` можно использовать для создания 
 
 `active_context_id` выбирается из первого контекста верхнего уровня. `new_tab()` создаёт контекст и делает его активным. Если активного контекста нет, `navigate()` пытается получить дерево, а при его отсутствии создаёт вкладку. `evaluate()` без контекста выбрасывает `BiDiError`.
 
-### Обёртки `BiDiClient`
+### Доменные фасады `BiDiClient`
 
-| Метод | Фактическая сигнатура |
+В `BiDiClient` команды сгруппированы по доменам спецификации (`client.session`, `client.browsing_context`, `client.script`), а транспорт подключается через абстракцию `BiDiTransport` (можно передать собственный `transport_factory` в `BiDiClient(ws_url, transport_factory=...)`):
+
+| Домен и метод | Фактическая сигнатура |
 |---|---|
-| `session_status()` | `async session_status(timeout: float = 30.0) -> dict[str, object]` |
-| `session_new()` | `async session_new(capabilities: dict[str, object] \| None = None, timeout: float = 30.0) -> dict[str, object]` |
-| `session_end()` | `async session_end(timeout: float = 5.0) -> dict[str, object]` |
-| `session_subscribe()` | `async session_subscribe(events: list[str], contexts: list[str] \| None = None, timeout: float = 30.0) -> dict[str, object]` |
-| `session_unsubscribe()` | `async session_unsubscribe(events: list[str], contexts: list[str] \| None = None, timeout: float = 30.0) -> dict[str, object]` |
-| `browsing_context_get_tree()` | `async browsing_context_get_tree(max_depth: int \| None = None, root: str \| None = None, timeout: float = 30.0) -> list[dict[str, object]]` |
-| `browsing_context_navigate()` | `async browsing_context_navigate(context: str, url: str, wait: str = "complete", timeout: float = 30.0) -> dict[str, object]` |
-| `browsing_context_create()` | `async browsing_context_create(type: str = "tab", reference_context: str \| None = None, timeout: float = 30.0) -> dict[str, object]` |
-| `browsing_context_close()` | `async browsing_context_close(context: str, timeout: float = 30.0) -> dict[str, object]` |
-| `script_evaluate()` | `async script_evaluate(expression: str, target: dict[str, object], await_promise: bool = True, result_ownership: str = "none", timeout: float = 30.0) -> dict[str, object]` |
-| `script_call_function()` | `async script_call_function(function_declaration: str, target: dict[str, object], arguments: list[dict[str, object]] \| None = None, await_promise: bool = True, result_ownership: str = "none", timeout: float = 30.0) -> dict[str, object]` |
-| `script_add_preload_script()` | `async script_add_preload_script(function_declaration: str, arguments: list[dict[str, object]] \| None = None, contexts: list[str] \| None = None, sandbox: str \| None = None, timeout: float = 30.0) -> str` |
-| `script_remove_preload_script()` | `async script_remove_preload_script(script: str, timeout: float = 30.0) -> dict[str, object]` |
+| `session.status()` | `async status(timeout: float = 30.0) -> dict[str, object]` |
+| `session.new()` | `async new(capabilities: dict[str, object] \| None = None, timeout: float = 30.0) -> dict[str, object]` |
+| `session.end()` | `async end(timeout: float = 5.0) -> dict[str, object]` |
+| `session.subscribe()` | `async subscribe(events: list[str], contexts: list[str] \| None = None, timeout: float = 30.0) -> dict[str, object]` |
+| `session.unsubscribe()` | `async unsubscribe(events: list[str], contexts: list[str] \| None = None, timeout: float = 30.0) -> dict[str, object]` |
+| `browsing_context.get_tree()` | `async get_tree(max_depth: int \| None = None, root: str \| None = None, timeout: float = 30.0) -> list[dict[str, object]]` |
+| `browsing_context.navigate()` | `async navigate(context: str, url: str, wait: str = "complete", timeout: float = 30.0) -> dict[str, object]` |
+| `browsing_context.create()` | `async create(type: str = "tab", reference_context: str \| None = None, timeout: float = 30.0) -> dict[str, object]` |
+| `browsing_context.close()` | `async close(context: str, timeout: float = 30.0) -> dict[str, object]` |
+| `script.evaluate()` | `async evaluate(expression: str, target: dict[str, object], await_promise: bool = True, result_ownership: str = "none", timeout: float = 30.0) -> dict[str, object]` |
+| `script.call_function()` | `async call_function(function_declaration: str, target: dict[str, object], arguments: list[dict[str, object]] \| None = None, await_promise: bool = True, result_ownership: str = "none", timeout: float = 30.0) -> dict[str, object]` |
+| `script.add_preload_script()` | `async add_preload_script(function_declaration: str, arguments: list[dict[str, object]] \| None = None, contexts: list[str] \| None = None, sandbox: str \| None = None, timeout: float = 30.0) -> str` |
+| `script.remove_preload_script()` | `async remove_preload_script(script: str, timeout: float = 30.0) -> dict[str, object]` |
 
 ## События
 
@@ -165,7 +167,7 @@ Endpoint `/session` можно использовать для создания 
 
 --8<-- "examples/bidi_events.py"
 
-`on(event_name, handler)` и `remove_listener(event_name, handler)` управляют локальными обработчиками. Они не заменяют BiDi-подписку `session.subscribe`/`session.unsubscribe`.
+`client.events.on(event_name, handler)` и `client.events.off(event_name, handler)` управляют локальными обработчиками. Они не заменяют BiDi-подписку `session.subscribe()`/`session.unsubscribe()`.
 
 ## Антидетект через preload script
 
