@@ -46,6 +46,7 @@ __all__ = [
     "_is_connection_closed",
     "_is_nodriver",
     "_is_playwright",
+    "_resolve_async_element_box_and_coordinates",
     "_resolve_async_element_coordinates",
     "_run_with_timeout",
     "_safe_get_async_url",
@@ -249,8 +250,20 @@ def _generate_scroll_points(
     return points
 
 
-async def _resolve_async_element_coordinates(page: Any, selector: str) -> tuple[int, int]:
-    """Определяет координаты клика внутри элемента для Playwright или nodriver."""
+def _coords_and_bounds_from_rect(
+    bx: float, by: float, bw: float, bh: float
+) -> tuple[tuple[int, int], tuple[float, float, float, float] | None]:
+    """Вычисляет случайную внутреннюю точку и bounds прямоугольника элемента."""
+    cx = int(bx + bw * random.uniform(0.3, 0.7))
+    cy = int(by + bh * random.uniform(0.3, 0.7))
+    bounds = (bx, by, bx + bw, by + bh) if bw > 0.0 and bh > 0.0 else None
+    return (cx, cy), bounds
+
+
+async def _resolve_async_element_box_and_coordinates(
+    page: Any, selector: str
+) -> tuple[tuple[int, int], tuple[float, float, float, float] | None]:
+    """Определяет координаты клика и bounds элемента для Playwright или nodriver."""
     if _is_nodriver(page):
         _ensure_nodriver()
         # 1. Сначала пробуем получить точные экранные координаты через JS getBoundingClientRect()
@@ -276,10 +289,7 @@ async def _resolve_async_element_coordinates(page: Any, selector: str) -> tuple[
                     by = float(box_dict.get("y", 0.0))
                     bw = float(box_dict.get("width", 0.0))
                     bh = float(box_dict.get("height", 0.0))
-                    return (
-                        int(bx + bw * random.uniform(0.3, 0.7)),
-                        int(by + bh * random.uniform(0.3, 0.7)),
-                    )
+                    return _coords_and_bounds_from_rect(bx, by, bw, bh)
             except Exception:
                 pass
 
@@ -288,30 +298,37 @@ async def _resolve_async_element_coordinates(page: Any, selector: str) -> tuple[
             elem = await page.find(selector)
             box = await elem.get_position() if hasattr(elem, "get_position") else None
             if box:
-                return (
-                    int(box.x + box.width * random.uniform(0.3, 0.7)),
-                    int(box.y + box.height * random.uniform(0.3, 0.7)),
+                return _coords_and_bounds_from_rect(
+                    float(box.x), float(box.y), float(box.width), float(box.height)
                 )
         except Exception:
             pass
 
-        return (100, 100)
+        return (100, 100), None
     elif _is_playwright(page):
         _ensure_playwright()
         elem = await page.query_selector(selector) if hasattr(page, "query_selector") else None
         if elem is not None:
             box = await elem.bounding_box()
             if box:
-                return (
-                    int(box["x"] + box["width"] * random.uniform(0.3, 0.7)),
-                    int(box["y"] + box["height"] * random.uniform(0.3, 0.7)),
+                return _coords_and_bounds_from_rect(
+                    float(box["x"]),
+                    float(box["y"]),
+                    float(box["width"]),
+                    float(box["height"]),
                 )
-        return (100, 100)
+        return (100, 100), None
     else:
         raise ValueError(
             f"Не удалось определить тип переданного объекта: {type(page)}. "
             "Убедитесь, что передан объект Playwright (Page) или nodriver (Tab/Element)."
         )
+
+
+async def _resolve_async_element_coordinates(page: Any, selector: str) -> tuple[int, int]:
+    """Определяет координаты клика внутри элемента для Playwright или nodriver."""
+    coords, _ = await _resolve_async_element_box_and_coordinates(page, selector)
+    return coords
 
 
 def click(

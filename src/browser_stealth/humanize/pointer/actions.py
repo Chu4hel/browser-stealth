@@ -14,7 +14,7 @@ from .._actions_helpers import (
     _generate_scroll_points,
     _is_nodriver,
     _is_playwright,
-    _resolve_async_element_coordinates,
+    _resolve_async_element_box_and_coordinates,
     _run_with_timeout,
     _safe_get_async_url,
     async_human_sleep,
@@ -459,11 +459,16 @@ async def async_click(
         if hit_test and not expected_selector.strip():
             raise ValueError("Для hit_test=True необходимо указать CSS-селектор selector.")
 
+        effective_bounds = bounds
         if target_x is None or target_y is None:
             if selector is None:
                 raise ValueError("Необходимо указать координаты (x, y) или CSS-селектор selector.")
 
-            target_x, target_y = await _resolve_async_element_coordinates(page, selector)
+            (target_x, target_y), resolved_bounds = await _resolve_async_element_box_and_coordinates(
+                page, selector
+            )
+            if effective_bounds is None:
+                effective_bounds = resolved_bounds
 
         # 1. Плавное перемещение к цели
         await async_move_mouse(
@@ -472,7 +477,7 @@ async def async_click(
             y=target_y,
             start=start,
             algorithm=algorithm,
-            bounds=bounds,
+            bounds=effective_bounds,
         )
 
         # 2. Пауза перед нажатием
