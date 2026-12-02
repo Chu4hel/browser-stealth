@@ -5,6 +5,7 @@ from __future__ import annotations
 from .chromium_cpp import (
     build_fingerprint_chromium_args,
     discover_fingerprint_chromium_executable,
+    install_fingerprint_chromium,
     seed_to_chromium_int,
 )
 from .models import (
@@ -27,5 +28,6 @@ __all__ = [
     "WebGLFingerprint",
     "build_fingerprint_chromium_args",
     "discover_fingerprint_chromium_executable",
+    "install_fingerprint_chromium",
     "seed_to_chromium_int",
 ]

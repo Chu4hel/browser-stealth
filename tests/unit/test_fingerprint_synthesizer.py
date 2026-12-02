@@ -479,3 +479,101 @@ def test_chromium_cpp_args_and_discovery(tmp_path: Path) -> None:
     fake_exe.write_bytes(b"")
     found = discover_fingerprint_chromium_executable(extra_search_dirs=[tmp_path])
     assert found == str(fake_exe.resolve())
+
+
+def test_install_fingerprint_chromium_downloads_and_extracts(
+    tmp_path: Path,
+    mocker: MockerFixture,
+) -> None:
+    """Проверяет скачивание и распаковку последнего релиза fingerprint-chromium."""
+    import io
+    import sys
+    import tarfile
+    import zipfile
+
+    from browser_stealth.fingerprint import install_fingerprint_chromium
+
+    target_dir = tmp_path / "browsers" / "fingerprint-chromium"
+    is_win = sys.platform.startswith("win")
+    asset_name = (
+        "ungoogled-chromium_150.0.7871.186-1.1_windows_x64.zip"
+        if is_win
+        else "ungoogled-chromium-150.0.7871.186-1-x86_64_linux.tar.xz"
+    )
+    exe_name = "chrome.exe" if is_win else "chrome"
+
+    archive_buf = io.BytesIO()
+    if is_win:
+        with zipfile.ZipFile(archive_buf, "w") as zf:
+            zf.writestr(f"ungoogled-chromium/{exe_name}", b"MZ_FAKE_CHROME")
+    else:
+        with tarfile.open(fileobj=archive_buf, mode="w:xz") as tf:
+            data = b"ELF_FAKE_CHROME"
+            info = tarfile.TarInfo(name=f"ungoogled-chromium/{exe_name}")
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+    archive_bytes = archive_buf.getvalue()
+
+    release_json = json.dumps({
+        "tag_name": "150.0.7871.186",
+        "assets": [
+            {
+                "name": asset_name,
+                "browser_download_url": f"https://example.invalid/{asset_name}",
+            }
+        ],
+    }).encode("utf-8")
+
+    api_resp = MagicMock()
+    api_resp.read.return_value = release_json
+    api_ctx = MagicMock()
+    api_ctx.__enter__.return_value = api_resp
+
+    dl_resp = MagicMock()
+    dl_resp.headers = {"Content-Length": str(len(archive_bytes))}
+    dl_resp.read.side_effect = [archive_bytes, b""]
+    dl_ctx = MagicMock()
+    dl_ctx.__enter__.return_value = dl_resp
+
+    urlopen_mock = mocker.patch(
+        "browser_stealth.fingerprint.chromium_cpp.urllib.request.urlopen",
+        side_effect=[api_ctx, dl_ctx],
+    )
+    if not is_win:
+        mocker.patch("browser_stealth.fingerprint.chromium_cpp.platform.machine", return_value="x86_64")
+
+    progress_events: list[tuple[int, int | None, str]] = []
+    installed_exe = install_fingerprint_chromium(
+        target_dir=target_dir,
+        progress_callback=lambda d, t, msg: progress_events.append((d, t, msg)),
+    )
+
+    assert Path(installed_exe).is_file()
+    assert Path(installed_exe).name == exe_name
+    assert urlopen_mock.call_count == 2
+    assert any("150.0.7871.186" in msg for _, _, msg in progress_events)
+
+    # Повторный вызов без force=True возвращает уже установленный бинарник без сети
+    second_exe = install_fingerprint_chromium(target_dir=target_dir)
+    assert second_exe == installed_exe
+    assert urlopen_mock.call_count == 2
+
+
+def test_install_fingerprint_chromium_rejects_path_traversal(
+    tmp_path: Path,
+    mocker: MockerFixture,
+) -> None:
+    """Проверяет защиту от path traversal при распаковке архива."""
+    import io
+    import zipfile
+
+    from browser_stealth.fingerprint.chromium_cpp import _safe_extract_zip
+
+    bad_zip = tmp_path / "bad.zip"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("../escape.txt", b"evil")
+    bad_zip.write_bytes(buf.getvalue())
+
+    with pytest.raises(RuntimeError, match="Небезопасный путь"):
+        _safe_extract_zip(bad_zip, tmp_path / "out")

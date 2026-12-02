@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 import hashlib
+import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import sys
+import tarfile
+import tempfile
+import urllib.request
+import zipfile
 
 from browser_stealth.logging import get_logger
 
@@ -194,3 +200,196 @@ def discover_fingerprint_chromium_executable(
         return which_match
 
     return None
+
+
+_GITHUB_LATEST_RELEASE_URL = (
+    "https://api.github.com/repos/adryfish/fingerprint-chromium/releases/latest"
+)
+
+
+def _find_exe_in_dir(base_dir: Path) -> str | None:
+    """Ищет исполняемый файл Chromium непосредственно в папке или на 1 уровень глубже."""
+    if not base_dir.exists():
+        return None
+    for exe_name in _EXECUTABLE_NAMES:
+        direct = base_dir / exe_name
+        if direct.is_file():
+            return str(direct.resolve())
+        try:
+            for child in base_dir.iterdir():
+                if child.is_dir():
+                    nested = child / exe_name
+                    if nested.is_file():
+                        return str(nested.resolve())
+        except OSError:
+            continue
+    return None
+
+
+def _select_release_asset(assets: list[dict[str, object]]) -> tuple[str, str]:
+    """Выбирает подходящий архив релиза adryfish/fingerprint-chromium для текущей ОС."""
+    machine = platform.machine().lower()
+    if sys.platform.startswith("win"):
+        suffixes = ("_windows_x64.zip", "windows_x64.zip")
+    elif sys.platform.startswith("linux"):
+        if machine in ("x86_64", "amd64"):
+            suffixes = ("x86_64_linux.tar.xz", "linux.tar.xz")
+        else:
+            raise RuntimeError(
+                f"Автоустановка fingerprint-chromium не поддерживается для архитектуры {machine} на Linux."
+            )
+    else:
+        raise RuntimeError(
+            f"Автоустановка fingerprint-chromium не поддерживается для платформы {sys.platform}."
+        )
+
+    for asset in assets:
+        name = str(asset.get("name") or "")
+        url = str(asset.get("browser_download_url") or "")
+        if url and any(name.endswith(sfx) for sfx in suffixes):
+            return name, url
+
+    raise RuntimeError(
+        f"В последнем релизе adryfish/fingerprint-chromium не найден архив для {sys.platform} ({machine})."
+    )
+
+
+def _safe_extract_zip(archive_path: Path, dest_dir: Path) -> None:
+    """Безопасно распаковывает zip-архив с защитой от path traversal."""
+    dest_resolved = dest_dir.resolve()
+    with zipfile.ZipFile(archive_path, "r") as zf:
+        for member in zf.infolist():
+            member_path = (dest_resolved / member.filename).resolve()
+            if not str(member_path).startswith(str(dest_resolved)):
+                raise RuntimeError(f"Небезопасный путь в архиве: {member.filename}")
+        zf.extractall(dest_resolved)
+
+
+def _safe_extract_tar_xz(archive_path: Path, dest_dir: Path) -> None:
+    """Безопасно распаковывает tar.xz-архив с защитой от path traversal."""
+    dest_resolved = dest_dir.resolve()
+    with tarfile.open(archive_path, "r:xz") as tf:
+        for member in tf.getmembers():
+            member_path = (dest_resolved / member.name).resolve()
+            if not str(member_path).startswith(str(dest_resolved)):
+                raise RuntimeError(f"Небезопасный путь в архиве: {member.name}")
+        tf.extractall(dest_resolved)
+
+
+def install_fingerprint_chromium(
+    target_dir: str | Path | None = None,
+    *,
+    force: bool = False,
+    progress_callback: Callable[[int, int | None, str], None] | None = None,
+    timeout: float = 60.0,
+) -> str:
+    """Скачивает и устанавливает последний релиз adryfish/fingerprint-chromium.
+
+    Args:
+        target_dir: Целевая директория установки (по умолчанию ``./browsers/fingerprint-chromium``).
+        force: Переустановить сборку, даже если бинарник уже найден в target_dir.
+        progress_callback: Колбэк прогресса ``(downloaded_bytes, total_bytes, status)``.
+        timeout: Таймаут сетевых операций в секундах.
+
+    Returns:
+        Абсолютный путь к установленному исполняемому файлу Chromium.
+
+    Raises:
+        RuntimeError: Если платформа не поддерживается, релиз недоступен или распаковка не удалась.
+    """
+    dest_dir = (
+        Path(target_dir).expanduser()
+        if target_dir is not None
+        else Path.cwd() / "browsers" / "fingerprint-chromium"
+    )
+
+    if not force:
+        existing = _find_exe_in_dir(dest_dir)
+        if existing:
+            logger.info("fingerprint-chromium уже установлен: %s", existing)
+            if progress_callback:
+                progress_callback(1, 1, f"Уже установлен: {existing}")
+            return existing
+
+    if progress_callback:
+        progress_callback(0, None, "Запрос метаданных последнего релиза GitHub...")
+
+    req = urllib.request.Request(
+        _GITHUB_LATEST_RELEASE_URL,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "browser-stealth-installer/1.0",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        release_data = json.loads(resp.read().decode("utf-8"))
+
+    tag_name = str(release_data.get("tag_name") or "latest")
+    assets = release_data.get("assets") or []
+    if not isinstance(assets, list):
+        raise RuntimeError("Некорректный формат assets в ответе GitHub Releases API.")
+
+    asset_name, download_url = _select_release_asset(assets)
+    logger.info("Выбран релиз fingerprint-chromium %s (%s)", tag_name, asset_name)
+
+    with tempfile.TemporaryDirectory(prefix="fp_chromium_") as tmp_dir:
+        tmp_archive = Path(tmp_dir) / asset_name
+        dl_req = urllib.request.Request(
+            download_url,
+            headers={"User-Agent": "browser-stealth-installer/1.0"},
+        )
+        with urllib.request.urlopen(dl_req, timeout=timeout) as dl_resp:  # noqa: S310
+            total_header = dl_resp.headers.get("Content-Length")
+            total_bytes = int(total_header) if total_header and total_header.isdigit() else None
+            downloaded = 0
+            chunk_size = 256 * 1024
+            if progress_callback:
+                progress_callback(0, total_bytes, f"Скачивание {asset_name} ({tag_name})...")
+            with tmp_archive.open("wb") as out_f:
+                while True:
+                    chunk = dl_resp.read(chunk_size)
+                    if not chunk:
+                        break
+                    out_f.write(chunk)
+                    downloaded += len(chunk)
+                    if progress_callback:
+                        progress_callback(
+                            downloaded,
+                            total_bytes,
+                            f"Скачивание {asset_name}...",
+                        )
+
+        if progress_callback:
+            progress_callback(
+                downloaded,
+                total_bytes or downloaded,
+                f"Распаковка {asset_name}...",
+            )
+
+        if force and dest_dir.exists():
+            shutil.rmtree(dest_dir, ignore_errors=True)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+
+        if asset_name.endswith(".zip"):
+            _safe_extract_zip(tmp_archive, dest_dir)
+        elif asset_name.endswith(".tar.xz"):
+            _safe_extract_tar_xz(tmp_archive, dest_dir)
+        else:
+            raise RuntimeError(f"Неподдерживаемый формат архива: {asset_name}")
+
+    exe_path = _find_exe_in_dir(dest_dir)
+    if not exe_path:
+        raise RuntimeError(
+            f"Архив {asset_name} распакован в {dest_dir}, но исполняемый файл Chromium не найден."
+        )
+
+    if not sys.platform.startswith("win"):
+        try:
+            os.chmod(exe_path, 0o755)
+        except OSError:
+            pass
+
+    if progress_callback:
+        progress_callback(1, 1, f"Установлен fingerprint-chromium {tag_name}")
+    logger.info("Установлен fingerprint-chromium %s: %s", tag_name, exe_path)
+    return exe_path
