@@ -387,3 +387,49 @@ def test_explicit_browserforge_does_not_fallback(mocker: MockerFixture) -> None:
         synthesizer.synthesize("seed")
 
     procedural_synthesize.assert_not_called()
+
+
+def test_procedural_uses_centralized_chrome_version_range() -> None:
+    """ProceduralProvider использует актуальный диапазон DEFAULT_CHROME_MIN_MAJOR..MAX_MAJOR."""
+    import re
+    from browser_stealth.fingerprint._chrome_versions import (
+        DEFAULT_CHROME_MAX_MAJOR,
+        DEFAULT_CHROME_MIN_MAJOR,
+        replace_chrome_version,
+    )
+
+    fp = FingerprintSynthesizer(mode="procedural").synthesize(seed="chrome_version_check")
+    match = re.search(r"Chrome/(\d+)\.", fp.user_agent)
+    assert match is not None
+    major = int(match.group(1))
+    assert DEFAULT_CHROME_MIN_MAJOR <= major <= DEFAULT_CHROME_MAX_MAJOR
+
+    updated = replace_chrome_version(fp.user_agent, "160.0.0.0")
+    assert "Chrome/160.0.0.0" in updated
+
+
+def test_update_chrome_versions_script_parses_release(mocker: MockerFixture) -> None:
+    """Проверяет парсинг ответа Chromium Dash и генерацию _chrome_versions.py."""
+    import importlib.util
+    from pathlib import Path
+
+    script_path = Path(__file__).resolve().parents[2] / "scripts" / "update_chrome_versions.py"
+    spec = importlib.util.spec_from_file_location("update_chrome_versions", script_path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    fake_resp = MagicMock()
+    fake_resp.read.return_value = b'[{"version": "159.0.8154.34"}, {"version": "158.0.8127.108"}]'
+    fake_ctx = MagicMock()
+    fake_ctx.__enter__.return_value = fake_resp
+    mocker.patch("urllib.request.urlopen", return_value=fake_ctx)
+
+    major, full_ver = mod.fetch_latest_chrome_release()
+    assert major == 159
+    assert full_ver == "159.0.8154.34"
+
+    rendered = mod.render_chrome_versions_module(major=159, full_version="159.0.8154.34", window=4)
+    assert "DEFAULT_CHROME_MAJOR: int = 159" in rendered
+    assert "DEFAULT_CHROME_MIN_MAJOR: int = 155" in rendered
+    assert 'DEFAULT_CHROME_FULL_VERSION: str = "159.0.8154.34"' in rendered
