@@ -61,6 +61,91 @@ def get_client_hints(user_agent: str | None = None) -> dict[str, Any]:
     }
 
 
+_PLATFORM_DEFAULTS: dict[str, tuple[str, str, str]] = {
+    # platform -> (cdp_navigator_platform, platform_version, architecture)
+    "Windows": ("Win32", "15.0.0", "x86"),
+    "macOS": ("MacIntel", "14.5.0", "arm"),
+    "Linux": ("Linux x86_64", "6.5.0", "x86"),
+    "Android": ("Linux armv8l", "14.0.0", "arm"),
+    "iOS": ("iPhone", "17.0.0", "arm"),
+}
+
+
+def _build_user_agent_metadata_payload(
+    user_agent: str,
+    client_hints: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Формирует платформу и CDP UserAgentMetadata, согласованные с User-Agent.
+
+    Передача userAgentMetadata обязательна для того, чтобы Chromium не отключал
+    HTTP-заголовки Client Hints (Sec-Ch-Ua*) при вызове setUserAgentOverride.
+
+    Args:
+        user_agent: Строка User-Agent.
+        client_hints: Опциональные переопределения Client Hints.
+
+    Returns:
+        Кортеж `(cdp_platform, metadata_dict)` в camelCase-формате CDP.
+    """
+    hints = get_client_hints(user_agent)
+    if client_hints:
+        for key in ("platform", "mobile", "brands"):
+            if key in client_hints and client_hints[key] is not None:
+                hints[key] = client_hints[key]
+
+    platform = str(hints.get("platform", "Windows"))
+    mobile = bool(hints.get("mobile", False))
+    brands = list(hints.get("brands") or [])
+
+    full_match = re.search(r"Chrome/(\d+\.\d+\.\d+\.\d+)", user_agent)
+    if full_match:
+        full_version = full_match.group(1)
+    else:
+        major_match = re.search(r"Chrome/(\d+)", user_agent)
+        major = major_match.group(1) if major_match else "120"
+        full_version = f"{major}.0.0.0"
+
+    full_version_list = [
+        {
+            "brand": str(item["brand"]),
+            "version": (
+                full_version
+                if "chrom" in str(item["brand"]).lower()
+                else (
+                    str(item["version"])
+                    if "." in str(item["version"])
+                    else f"{item['version']}.0.0.0"
+                )
+            ),
+        }
+        for item in brands
+        if isinstance(item, dict) and "brand" in item and "version" in item
+    ]
+    normalized_brands = [
+        {"brand": str(item["brand"]), "version": str(item["version"])}
+        for item in brands
+        if isinstance(item, dict) and "brand" in item and "version" in item
+    ]
+
+    cdp_platform, platform_version, architecture = _PLATFORM_DEFAULTS.get(
+        platform, ("Win32", "15.0.0", "x86")
+    )
+    metadata: dict[str, Any] = {
+        "platform": platform,
+        "platformVersion": platform_version,
+        "architecture": architecture,
+        "model": "",
+        "mobile": mobile,
+        "brands": normalized_brands,
+        "fullVersionList": full_version_list,
+        "fullVersion": full_version,
+        "bitness": "64",
+        "wow64": False,
+        "formFactors": ["Mobile"] if mobile else ["Desktop"],
+    }
+    return cdp_platform, metadata
+
+
 ANTIDETECT_JS_SCRIPT = _get_antidetect_js(
     DEFAULT_WEBGL_VENDOR,
     DEFAULT_WEBGL_RENDERER,
@@ -225,7 +310,17 @@ def apply_antidetect_selenium(
     if hasattr(driver, "execute_cdp_cmd"):
         driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": script})
         if user_agent:
-            driver.execute_cdp_cmd("Emulation.setUserAgentOverride", {"userAgent": user_agent})
+            cdp_platform, ua_meta_dict = _build_user_agent_metadata_payload(
+                user_agent, client_hints
+            )
+            driver.execute_cdp_cmd(
+                "Emulation.setUserAgentOverride",
+                {
+                    "userAgent": user_agent,
+                    "platform": cdp_platform,
+                    "userAgentMetadata": ua_meta_dict,
+                },
+            )
         if config is not None and config.screen_width and config.screen_height:
             try:
                 driver.execute_cdp_cmd(
@@ -306,7 +401,39 @@ async def apply_antidetect_nodriver(
     # 1. Переопределение User-Agent через CDP Emulation для синхронизации с Client Hints и HTTP заголовками
     if user_agent:
         try:
-            await tab.send(emulation.set_user_agent_override(user_agent=user_agent))
+            cdp_platform, ua_meta_dict = _build_user_agent_metadata_payload(
+                user_agent, client_hints
+            )
+            ua_metadata = emulation.UserAgentMetadata(
+                platform=ua_meta_dict["platform"],
+                platform_version=ua_meta_dict["platformVersion"],
+                architecture=ua_meta_dict["architecture"],
+                model=ua_meta_dict["model"],
+                mobile=ua_meta_dict["mobile"],
+                brands=[
+                    emulation.UserAgentBrandVersion(
+                        brand=b["brand"], version=b["version"]
+                    )
+                    for b in ua_meta_dict["brands"]
+                ],
+                full_version_list=[
+                    emulation.UserAgentBrandVersion(
+                        brand=b["brand"], version=b["version"]
+                    )
+                    for b in ua_meta_dict["fullVersionList"]
+                ],
+                full_version=ua_meta_dict["fullVersion"],
+                bitness=ua_meta_dict["bitness"],
+                wow64=ua_meta_dict["wow64"],
+                form_factors=ua_meta_dict["formFactors"],
+            )
+            await tab.send(
+                emulation.set_user_agent_override(
+                    user_agent=user_agent,
+                    platform=cdp_platform,
+                    user_agent_metadata=ua_metadata,
+                )
+            )
         except Exception:
             if strict:
                 raise
