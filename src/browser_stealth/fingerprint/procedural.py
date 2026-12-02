@@ -5,6 +5,11 @@ from __future__ import annotations
 import hashlib
 import random
 
+from ._chrome_versions import (
+    DEFAULT_CHROME_MAX_MAJOR,
+    DEFAULT_CHROME_MIN_MAJOR,
+)
+
 from .database import (
     ALL_TIERS,
     AUDIO_INPUTS_EN,
@@ -210,7 +215,7 @@ class ProceduralSynthesizer:
         fonts = sorted(rng.sample(font_pool, fonts_count))
 
         # 7. User-Agent и Client Hints
-        chrome_major = rng.randint(124, 131)
+        chrome_major = rng.randint(DEFAULT_CHROME_MIN_MAJOR, DEFAULT_CHROME_MAX_MAJOR)
         chrome_patch = rng.randint(100, 999)
         chrome_ver = f"{chrome_major}.0.{chrome_patch}.0"
 

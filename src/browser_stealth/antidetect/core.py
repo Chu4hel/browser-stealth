@@ -7,6 +7,10 @@ import sys
 from typing import Any
 
 from browser_stealth.exceptions import OptionalDependencyError
+from browser_stealth.fingerprint._chrome_versions import (
+    DEFAULT_CHROME_MAJOR,
+    DEFAULT_CHROME_VERSION,
+)
 
 from .config import AntidetectConfig
 from .scripts import (
@@ -29,7 +33,7 @@ def get_client_hints(user_agent: str | None = None) -> dict[str, Any]:
     """
     ua = user_agent or (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        f"(KHTML, like Gecko) Chrome/{DEFAULT_CHROME_VERSION} Safari/537.36"
     )
 
     platform = "Windows"
@@ -46,7 +50,7 @@ def get_client_hints(user_agent: str | None = None) -> dict[str, Any]:
 
     # Извлечение версии Chrome
     chrome_match = re.search(r"Chrome/(\d+)", ua)
-    chrome_version = chrome_match.group(1) if chrome_match else "120"
+    chrome_version = chrome_match.group(1) if chrome_match else str(DEFAULT_CHROME_MAJOR)
 
     brands = [
         {"brand": "Not_A Brand", "version": "8"},

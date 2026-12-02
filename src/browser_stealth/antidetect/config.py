@@ -9,6 +9,11 @@ if TYPE_CHECKING:
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from browser_stealth.fingerprint._chrome_versions import (
+    DEFAULT_CHROME_MAJOR,
+    DEFAULT_CHROME_VERSION,
+)
+
 from .scripts import (
     DEFAULT_DEVICE_MEMORY,
     DEFAULT_HARDWARE_CONCURRENCY,
@@ -232,7 +237,7 @@ class AntidetectConfig(BaseModel):
             dpr = 2.625
             ua = (
                 "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+                f"(KHTML, like Gecko) Chrome/{DEFAULT_CHROME_VERSION} Mobile Safari/537.36"
             )
             vendor = "ARM"
             renderer = "Mali-G710"
@@ -241,7 +246,7 @@ class AntidetectConfig(BaseModel):
             dpr = 3.0
             ua = (
                 "Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+                f"(KHTML, like Gecko) Chrome/{DEFAULT_CHROME_VERSION} Mobile Safari/537.36"
             )
             vendor = "Qualcomm"
             renderer = "Adreno (TM) 750"
@@ -250,7 +255,7 @@ class AntidetectConfig(BaseModel):
             dpr = 2.625
             ua = (
                 f"Mozilla/5.0 (Linux; Android 14; {'Pixel 8' if device_lower == 'pixel_8' else device}) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+                f"AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{DEFAULT_CHROME_VERSION} Mobile Safari/537.36"
             )
             vendor = "ARM"
             renderer = "Mali-G715 Immortalis MC11"
@@ -259,8 +264,8 @@ class AntidetectConfig(BaseModel):
             "platform": "Android",
             "mobile": True,
             "brands": [
-                {"brand": "Chromium", "version": "128"},
-                {"brand": "Google Chrome", "version": "128"},
+                {"brand": "Chromium", "version": str(DEFAULT_CHROME_MAJOR)},
+                {"brand": "Google Chrome", "version": str(DEFAULT_CHROME_MAJOR)},
                 {"brand": "Not;A=Brand", "version": "24"},
             ],
         }
