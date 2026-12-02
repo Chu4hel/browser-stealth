@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from .chromium_cpp import (
+    build_fingerprint_chromium_args,
+    discover_fingerprint_chromium_executable,
+    seed_to_chromium_int,
+)
 from .models import (
     AudioFingerprint,
     FingerprintProfile,
@@ -20,4 +25,7 @@ __all__ = [
     "MediaDeviceItem",
     "ScreenFingerprint",
     "WebGLFingerprint",
+    "build_fingerprint_chromium_args",
+    "discover_fingerprint_chromium_executable",
+    "seed_to_chromium_int",
 ]
