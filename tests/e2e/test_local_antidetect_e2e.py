@@ -10,7 +10,11 @@ from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
-from browser_stealth.antidetect import apply_antidetect_playwright, apply_antidetect_selenium
+from browser_stealth.antidetect import (
+    apply_antidetect_nodriver,
+    apply_antidetect_playwright,
+    apply_antidetect_selenium,
+)
 from browser_stealth.antidetect.config import AntidetectConfig
 from browser_stealth.testing.server import LocalTestServer
 
@@ -185,3 +189,48 @@ def test_local_antidetect_selenium_e2e(
                 driver.quit()
             except Exception:
                 driver.service.stop()
+
+
+@pytest.mark.asyncio
+async def test_local_antidetect_nodriver_preserves_client_hints_headers_e2e(
+    local_test_server: LocalTestServer,
+    e2e_browser_args: list[str],
+) -> None:
+    """Регрессия: при переопределении User-Agent в nodriver браузер обязан отправлять Sec-Ch-Ua*."""
+    import asyncio
+    import nodriver as uc
+
+    page_url, _ = _serve_pages(local_test_server)
+    ua = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/136.0.7103.92 Safari/537.36"
+    )
+    config = AntidetectConfig.preset_aggressive(
+        hardware_concurrency=12,
+        device_memory=16,
+        session_seed="local-nodriver-client-hints-e2e",
+        user_agent=ua,
+    )
+
+    browser = await uc.start(headless=True, browser_args=list(e2e_browser_args))
+    try:
+        tab = browser.main_tab
+        await apply_antidetect_nodriver(tab, config=config, strict=True)
+        localhost_url = page_url.replace("127.0.0.1", "localhost")
+        await tab.get(localhost_url)
+        await asyncio.sleep(0.5)
+
+        matching = [req for req in local_test_server.requests_log if req.path == "/antidetect"]
+        assert matching, "Браузер nodriver не выполнил запрос к локальному серверу"
+        headers = {k.lower(): v for k, v in matching[-1].headers.items()}
+        assert headers.get("user-agent") == ua
+        sec_ch_ua = headers.get("sec-ch-ua", "")
+        assert sec_ch_ua, f"Заголовок Sec-Ch-Ua отсутствует. Полученные заголовки: {headers}"
+        assert "136" in sec_ch_ua
+        assert headers.get("sec-ch-ua-platform") == '"Windows"'
+        assert headers.get("sec-ch-ua-mobile") == "?0"
+    finally:
+        try:
+            browser.stop()
+        except Exception:
+            pass

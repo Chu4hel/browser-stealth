@@ -154,3 +154,69 @@ def test_tls_session_browser_session_bridge(
         assert last_req.path == "/sync/data"
         assert last_req.headers.get("User-Agent") == "Mozilla/5.0 E2E-SeleniumSync"
         assert "cf_clearance=sync_e2e_cf_token_123" in last_req.headers.get("Cookie", "")
+
+
+@pytest.mark.asyncio
+async def test_apply_antidetect_nodriver_sets_user_agent_metadata() -> None:
+    """Регрессия: setUserAgentOverride в nodriver обязан передавать userAgentMetadata, иначе Chromium режет Sec-Ch-Ua*."""
+    from browser_stealth.antidetect import apply_antidetect_nodriver
+
+    sent_commands: list[dict[str, object]] = []
+
+    async def fake_send(cmd: object) -> None:
+        sent_commands.append(next(cmd))  # type: ignore[arg-type]
+
+    mock_tab = MagicMock()
+    mock_tab.send = AsyncMock(side_effect=fake_send)
+    mock_tab.evaluate = AsyncMock(return_value=None)
+
+    ua = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/136.0.7103.92 Safari/537.36"
+    )
+    await apply_antidetect_nodriver(mock_tab, user_agent=ua)
+
+    ua_cmds = [c for c in sent_commands if c.get("method") == "Emulation.setUserAgentOverride"]
+    assert len(ua_cmds) == 1
+    params = ua_cmds[0]["params"]
+    assert isinstance(params, dict)
+    assert params["userAgent"] == ua
+    assert params["platform"] == "Win32"
+    metadata = params.get("userAgentMetadata")
+    assert isinstance(metadata, dict), "userAgentMetadata должен передаваться в setUserAgentOverride"
+    assert metadata["platform"] == "Windows"
+    assert metadata["mobile"] is False
+    assert metadata["fullVersion"] == "136.0.7103.92"
+    brands = metadata.get("brands") or []
+    assert any(b.get("brand") == "Chromium" and b.get("version") == "136" for b in brands)
+    full_list = metadata.get("fullVersionList") or []
+    assert any(
+        b.get("brand") == "Google Chrome" and b.get("version") == "136.0.7103.92"
+        for b in full_list
+    )
+
+
+def test_apply_antidetect_selenium_sets_user_agent_metadata() -> None:
+    """Регрессия: setUserAgentOverride в Selenium обязан передавать userAgentMetadata."""
+    from browser_stealth.antidetect import apply_antidetect_selenium
+
+    mock_driver = MagicMock()
+    ua = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/136.0.7103.92 Safari/537.36"
+    )
+    apply_antidetect_selenium(mock_driver, user_agent=ua)
+
+    cdp_calls = [
+        call.args for call in mock_driver.execute_cdp_cmd.call_args_list
+        if call.args and call.args[0] == "Emulation.setUserAgentOverride"
+    ]
+    assert len(cdp_calls) == 1
+    payload = cdp_calls[0][1]
+    assert payload["userAgent"] == ua
+    assert payload["platform"] == "Win32"
+    metadata = payload.get("userAgentMetadata")
+    assert isinstance(metadata, dict)
+    assert metadata["platform"] == "Windows"
+    assert metadata["fullVersion"] == "136.0.7103.92"
+    assert any(b["brand"] == "Chromium" and b["version"] == "136" for b in metadata["brands"])

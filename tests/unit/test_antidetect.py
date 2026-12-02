@@ -301,9 +301,11 @@ def test_antidetect_nodriver_device_metrics_override(mock_ensure: MagicMock) -> 
             device_scale_factor=1.25,
             mobile=False,
         )
-        mock_emulation.set_user_agent_override.assert_called_once_with(
-            user_agent="CustomTestUA/1.0"
-        )
+        mock_emulation.set_user_agent_override.assert_called_once()
+        ua_kwargs = mock_emulation.set_user_agent_override.call_args.kwargs
+        assert ua_kwargs["user_agent"] == "CustomTestUA/1.0"
+        assert ua_kwargs["platform"] == "Win32"
+        assert ua_kwargs["user_agent_metadata"] is not None
         tab.send.assert_any_call("mock_metrics_cmd")
         tab.send.assert_any_call("mock_ua_cmd")
         tab.send.assert_any_call("mock_page_cmd")
@@ -335,10 +337,15 @@ def test_antidetect_selenium_device_metrics_override() -> None:
             "mobile": False,
         },
     )
-    driver.execute_cdp_cmd.assert_any_call(
-        "Emulation.setUserAgentOverride",
-        {"userAgent": "SeleniumUA/2.0"},
-    )
+    ua_calls = [
+        call.args[1]
+        for call in driver.execute_cdp_cmd.call_args_list
+        if call.args and call.args[0] == "Emulation.setUserAgentOverride"
+    ]
+    assert len(ua_calls) == 1
+    assert ua_calls[0]["userAgent"] == "SeleniumUA/2.0"
+    assert ua_calls[0]["platform"] == "Win32"
+    assert isinstance(ua_calls[0].get("userAgentMetadata"), dict)
 
 
 def test_antidetect_media_devices_emulation() -> None:
