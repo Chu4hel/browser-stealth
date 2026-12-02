@@ -14,6 +14,33 @@ DEFAULT_WEBGL_RENDERER = "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5
 DEFAULT_HARDWARE_CONCURRENCY = 8
 DEFAULT_DEVICE_MEMORY = 8
 
+_JS_MINIMAL_CORE_PART = """(function() {{
+    const makeNative = (fn, name) => {{
+        try {{
+            if (name) {{
+                Object.defineProperty(fn, 'name', {{
+                    value: name,
+                    configurable: true,
+                    writable: false,
+                    enumerable: false
+                }});
+            }}
+        }} catch (e) {{}}
+        return fn;
+    }};
+    const webdriverGetter = () => undefined;
+
+    const sessionSeed = {seed_js};
+    let seedNum = 0;
+    for (let i = 0; i < sessionSeed.length; i++) {{
+        seedNum = ((seedNum << 5) - seedNum + sessionSeed.charCodeAt(i)) & 0xffffffff;
+    }}
+    const pseudoRandom = (offset) => {{
+        const x = Math.sin(seedNum + offset) * 10000;
+        return x - Math.floor(x);
+    }};
+"""
+
 
 def _get_antidetect_js(
     webgl_vendor: str = DEFAULT_WEBGL_VENDOR,
@@ -98,7 +125,8 @@ def _get_antidetect_js(
         worker_ua_block = ""
         main_ua_block = ""
 
-    return (_JS_CORE_PART + _JS_SURFACE_PART).format(
+    core_part = _JS_MINIMAL_CORE_PART if stealth_minimal else _JS_CORE_PART
+    return (core_part + _JS_SURFACE_PART).format(
         concurrency_js=concurrency_js,
         devices_js=devices_js,
         dpr_js=dpr_js,

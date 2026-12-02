@@ -148,9 +148,16 @@ def import_selenium_profile(
     if user_agent and callable(execute_cdp_cmd):
         user_agent_error = None
         try:
+            from browser_stealth.antidetect.core import _build_user_agent_metadata_payload
+
+            cdp_platform, ua_meta_dict = _build_user_agent_metadata_payload(user_agent)
             execute_cdp_cmd(
                 "Network.setUserAgentOverride",
-                {"userAgent": user_agent},
+                {
+                    "userAgent": user_agent,
+                    "platform": cdp_platform,
+                    "userAgentMetadata": ua_meta_dict,
+                },
             )
         except Exception as exc:
             user_agent_error = _safe_profile_error(profile, exc)

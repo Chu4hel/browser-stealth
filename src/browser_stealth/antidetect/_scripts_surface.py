@@ -192,22 +192,24 @@ _JS_SURFACE_PART = """    // 1. Скрытие и очистка navigator.webdr
     }} catch (e) {{}}
 
     // 7. Защита от извлечения прототипов через скрытый iframe (Cross-realm prototype inspection)
-    try {{
-        const originalCreateElement = Document.prototype.createElement;
-        Document.prototype.createElement = makeNative(function createElement(tagName, options) {{
-            const element = originalCreateElement.apply(this, arguments);
-            if (element && typeof tagName === 'string' && tagName.toLowerCase() === 'iframe') {{
-                element.addEventListener('load', function() {{
-                    try {{
-                        if (element.contentWindow) {{
-                            patchSubWindow(element.contentWindow);
-                        }}
-                    }} catch (err) {{}}
-                }});
-            }}
-            return element;
-        }}, 'createElement');
-    }} catch (e) {{}}
+    if (!isMinimal) {{
+        try {{
+            const originalCreateElement = Document.prototype.createElement;
+            Document.prototype.createElement = makeNative(function createElement(tagName, options) {{
+                const element = originalCreateElement.apply(this, arguments);
+                if (element && typeof tagName === 'string' && tagName.toLowerCase() === 'iframe') {{
+                    element.addEventListener('load', function() {{
+                        try {{
+                            if (element.contentWindow) {{
+                                patchSubWindow(element.contentWindow);
+                            }}
+                        }} catch (err) {{}}
+                    }});
+                }}
+                return element;
+            }}, 'createElement');
+        }} catch (e) {{}}
+    }}
 
     // 8. Эмуляция Client Hints (navigator.userAgentData) при наличии hints
     const clientHintsData = {hints_js};

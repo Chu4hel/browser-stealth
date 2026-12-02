@@ -33,18 +33,33 @@ COUNTRY_GEO_MAP: dict[str, dict[str, Any]] = {
 """Справочник сопоставления ISO-кодов стран с IANA-часовыми поясами и локалями."""
 
 
-def infer_proxy_geo(proxy: ProxyConfig) -> dict[str, str]:
+def infer_proxy_geo(
+    proxy: ProxyConfig,
+    *,
+    allow_default_fallback: bool = True,
+) -> dict[str, str | None]:
     """Определяет страну, часовой пояс и локаль прокси-сервера.
 
     Args:
         proxy: Экземпляр ProxyConfig.
+        allow_default_fallback: Если True, при отсутствии страны используется fallback 'US'.
 
     Returns:
         Словарь с ключами 'country', 'timezone', 'locale'.
     """
-    country = (
-        proxy.country or proxy.metadata.get("country") or proxy.metadata.get("country_code") or "US"
-    ).upper()
+    raw_country = (
+        proxy.country or proxy.metadata.get("country") or proxy.metadata.get("country_code")
+    )
+    if not raw_country and not allow_default_fallback:
+        explicit_tz = proxy.timezone or proxy.metadata.get("timezone") or proxy.metadata.get("time_zone")
+        explicit_loc = proxy.locale or proxy.metadata.get("locale")
+        return {
+            "country": None,
+            "timezone": str(explicit_tz) if explicit_tz else None,
+            "locale": str(explicit_loc) if explicit_loc else None,
+        }
+
+    country = (raw_country or "US").upper()
 
     geo_data = COUNTRY_GEO_MAP.get(country, COUNTRY_GEO_MAP["US"])
 
@@ -67,24 +82,28 @@ def infer_proxy_geo(proxy: ProxyConfig) -> dict[str, str]:
 def align_proxy_with_antidetect(
     proxy: ProxyConfig,
     config: AntidetectConfig,
+    *,
+    allow_default_fallback: bool = True,
 ) -> AntidetectConfig:
     """Выравнивает параметры часового пояса и локали AntidetectConfig в соответствии с прокси.
 
     Args:
         proxy: Конфигурация используемого прокси.
         config: Целевая конфигурация антидетекта.
+        allow_default_fallback: Если False, при неизвестной стране прокси таймзона/локаль
+            не переопределяются дефолтом 'US'.
 
     Returns:
         Сконфигурированный экземпляр AntidetectConfig с непротиворечивыми таймзоной и локалью.
     """
-    geo = infer_proxy_geo(proxy)
+    geo = infer_proxy_geo(proxy, allow_default_fallback=allow_default_fallback)
 
     # Устанавливаем таймзону прокси, если в конфигурации она не была задана явно
-    if not config.timezone:
+    if geo["timezone"] and not config.timezone:
         config.timezone = geo["timezone"]
 
     # Синхронизируем локаль, если она оставалась дефолтной или не была изменена пользователем
-    if config.locale == "en-US" and geo["locale"] != "en-US":
+    if geo["locale"] and config.locale == "en-US" and geo["locale"] != "en-US":
         config.locale = geo["locale"]
 
     return config
