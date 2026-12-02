@@ -220,3 +220,56 @@ def test_apply_antidetect_selenium_sets_user_agent_metadata() -> None:
     assert metadata["platform"] == "Windows"
     assert metadata["fullVersion"] == "136.0.7103.92"
     assert any(b["brand"] == "Chromium" and b["version"] == "136" for b in metadata["brands"])
+
+
+def test_antidetect_stealth_minimal_skips_core_hooks() -> None:
+    """В stealth_minimal=True отключаются агрессивные core-хуки (toString Proxy, Worker, iframe)."""
+    js = _get_antidetect_js(
+        hardware_concurrency=10,
+        device_memory=16,
+        stealth_minimal=True,
+        session_seed="minimal-check",
+    )
+    assert "patchedToString" not in js
+    assert "PatchedWorker" not in js
+    assert "HTMLIFrameElement" not in js
+    assert "hardwareConcurrency" in js
+    assert "deviceMemory" in js
+    assert "10" in js
+    assert "16" in js
+
+
+@pytest.mark.asyncio
+async def test_profile_adapters_set_user_agent_metadata() -> None:
+    """Регрессия: адаптеры профилей nodriver и selenium передают userAgentMetadata."""
+    from browser_stealth.profiles.adapters.nodriver import import_nodriver_profile
+    from browser_stealth.profiles.adapters.selenium import import_selenium_profile
+    from browser_stealth.profiles.models import BrowserProfile, HeaderData
+
+    ua = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+    )
+    profile = BrowserProfile(headers=HeaderData(user_agent=ua))
+
+    mock_tab = MagicMock()
+    mock_tab.send = AsyncMock()
+    await import_nodriver_profile(mock_tab, profile)
+    ua_calls_nd = [
+        c.args for c in mock_tab.send.call_args_list
+        if c.args and c.args[0] == "Network.setUserAgentOverride"
+    ]
+    assert len(ua_calls_nd) == 1
+    assert ua_calls_nd[0][1]["userAgent"] == ua
+    assert ua_calls_nd[0][1]["platform"] == "Win32"
+    assert isinstance(ua_calls_nd[0][1].get("userAgentMetadata"), dict)
+
+    mock_driver = MagicMock()
+    import_selenium_profile(mock_driver, profile)
+    ua_calls_sel = [
+        c.args for c in mock_driver.execute_cdp_cmd.call_args_list
+        if c.args and c.args[0] == "Network.setUserAgentOverride"
+    ]
+    assert len(ua_calls_sel) == 1
+    assert ua_calls_sel[0][1]["userAgent"] == ua
+    assert isinstance(ua_calls_sel[0][1].get("userAgentMetadata"), dict)

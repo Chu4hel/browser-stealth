@@ -433,3 +433,49 @@ def test_update_chrome_versions_script_parses_release(mocker: MockerFixture) -> 
     assert "DEFAULT_CHROME_MAJOR: int = 159" in rendered
     assert "DEFAULT_CHROME_MIN_MAJOR: int = 155" in rendered
     assert 'DEFAULT_CHROME_FULL_VERSION: str = "159.0.8154.34"' in rendered
+
+
+def test_chromium_cpp_args_and_discovery(tmp_path: Path) -> None:
+    """Проверяет генерацию флагов fingerprint-chromium и автопоиск бинарника."""
+    import sys
+
+    from browser_stealth.fingerprint import (
+        build_fingerprint_chromium_args,
+        discover_fingerprint_chromium_executable,
+        seed_to_chromium_int,
+    )
+
+    s1 = seed_to_chromium_int("gem2")
+    s2 = seed_to_chromium_int("gem2")
+    s3 = seed_to_chromium_int("default")
+    assert s1 == s2
+    assert s1 > 0
+    assert s1 != s3
+
+    args = build_fingerprint_chromium_args(
+        "gem2",
+        platform="windows",
+        brand="Chrome",
+        brand_version="148.0.7778.215",
+        hardware_concurrency=8,
+        timezone="Europe/Berlin",
+        locale="de-DE",
+        languages=["de-DE", "en-US"],
+        disable_spoofing=["font"],
+    )
+    assert f"--fingerprint={s1}" in args
+    assert "--fingerprint-platform=windows" in args
+    assert "--fingerprint-brand=Chrome" in args
+    assert "--fingerprint-brand-version=148.0.7778.215" in args
+    assert "--fingerprint-hardware-concurrency=8" in args
+    assert "--timezone=Europe/Berlin" in args
+    assert "--lang=de-DE" in args
+    assert "--accept-lang=de-DE,en-US" in args
+    assert "--disable-spoofing=font" in args
+
+    fp_dir = tmp_path / "browsers" / "fingerprint-chromium"
+    fp_dir.mkdir(parents=True)
+    fake_exe = fp_dir / ("chrome.exe" if sys.platform.startswith("win") else "chrome")
+    fake_exe.write_bytes(b"")
+    found = discover_fingerprint_chromium_executable(extra_search_dirs=[tmp_path])
+    assert found == str(fake_exe.resolve())

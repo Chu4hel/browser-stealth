@@ -83,3 +83,13 @@ def test_align_proxy_preserves_user_explicit_timezone() -> None:
     aligned = align_proxy_with_antidetect(proxy, custom_cfg)
     assert aligned.timezone == "Asia/Vladivostok"
     assert aligned.locale == "ru-RU"
+
+
+def test_align_proxy_without_default_fallback_keeps_timezone_none() -> None:
+    """При allow_default_fallback=False и неизвестной стране не подставляется America/New_York."""
+    proxy = ProxyConfig(host="1.2.3.4", port=8080, country=None)
+    cfg = AntidetectConfig(timezone=None, locale="en-US")
+
+    aligned = align_proxy_with_antidetect(proxy, cfg, allow_default_fallback=False)
+    assert aligned.timezone is None
+    assert aligned.locale == "en-US"
