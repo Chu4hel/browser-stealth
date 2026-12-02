@@ -577,3 +577,29 @@ def test_install_fingerprint_chromium_rejects_path_traversal(
 
     with pytest.raises(RuntimeError, match="Небезопасный путь"):
         _safe_extract_zip(bad_zip, tmp_path / "out")
+
+
+def test_install_fingerprint_chromium_defaults_to_device_dir_and_reuses_discovered(
+    tmp_path: Path,
+    mocker: MockerFixture,
+) -> None:
+    """Проверяет общий каталог по умолчанию и переиспользование уже найденного на устройстве бинарника."""
+    from browser_stealth.fingerprint import (
+        get_default_fingerprint_chromium_dir,
+        install_fingerprint_chromium,
+    )
+
+    default_dir = get_default_fingerprint_chromium_dir()
+    assert default_dir.name == "fingerprint-chromium"
+
+    fake_device_exe = tmp_path / "chrome.exe"
+    fake_device_exe.write_bytes(b"")
+    mocker.patch(
+        "browser_stealth.fingerprint.chromium_cpp.discover_fingerprint_chromium_executable",
+        return_value=str(fake_device_exe),
+    )
+    urlopen_mock = mocker.patch("browser_stealth.fingerprint.chromium_cpp.urllib.request.urlopen")
+
+    result = install_fingerprint_chromium()
+    assert result == str(fake_device_exe)
+    assert urlopen_mock.call_count == 0

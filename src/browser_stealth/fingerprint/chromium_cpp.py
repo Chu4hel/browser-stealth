@@ -276,6 +276,26 @@ def _safe_extract_tar_xz(archive_path: Path, dest_dir: Path) -> None:
         tf.extractall(dest_resolved)
 
 
+def get_default_fingerprint_chromium_dir() -> Path:
+    """Возвращает общий каталог установки fingerprint-chromium на уровне пользователя/устройства.
+
+    Returns:
+        Путь вида ``%LOCALAPPDATA%/fingerprint-chromium`` на Windows или
+        ``~/.local/share/fingerprint-chromium`` на POSIX.
+    """
+    if sys.platform.startswith("win"):
+        local_appdata = Path(
+            os.environ.get("LOCALAPPDATA", "")  # chutils: ignore[ChutilsIntegrationRule]
+            or (Path.home() / "AppData" / "Local")
+        )
+        return local_appdata / "fingerprint-chromium"
+    xdg_data = Path(
+        os.environ.get("XDG_DATA_HOME", "")  # chutils: ignore[ChutilsIntegrationRule]
+        or (Path.home() / ".local" / "share")
+    )
+    return xdg_data / "fingerprint-chromium"
+
+
 def install_fingerprint_chromium(
     target_dir: str | Path | None = None,
     *,
@@ -286,8 +306,9 @@ def install_fingerprint_chromium(
     """Скачивает и устанавливает последний релиз adryfish/fingerprint-chromium.
 
     Args:
-        target_dir: Целевая директория установки (по умолчанию ``./browsers/fingerprint-chromium``).
-        force: Переустановить сборку, даже если бинарник уже найден в target_dir.
+        target_dir: Целевая директория установки (по умолчанию общий каталог устройства
+            ``%LOCALAPPDATA%/fingerprint-chromium`` или ``~/.local/share/fingerprint-chromium``).
+        force: Переустановить сборку, даже если бинарник уже найден.
         progress_callback: Колбэк прогресса ``(downloaded_bytes, total_bytes, status)``.
         timeout: Таймаут сетевых операций в секундах.
 
@@ -300,11 +321,15 @@ def install_fingerprint_chromium(
     dest_dir = (
         Path(target_dir).expanduser()
         if target_dir is not None
-        else Path.cwd() / "browsers" / "fingerprint-chromium"
+        else get_default_fingerprint_chromium_dir()
     )
 
     if not force:
-        existing = _find_exe_in_dir(dest_dir)
+        existing = (
+            _find_exe_in_dir(dest_dir)
+            if target_dir is not None
+            else discover_fingerprint_chromium_executable()
+        )
         if existing:
             logger.info("fingerprint-chromium уже установлен: %s", existing)
             if progress_callback:
