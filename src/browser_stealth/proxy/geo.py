@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import json
+import time
 from typing import TYPE_CHECKING, Any
+import urllib.request
+
+from browser_stealth.logging import get_logger
 
 if TYPE_CHECKING:
     from browser_stealth.antidetect.config import AntidetectConfig
     from browser_stealth.proxy.models import ProxyConfig
+
+logger = get_logger(__name__)
+
+_PROXY_GEO_CACHE: dict[tuple[str, int, str | None], tuple[float, dict[str, str | None]]] = {}
 
 COUNTRY_GEO_MAP: dict[str, dict[str, Any]] = {
     "US": {"timezone": "America/New_York", "locale": "en-US", "languages": ["en-US", "en"]},
@@ -107,3 +116,62 @@ def align_proxy_with_antidetect(
         config.locale = geo["locale"]
 
     return config
+
+
+def resolve_proxy_geo_online(
+    proxy: ProxyConfig,
+    *,
+    timeout: float = 3.0,
+    cache_ttl: float = 3600.0,
+) -> dict[str, str | None]:
+    """Определяет страну, часовой пояс и локаль прокси с онлайн-GeoIP и кэшированием.
+
+    Если страна или таймзона уже заданы в метаданных прокси, сетевой запрос не выполняется.
+
+    Args:
+        proxy: Конфигурация прокси.
+        timeout: Таймаут GeoIP-запроса в секундах.
+        cache_ttl: Время жизни записи в кэше (сек).
+
+    Returns:
+        Словарь с ключами ``country``, ``timezone``, ``locale``.
+    """
+    offline = infer_proxy_geo(proxy, allow_default_fallback=False)
+    if offline["timezone"] and offline["locale"]:
+        return offline
+
+    cache_key = (proxy.host, int(proxy.port), proxy.username)
+    now = time.monotonic()
+    cached = _PROXY_GEO_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < cache_ttl:
+        return dict(cached[1])
+
+    proxy_url = proxy.url if hasattr(proxy, "url") else None
+    if not proxy_url:
+        auth = f"{proxy.username}:{proxy.password}@" if proxy.username and proxy.password else ""
+        scheme = getattr(proxy, "scheme", None) or getattr(proxy, "protocol", "http")
+        proxy_url = f"{scheme}://{auth}{proxy.host}:{proxy.port}"
+
+    result = dict(offline)
+    try:
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})
+        )
+        req = urllib.request.Request(
+            "http://ip-api.com/json/?fields=status,countryCode,timezone",
+            headers={"User-Agent": "browser-stealth-geo/1.0"},
+        )
+        with opener.open(req, timeout=timeout) as resp:  # noqa: S310
+            payload = json.loads(resp.read().decode("utf-8"))
+        if payload.get("status") == "success":
+            cc = str(payload.get("countryCode") or "").upper() or None
+            tz = str(payload.get("timezone") or "") or None
+            geo_data = COUNTRY_GEO_MAP.get(cc, {}) if cc else {}
+            result["country"] = result["country"] or cc
+            result["timezone"] = result["timezone"] or tz or geo_data.get("timezone")
+            result["locale"] = result["locale"] or geo_data.get("locale")
+            _PROXY_GEO_CACHE[cache_key] = (now, dict(result))
+    except Exception as exc:
+        logger.debug("Онлайн GeoIP для прокси %s:%s не удался: %s", proxy.host, proxy.port, exc)
+
+    return result

@@ -93,3 +93,35 @@ def test_align_proxy_without_default_fallback_keeps_timezone_none() -> None:
     aligned = align_proxy_with_antidetect(proxy, cfg, allow_default_fallback=False)
     assert aligned.timezone is None
     assert aligned.locale == "en-US"
+
+
+def test_resolve_proxy_geo_online_caches_result(mocker) -> None:
+    """Проверяет онлайн-определение GeoIP прокси и кэширование повторных вызовов."""
+    import json
+    from unittest.mock import MagicMock
+
+    from browser_stealth.proxy.geo import _PROXY_GEO_CACHE, resolve_proxy_geo_online
+
+    _PROXY_GEO_CACHE.clear()
+    proxy = ProxyConfig(host="203.0.113.10", port=3071, country=None)
+
+    fake_resp = MagicMock()
+    fake_resp.read.return_value = json.dumps({
+        "status": "success",
+        "countryCode": "JP",
+        "timezone": "Asia/Tokyo",
+    }).encode("utf-8")
+    fake_ctx = MagicMock()
+    fake_ctx.__enter__.return_value = fake_resp
+
+    fake_opener = MagicMock()
+    fake_opener.open.return_value = fake_ctx
+    mocker.patch("browser_stealth.proxy.geo.urllib.request.build_opener", return_value=fake_opener)
+
+    res1 = resolve_proxy_geo_online(proxy)
+    assert res1 == {"country": "JP", "timezone": "Asia/Tokyo", "locale": "ja-JP"}
+    assert fake_opener.open.call_count == 1
+
+    res2 = resolve_proxy_geo_online(proxy)
+    assert res2 == res1
+    assert fake_opener.open.call_count == 1
