@@ -100,16 +100,20 @@ def test_resolve_proxy_geo_online_caches_result(mocker) -> None:
     import json
     from unittest.mock import MagicMock
 
-    from browser_stealth.proxy.geo import _PROXY_GEO_CACHE, resolve_proxy_geo_online
+    from browser_stealth.proxy.geo import (
+        _GEOIP_PROVIDERS,
+        _PROXY_GEO_CACHE,
+        resolve_proxy_geo_online,
+    )
 
     _PROXY_GEO_CACHE.clear()
     proxy = ProxyConfig(host="203.0.113.10", port=3071, country=None)
 
     fake_resp = MagicMock()
     fake_resp.read.return_value = json.dumps({
-        "status": "success",
-        "countryCode": "JP",
-        "timezone": "Asia/Tokyo",
+        "success": True,
+        "country_code": "JP",
+        "timezone": {"id": "Asia/Tokyo"},
     }).encode("utf-8")
     fake_ctx = MagicMock()
     fake_ctx.__enter__.return_value = fake_resp
@@ -120,8 +124,78 @@ def test_resolve_proxy_geo_online_caches_result(mocker) -> None:
 
     res1 = resolve_proxy_geo_online(proxy)
     assert res1 == {"country": "JP", "timezone": "Asia/Tokyo", "locale": "ja-JP"}
-    assert fake_opener.open.call_count == 1
+    assert fake_opener.open.call_count == len(_GEOIP_PROVIDERS)
 
     res2 = resolve_proxy_geo_online(proxy)
     assert res2 == res1
-    assert fake_opener.open.call_count == 1
+    assert fake_opener.open.call_count == len(_GEOIP_PROVIDERS)
+
+
+def test_resolve_proxy_geo_online_majority_vote_across_providers(mocker) -> None:
+    """Проверяет выбор страны большинством голосов при расхождении GeoIP-баз."""
+    import json
+    from unittest.mock import MagicMock
+
+    from browser_stealth.proxy.geo import _PROXY_GEO_CACHE, resolve_proxy_geo_online
+
+    _PROXY_GEO_CACHE.clear()
+    proxy = ProxyConfig(host="82.26.78.236", port=8080, country=None)
+
+    payloads = {
+        "ipwho.is": {"success": True, "country_code": "US", "timezone": {"id": "America/New_York"}},
+        "ipinfo.io": {"country": "US", "timezone": "America/New_York"},
+        "get.geojs.io": {"country_code": "JP", "timezone": "Asia/Tokyo"},
+        "free.freeipapi.com": {"countryCode": "JP"},
+        "api.country.is": {"country": "US"},
+    }
+
+    def fake_open(req, timeout=3.0):
+        url = req.full_url
+        for host, body in payloads.items():
+            if host in url:
+                resp = MagicMock()
+                resp.read.return_value = json.dumps(body).encode("utf-8")
+                ctx = MagicMock()
+                ctx.__enter__.return_value = resp
+                return ctx
+        raise TimeoutError("unexpected url")
+
+    fake_opener = MagicMock()
+    fake_opener.open.side_effect = fake_open
+    mocker.patch("browser_stealth.proxy.geo.urllib.request.build_opener", return_value=fake_opener)
+
+    res = resolve_proxy_geo_online(proxy)
+    assert res == {"country": "US", "timezone": "America/New_York", "locale": "en-US"}
+
+
+def test_resolve_proxy_geo_online_partial_failures_and_tie_priority(mocker) -> None:
+    """Проверяет устойчивость к отказам провайдеров и приоритет при равенстве голосов."""
+    import json
+    from unittest.mock import MagicMock
+
+    from browser_stealth.proxy.geo import _PROXY_GEO_CACHE, resolve_proxy_geo_online
+
+    _PROXY_GEO_CACHE.clear()
+    proxy = ProxyConfig(host="198.51.100.42", port=9000, country=None)
+
+    def fake_open(req, timeout=3.0):
+        url = req.full_url
+        if "ipwho.is" in url:
+            body = {"success": True, "country_code": "US", "timezone": {"id": "America/Chicago"}}
+        elif "get.geojs.io" in url:
+            body = {"country_code": "JP", "timezone": "Asia/Tokyo"}
+        else:
+            raise TimeoutError("provider timeout")
+
+        resp = MagicMock()
+        resp.read.return_value = json.dumps(body).encode("utf-8")
+        ctx = MagicMock()
+        ctx.__enter__.return_value = resp
+        return ctx
+
+    fake_opener = MagicMock()
+    fake_opener.open.side_effect = fake_open
+    mocker.patch("browser_stealth.proxy.geo.urllib.request.build_opener", return_value=fake_opener)
+
+    res = resolve_proxy_geo_online(proxy)
+    assert res == {"country": "US", "timezone": "America/Chicago", "locale": "en-US"}
