@@ -64,6 +64,7 @@
 | `wait_for_page_ready`, `PageReadyResult` | Ожидание готовности SPA-страницы (`readyState`, непустой `body`, селекторы, антибот-проверка) |
 | `dismiss_overlays`, `async_dismiss_overlays`, `OverlayPolicy`, `OverlayDismissResult` | Декларативное закрытие фоновых промо-диалогов и оверлеев с защитой целевых форм |
 | `solve_cf_turnstile` | Поиск и решение интерактивного чекбокса Cloudflare Turnstile |
+| `enable_auto_dialog_handler` | Автоматическая обработка нативных JS-диалогов (`alert`, `confirm`, `prompt`, `beforeunload`) в nodriver |
 
 ---
 
@@ -162,6 +163,8 @@
 | `SmartProxyResolver` | Активный анализатор протоколов (HTTP/SOCKS5) с дисковым кэшем |
 | `ProxyPool` | Пул адресов прокси со стратегиями ротации |
 | `AsyncProxyTunnel` | Локальный TCP-туннель для маршрутизации трафика |
+| `resolve_proxy_geo_online` | Кэшируемое онлайн GeoIP-определение страны и часового пояса прокси (параллельный опрос провайдеров) |
+| `align_proxy_with_antidetect` | Выравнивание `locale` и `timezone` в `AntidetectConfig` под географию прокси |
 
 ---
 
@@ -172,6 +175,11 @@
 | `FingerprintSynthesizer` | Процедурный генератор непротиворечивых аппаратных профилей; импорт из `browser_stealth.fingerprint` |
 | `FingerprintProfile` | Структурированная модель цифровой личности |
 | `BrowserForgeProvider` | Опциональный ML-провайдер; импорт только из `browser_stealth.fingerprint.external`, не из `browser_stealth.fingerprint` |
+| `seed_to_chromium_int` | Преобразование строкового/числового `seed` в положительный `int32` для `--fingerprint` |
+| `build_fingerprint_chromium_args` | Генерация CLI-аргументов запуска для нативной сборки `adryfish/fingerprint-chromium` |
+| `discover_fingerprint_chromium_executable` | Автопоиск бинарника `fingerprint-chromium` в системе, `FINGERPRINT_CHROMIUM_PATH` и стандартных каталогах |
+| `get_default_fingerprint_chromium_dir` | Путь к общему каталогу установки `fingerprint-chromium` на устройстве |
+| `install_fingerprint_chromium` | Автоустановка последнего релиза `adryfish/fingerprint-chromium` с GitHub Releases |
 
 ---
 

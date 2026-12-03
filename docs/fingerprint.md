@@ -41,3 +41,44 @@ pip install "browser-stealth[fingerprint]"
 --8<-- "examples/fingerprint_browserforge.py"
 
 Метод `generate()` принимает опциональный `seed` и возвращает `FingerprintProfile` — тот же формат, что у `FingerprintSynthesizer`, поэтому профиль сразу подходит для `to_antidetect_config()`.
+
+---
+
+## 4. Нативный C++ спуфинг (`fingerprint-chromium` / `chromium_cpp`)
+
+Классический JS monkey-patching (`Object.defineProperty`, обёртки вокруг `HTMLCanvasElement`, WebGL и `AudioContext`) может обнаруживаться строгими антифрод-системами: они проверяют консистентность нативных прототипов, рендеринг внутри Web Workers и соответствие системных характеристик движку. Когда сайты не доверяют синтетическому JS-отпечатку, используется патченная сборка `adryfish/fingerprint-chromium`, которая подменяет отпечаток на уровне C++ внутри самого Chromium.
+
+Модуль `browser_stealth.fingerprint.chromium_cpp` (реэкспортируется из `browser_stealth.fingerprint`) автоматизирует поиск, установку и передачу CLI-флагов этой сборки.
+
+### Автопоиск и автоустановка
+
+* `discover_fingerprint_chromium_executable(custom_path=..., extra_search_dirs=...)` ищет бинарник по приоритету:
+  1. Явный `custom_path` (файл или директория);
+  2. Переменная окружения `FINGERPRINT_CHROMIUM_PATH`;
+  3. Локальные каталоги (`./fingerprint-chromium`, `./browsers/fingerprint-chromium`, `./bin/fingerprint-chromium` и `extra_search_dirs`);
+  4. Общий каталог устройства (`get_default_fingerprint_chromium_dir()`: `%LOCALAPPDATA%/fingerprint-chromium` на Windows, `~/.local/share/fingerprint-chromium` на POSIX), а также `C:\fingerprint-chromium`, `D:\fingerprint-chromium`, `/opt/fingerprint-chromium` и `PATH`.
+* `install_fingerprint_chromium(target_dir=None, *, force=False, progress_callback=None, timeout=60.0)` скачивает последний релиз `adryfish/fingerprint-chromium` с GitHub Releases (поддерживаются Windows x64 `.zip` и Linux x86_64 `.tar.xz`) и распаковывает его в общий каталог устройства или указанную директорию.
+
+### Генерация CLI-флагов
+
+`build_fingerprint_chromium_args(seed, ...)` преобразует строковый или числовой `seed` через `seed_to_chromium_int(seed)` в детерминированный положительный `int32` (`1..2_147_483_646`) и формирует аргументы запуска:
+
+| Параметр | Флаг Chromium | Описание |
+|---|---|---|
+| `seed` | `--fingerprint=<int>` | Детерминированный сид C++-спуфинга |
+| `platform` | `--fingerprint-platform=...` | Целевая ОС (`windows`, `linux`, `macos`) |
+| `platform_version` | `--fingerprint-platform-version=...` | Версия ОС (например, `15.0.0`) |
+| `brand` / `brand_version` | `--fingerprint-brand=...` / `--fingerprint-brand-version=...` | Бренд (`Chrome`, `Edge`, `Opera`, `Vivaldi`) и его версия |
+| `hardware_concurrency` | `--fingerprint-hardware-concurrency=...` | Количество логических ядер CPU |
+| `timezone` | `--timezone=...` | Часовой пояс IANA (например, `Europe/Berlin`) |
+| `locale` | `--lang=...` | Язык интерфейса |
+| `languages` | `--accept-lang=...` | Список языков `Accept-Language` |
+| `disable_spoofing` | `--disable-spoofing=...` | Отключение отдельных модулей (`font`, `audio`, `canvas`, `clientrects`, `gpu`) |
+
+--8<-- "examples/fingerprint_chromium_cpp.py"
+
+### Запуск вместе с `launch_nodriver`
+
+При использовании `fingerprint-chromium` рекомендуется передавать `AntidetectConfig.preset_stealth_nodriver()` (включает `stealth_minimal=True`), чтобы не накладывать JS-шум поверх уже подменённого нативного C++-отпечатка:
+
+--8<-- "examples/fingerprint_chromium_launch.py"
