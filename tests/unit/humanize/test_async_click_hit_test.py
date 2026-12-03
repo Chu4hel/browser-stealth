@@ -93,7 +93,7 @@ async def test_hit_test_allows_target_and_descendant(
         "top_element": "span#target-child",
     }
     resolver = mocker.patch(
-        "browser_stealth.humanize.pointer.actions._resolve_async_element_coordinates",
+        "browser_stealth.humanize.pointer.actions._resolve_async_element_box_and_coordinates",
         new_callable=AsyncMock,
     )
 
@@ -130,9 +130,9 @@ async def test_hit_test_uses_resolved_coordinates(
 ) -> None:
     page, _, _ = playwright_click
     resolver = mocker.patch(
-        "browser_stealth.humanize.pointer.actions._resolve_async_element_coordinates",
+        "browser_stealth.humanize.pointer.actions._resolve_async_element_box_and_coordinates",
         new_callable=AsyncMock,
-        return_value=(91, 92),
+        return_value=((91, 92), None),
     )
 
     result = await async_click(page, selector="#target", hit_test=True)
@@ -156,8 +156,12 @@ async def test_hit_test_runs_after_pause_and_before_mouse_down(
     await async_click(page, selector="#target", x=10, y=20, hit_test=True)
 
     names = [entry[0] for entry in timeline.mock_calls]
-    assert names.index("move") < names.index("sleep") < names.index("evaluate")
-    assert names.index("evaluate") < names.index("down")
+    assert names[0] == "evaluate"
+    move_idx = names.index("move")
+    sleep_idx = names.index("sleep")
+    down_idx = names.index("down")
+    assert move_idx < sleep_idx < down_idx
+    assert any(sleep_idx < idx < down_idx for idx, name in enumerate(names) if name == "evaluate")
 
 
 @pytest.mark.asyncio
@@ -197,7 +201,7 @@ async def test_hit_test_return_mode_blocks_semantic_failures(
     status: str,
     reason: str,
 ) -> None:
-    page, _, sleep = playwright_click
+    page, move, sleep = playwright_click
     page.evaluate.return_value = payload
 
     result = await async_click(
@@ -213,6 +217,91 @@ async def test_hit_test_return_mode_blocks_semantic_failures(
     assert result.status == status
     assert result.reason == reason
     assert result.clicked is False
+    move.assert_not_awaited()
+    sleep.assert_not_awaited()
+    page.mouse.down.assert_not_awaited()
+    page.mouse.up.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on_intercept", ["raise", "return"])
+async def test_pre_move_hit_test_blocks_movement_and_click(
+    playwright_click: tuple[MagicMock, AsyncMock, AsyncMock],
+    on_intercept: Literal["raise", "return"],
+) -> None:
+    page, move, sleep = playwright_click
+    page.evaluate.return_value = {
+        "status": "intercepted",
+        "reason": "overlay",
+        "top_element": "button.complain",
+    }
+
+    if on_intercept == "raise":
+        with pytest.raises(ClickInterceptedError) as exc_info:
+            await async_click(
+                page,
+                selector="#target",
+                x=10,
+                y=20,
+                hit_test=True,
+                on_intercept="raise",
+            )
+        assert exc_info.value.result.status == "intercepted"
+    else:
+        result = await async_click(
+            page,
+            selector="#target",
+            x=10,
+            y=20,
+            hit_test=True,
+            on_intercept="return",
+        )
+        assert result.status == "intercepted"
+        assert result.clicked is False
+
+    move.assert_not_awaited()
+    sleep.assert_not_awaited()
+    page.mouse.down.assert_not_awaited()
+    page.mouse.up.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on_intercept", ["raise", "return"])
+async def test_mid_flight_layout_shift_blocks_click_after_movement(
+    playwright_click: tuple[MagicMock, AsyncMock, AsyncMock],
+    on_intercept: Literal["raise", "return"],
+) -> None:
+    page, move, sleep = playwright_click
+    page.evaluate.side_effect = [
+        {"status": "clicked", "reason": "target", "top_element": "button#target"},
+        1,
+        {"status": "intercepted", "reason": "overlay", "top_element": "button.complain"},
+    ]
+
+    if on_intercept == "raise":
+        with pytest.raises(ClickInterceptedError) as exc_info:
+            await async_click(
+                page,
+                selector="#target",
+                x=10,
+                y=20,
+                hit_test=True,
+                on_intercept="raise",
+            )
+        assert exc_info.value.result.status == "intercepted"
+    else:
+        result = await async_click(
+            page,
+            selector="#target",
+            x=10,
+            y=20,
+            hit_test=True,
+            on_intercept="return",
+        )
+        assert result.status == "intercepted"
+        assert result.clicked is False
+
+    move.assert_awaited_once()
     sleep.assert_awaited_once()
     page.mouse.down.assert_not_awaited()
     page.mouse.up.assert_not_awaited()

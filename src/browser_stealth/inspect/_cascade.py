@@ -22,9 +22,22 @@ logger = get_logger(__name__)
 
 _JS_FIND_FIRST_SELECTOR = """
 (function(selectors) {
+  function isVisible(el) {
+    if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+    var rect = el.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+    var style = window.getComputedStyle ? window.getComputedStyle(el) : null;
+    if (style && (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0')) {
+      return false;
+    }
+    return true;
+  }
   for (var i = 0; i < selectors.length; i++) {
     try {
-      if (document.querySelector(selectors[i])) return selectors[i];
+      var nodes = document.querySelectorAll(selectors[i]);
+      for (var j = 0; j < nodes.length; j++) {
+        if (isVisible(nodes[j])) return selectors[i];
+      }
     } catch (e) {}
   }
   return null;
