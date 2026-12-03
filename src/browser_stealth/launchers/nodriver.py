@@ -19,6 +19,7 @@ from browser_stealth.concurrency.reaper import (
 )
 from browser_stealth.connection import BROWSER_DETACHED_ATTR
 from browser_stealth.env import ensure_local_no_proxy
+from browser_stealth.humanize.page.dialogs import async_enable_auto_dialog_handler
 from browser_stealth.launchers._browser_paths import (
     discover_browser_executable,
     resolve_profile_dir,
@@ -43,6 +44,7 @@ from browser_stealth.launchers._nodriver_tabs import (
     _pick_primary_tab,
     cleanup_duplicate_empty_tabs,
     close_tab,
+    enable_auto_dialog_handler,
     safe_get_or_open_tab,
 )
 from browser_stealth.lifecycle import register_cleanup
@@ -97,6 +99,7 @@ async def _configure_browser(
     reattached: bool,
     register_lifecycle_cleanup: bool = True,
     cleanup_duplicate_tabs: bool = True,
+    auto_accept_dialogs: bool = True,
 ) -> None:
     """Регистрирует очистку и применяет настройки антидетекта к вкладке.
 
@@ -154,6 +157,14 @@ async def _configure_browser(
         except Exception as exc:
             logger.debug(f"Не удалось применить AntidetectConfig к вкладке nodriver: {exc}")
 
+    if auto_accept_dialogs:
+        if tab is not None:
+            await async_enable_auto_dialog_handler(tab, browser=browser)
+        tabs = getattr(browser, "tabs", None)
+        if isinstance(tabs, (list, tuple)):
+            for item in tabs:
+                await async_enable_auto_dialog_handler(item, browser=browser)
+
 
 async def _reattach_browser(
     uc: Any,
@@ -162,6 +173,7 @@ async def _reattach_browser(
     config: AntidetectConfig,
     apply_config_to_tab: bool,
     patch_tab_find: bool,
+    auto_accept_dialogs: bool = True,
     kwargs: dict[str, Any],
 ) -> Any:
     """Подключается к уже запущенному Chromium по CDP и настраивает вкладку.
@@ -199,6 +211,7 @@ async def _reattach_browser(
         apply_config_to_tab=apply_config_to_tab,
         patch_tab_find=patch_tab_find,
         reattached=True,
+        auto_accept_dialogs=auto_accept_dialogs,
     )
     return browser
 
@@ -216,6 +229,7 @@ async def launch_nodriver(
     sanitize_profile_dir: bool = True,
     auto_reattach: bool = True,
     patch_tab_find: bool = True,
+    auto_accept_dialogs: bool = True,
     sandbox: bool | None = None,
     register_lifecycle_cleanup: bool = True,
     **kwargs: Any,
@@ -235,6 +249,7 @@ async def launch_nodriver(
         sanitize_profile_dir: Если True, очищает профиль от следов аварийного завершения.
         auto_reattach: Если True, подключается к уже запущенному Chromium с тем же профилем.
         patch_tab_find: Если True, заменяет ``Tab.find`` безопасной обёрткой.
+        auto_accept_dialogs: Если True, подключает автообработчик нативных JS-диалогов.
         sandbox: Использовать ли песочницу Chromium (``None`` — автоопределение по аргументам).
         register_lifecycle_cleanup: Регистрировать ли глобальный обработчик завершения процесса.
         **kwargs: Дополнительные параметры для передачи в ``nodriver.start()``.
@@ -267,6 +282,7 @@ async def launch_nodriver(
                 config=config,
                 apply_config_to_tab=apply_config_to_tab,
                 patch_tab_find=patch_tab_find,
+                auto_accept_dialogs=auto_accept_dialogs,
                 kwargs=kwargs,
             )
 
@@ -334,6 +350,7 @@ async def launch_nodriver(
             patch_tab_find=patch_tab_find,
             reattached=False,
             register_lifecycle_cleanup=register_lifecycle_cleanup,
+            auto_accept_dialogs=auto_accept_dialogs,
         )
     except BaseException:
         if not register_lifecycle_cleanup:
@@ -357,6 +374,7 @@ async def nodriver_session(
     sanitize_profile_dir: bool = True,
     auto_reattach: bool = True,
     patch_tab_find: bool = True,
+    auto_accept_dialogs: bool = True,
     sandbox: bool | None = None,
     **kwargs: Any,
 ) -> AsyncIterator[Any]:
@@ -375,6 +393,7 @@ async def nodriver_session(
         sanitize_profile_dir: Выполнить санитайзинг профиля перед запуском.
         auto_reattach: Подключаться к уже запущенному Chromium, использующему профиль.
         patch_tab_find: Заменить ``Tab.find`` безопасной обёрткой без обхода сторонних iframe.
+        auto_accept_dialogs: Подключить автообработчик нативных JS-диалогов на вкладках.
         sandbox: Использовать ли песочницу Chromium.
         **kwargs: Дополнительные параметры ``nodriver.start()``.
 
@@ -393,6 +412,7 @@ async def nodriver_session(
         sanitize_profile_dir=sanitize_profile_dir,
         auto_reattach=auto_reattach,
         patch_tab_find=patch_tab_find,
+        auto_accept_dialogs=auto_accept_dialogs,
         sandbox=sandbox,
         **kwargs,
     )
@@ -412,6 +432,7 @@ __all__ = [
     "close_tab",
     "discover_active_cdp_endpoint",
     "discover_browser_executable",
+    "enable_auto_dialog_handler",
     "ensure_local_no_proxy",
     "is_profile_locked",
     "launch_nodriver",

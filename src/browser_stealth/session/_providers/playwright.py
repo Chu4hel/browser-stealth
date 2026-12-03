@@ -11,6 +11,7 @@ from browser_stealth.antidetect.plan import AntidetectApplyReport, AntidetectPla
 from browser_stealth.env import ensure_local_no_proxy
 from browser_stealth.exceptions import OptionalDependencyError
 from browser_stealth.fs import ensure_dir
+from browser_stealth.humanize.page.dialogs import enable_auto_dialog_handler
 from browser_stealth.launchers._browser_paths import discover_browser_executable
 from browser_stealth.profiles.adapters.playwright import import_playwright_profile
 from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationReport
@@ -197,6 +198,13 @@ class PlaywrightAdapter:
             proxy_status = proxy_status.model_copy(
                 update={"method": "native" if request.proxy is not None else "none"}
             )
+        if request.config.auto_accept_dialogs:
+            if page is not None:
+                enable_auto_dialog_handler(page)
+            if context is not None:
+                for ctx_page in getattr(context, "pages", ()):
+                    enable_auto_dialog_handler(ctx_page)
+
         return AdapterLease(
             native=browser or context,
             page=page,
@@ -206,7 +214,10 @@ class PlaywrightAdapter:
             endpoint=request.endpoint,
             proxy_status=proxy_status,
             capabilities=self.capabilities(),
-            provider_state={"profile_dir": profile_path(request.config)},
+            provider_state={
+                "profile_dir": profile_path(request.config),
+                "auto_accept_dialogs": request.config.auto_accept_dialogs,
+            },
             cleanup=cleanup,
         )
 
@@ -219,7 +230,10 @@ class PlaywrightAdapter:
         Returns:
             Созданный объект ``Page`` Playwright.
         """
-        return await self._require_context(lease).new_page()
+        page = await self._require_context(lease).new_page()
+        if lease.provider_state.get("auto_accept_dialogs", True) and page is not None:
+            enable_auto_dialog_handler(page)
+        return page
 
     async def pages(self, lease: AdapterLease) -> tuple[Any, ...]:
         """Возвращает текущие страницы контекста.
@@ -357,6 +371,8 @@ class PlaywrightAdapter:
             if lease.context is None or not lease.ownership.browser_context:
                 raise RuntimeError("У подключённого браузера нет страницы для навигации")
             lease.page = await lease.context.new_page()
+            if lease.provider_state.get("auto_accept_dialogs", True):
+                enable_auto_dialog_handler(lease.page)
         response = await lease.page.goto(
             request.url,
             wait_until=_WAIT_MAP[request.wait_until],

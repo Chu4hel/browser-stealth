@@ -37,6 +37,7 @@ from .math_utils import (
     KeyboardTypoGenerator,
     WindMouseGenerator,
 )
+from .page.dialogs import enable_auto_dialog_handler
 from .page.overlays import (
     OverlayDismissResult,
     OverlayPolicy,
@@ -109,6 +110,7 @@ __all__ = [
     "click",
     "detect_cf_turnstile",
     "dismiss_overlays",
+    "enable_auto_dialog_handler",
     "estimate_typing_duration",
     "get_browser_launch_args",
     "get_client_hints",
