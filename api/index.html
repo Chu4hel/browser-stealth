@@ -1,0 +1,2616 @@
+
+<!doctype html>
+<html lang="ru" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Глубокая маскировка рантайма и биомеханика поведения человека для Playwright, nodriver, Selenium и BiDi.">
+      
+      
+        <meta name="author" content="Chu4hel">
+      
+      
+        <link rel="canonical" href="https://Chu4hel.github.io/browser-stealth/api/">
+      
+      
+        <link rel="prev" href="../extraction_spec/">
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+    
+    
+      
+        <title>Справочник API - browser-stealth</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#api" class="md-skip">
+          Перейти к содержанию
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Верхний колонтитул">
+    <a href=".." title="browser-stealth" class="md-header__button md-logo" aria-label="browser-stealth" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            browser-stealth
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Справочник API
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Темная тема"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Темная тема" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Светлая тема"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Светлая тема" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Поиск" placeholder="Поиск" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Поиск">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Очистить" aria-label="Очистить" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Инициализация поиска
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Вкладки" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Главная
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../quickstart/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Быстрый старт
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../humanize/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Биомеханика и действия (humanize)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../antidetect/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Антидетект и маскировка (antidetect)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../bidi/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  WebDriver BiDi (bidi)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../inspection/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Инспекция страницы (inspect)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../concurrency/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Конкурентность и пулы (concurrency)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../crypto/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Портативное шифрование (crypto)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../profiles/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Менеджер профилей (profiles)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../proxy/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Управление прокси (proxy)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../fingerprint/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Синтез цифровой личности (fingerprint)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../testing/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Автотестирование и моки (testing)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../extraction_spec/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Спецификация экстракции
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="./" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Справочник API
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Навигация" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="browser-stealth" class="md-nav__button md-logo" aria-label="browser-stealth" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    browser-stealth
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Главная
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Быстрый старт
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../humanize/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Биомеханика и действия (humanize)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../antidetect/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Антидетект и маскировка (antidetect)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bidi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    WebDriver BiDi (bidi)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../inspection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Инспекция страницы (inspect)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concurrency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Конкурентность и пулы (concurrency)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../crypto/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Портативное шифрование (crypto)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../profiles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Менеджер профилей (profiles)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Управление прокси (proxy)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fingerprint/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Синтез цифровой личности (fingerprint)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Автотестирование и моки (testing)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../extraction_spec/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Спецификация экстракции
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Справочник API
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Справочник API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Содержание">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Содержание
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-browser_stealth" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Корневой фасад browser_stealth
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-browser_stealthantidetect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Подпакет browser_stealth.antidetect
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-browser_stealthhumanize" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Подпакет browser_stealth.humanize
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Запуск и управляемые сессии
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. Запуск и управляемые сессии">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#browsersession" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BrowserSession
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Матрица провайдеров
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Структурированные диагностические контракты
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-browser_stealthprofiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Подпакет browser_stealth.profiles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-browser_stealthproxy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Подпакет browser_stealth.proxy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-browser_stealthfingerprint" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Подпакет browser_stealth.fingerprint
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-browser_stealthinspect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Подпакет browser_stealth.inspect
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-browser_stealthredaction" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Подпакет browser_stealth.redaction
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-browser_stealthconcurrency" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Подпакет browser_stealth.concurrency
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#11-browser_stealthcrypto" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. Подпакет browser_stealth.crypto
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#12-browser_stealthtesting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12. Подпакет browser_stealth.testing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#13-browser_stealthconnection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13. Подпакет browser_stealth.connection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#14-browser_stealthenv" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14. Подпакет browser_stealth.env
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#15-browser_stealthforms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        15. Подпакет browser_stealth.forms
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#16-browser_stealthcaptcha" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        16. Подпакет browser_stealth.captcha
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#17-browser_stealthbidi" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        17. Подпакет browser_stealth.bidi
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="17. Подпакет browser_stealth.bidi">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#endpoint-semantics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Endpoint semantics
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Исключения
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#capability-report" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Capability report
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Содержание">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Содержание
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-browser_stealth" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Корневой фасад browser_stealth
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-browser_stealthantidetect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Подпакет browser_stealth.antidetect
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-browser_stealthhumanize" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Подпакет browser_stealth.humanize
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Запуск и управляемые сессии
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. Запуск и управляемые сессии">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#browsersession" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BrowserSession
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Матрица провайдеров
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Структурированные диагностические контракты
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-browser_stealthprofiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Подпакет browser_stealth.profiles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-browser_stealthproxy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Подпакет browser_stealth.proxy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-browser_stealthfingerprint" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Подпакет browser_stealth.fingerprint
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-browser_stealthinspect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Подпакет browser_stealth.inspect
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-browser_stealthredaction" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Подпакет browser_stealth.redaction
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-browser_stealthconcurrency" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Подпакет browser_stealth.concurrency
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#11-browser_stealthcrypto" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. Подпакет browser_stealth.crypto
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#12-browser_stealthtesting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12. Подпакет browser_stealth.testing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#13-browser_stealthconnection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        13. Подпакет browser_stealth.connection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#14-browser_stealthenv" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        14. Подпакет browser_stealth.env
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#15-browser_stealthforms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        15. Подпакет browser_stealth.forms
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#16-browser_stealthcaptcha" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        16. Подпакет browser_stealth.captcha
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#17-browser_stealthbidi" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        17. Подпакет browser_stealth.bidi
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="17. Подпакет browser_stealth.bidi">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#endpoint-semantics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Endpoint semantics
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#lifecycle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Lifecycle
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Исключения
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#capability-report" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Capability report
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="api">Справочник API<a class="headerlink" href="#api" title="Permanent link">&para;</a></h1>
+<p>Краткий справочник основных классов и модулей библиотеки <code>browser-stealth</code>.</p>
+<hr />
+<h2 id="1-browser_stealth">1. Корневой фасад <code>browser_stealth</code><a class="headerlink" href="#1-browser_stealth" title="Permanent link">&para;</a></h2>
+<p>Корневой пакет реэкспортирует наиболее распространённые адаптеры, модели генераторов, запуск nodriver, профили, прокси, crypto и read-only функции инспекции. Версия дистрибутива доступна как <code>browser_stealth.__version__</code> (в текущем релизе — <code>0.6.0</code>). Например:</p>
+<p>"""Импорт наиболее распространённых имён через корневой фасад."""</p>
+<p>from browser_stealth import (
+    AntidetectConfig,
+    BrowserProfile,
+    InspectionError,
+    ProfileManager,
+    ProxyPool,
+    apply_antidetect_playwright,
+    launch_nodriver,
+    parse_proxy,
+)</p>
+<p>print(AntidetectConfig.<strong>name</strong>, InspectionError.<strong>name</strong>)
+print(BrowserProfile.<strong>name</strong>, ProfileManager.<strong>name</strong>, ProxyPool.<strong>name</strong>)
+print(apply_antidetect_playwright.<strong>name</strong>, launch_nodriver.<strong>name</strong>)
+print(parse_proxy("127.0.0.1:8080").host)</p>
+<p>Корневой фасад <strong>не</strong> экспортирует <code>FingerprintSynthesizer</code>, <code>BrowserForgeProvider</code>, <code>SmartProxyResolver</code>, очереди и пулы <code>concurrency</code>, <code>MockPlaywrightPage</code>, <code>LocalTestServer</code> или <code>apply_antidetect_bidi</code>. Для них используйте конкретные подпакеты из разделов ниже; наличие модуля в <code>__all__</code> корня не следует предполагать.</p>
+<table>
+<thead>
+<tr>
+<th>Группа</th>
+<th>Примеры имён корневого фасада</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Антидетект</td>
+<td><code>AntidetectConfig</code>, <code>apply_antidetect_playwright</code>, <code>apply_antidetect_nodriver</code>, <code>apply_antidetect_selenium</code>, <code>FlagPolicy</code>, <code>UnsupportedBrowserFlagError</code></td>
+</tr>
+<tr>
+<td>Поведение</td>
+<td><code>WindMouseGenerator</code>, <code>BezierCurveGenerator</code>, <code>VirtualCursor</code>, <code>click</code>, <code>async_type_text</code>, <code>estimate_typing_duration</code>, <code>ProfileWarmer</code></td>
+</tr>
+<tr>
+<td>Запуск</td>
+<td><code>launch_nodriver</code>, <code>nodriver_session</code>, <code>resolve_profile_dir</code>, <code>discover_active_cdp_endpoint</code></td>
+</tr>
+<tr>
+<td>Сессии</td>
+<td><code>BrowserSession</code>, <code>BrowserSessionConfig</code>, <code>BrowserSessionStatus</code>, <code>NavigationRequest</code>, <code>NavigationResult</code>, <code>RouteDecision</code></td>
+</tr>
+<tr>
+<td>Профили и прокси</td>
+<td><code>BrowserProfile</code>, <code>ProfileManager</code>, <code>ProxyConfig</code>, <code>ProxyPool</code>, <code>parse_proxy</code></td>
+</tr>
+<tr>
+<td>Инспекция и ошибки</td>
+<td><code>async_find_cascade</code>, <code>audit_selectors</code>, <code>collect_page_failure_context</code>, <code>InspectionError</code></td>
+</tr>
+<tr>
+<td>BiDi</td>
+<td><code>BiDiClient</code>, <code>BiDiSession</code>, <code>bidi_session</code>, <code>get_bidi_capability_report</code>; <code>apply_antidetect_bidi</code> доступен только из <code>browser_stealth.bidi</code></td>
+</tr>
+<tr>
+<td>Crypto</td>
+<td><code>encrypt_portable</code>, <code>decrypt_portable</code>, <code>inspect_portable_envelope</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="2-browser_stealthantidetect">2. Подпакет <code>browser_stealth.antidetect</code><a class="headerlink" href="#2-browser_stealthantidetect" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AntidetectConfig</code></td>
+<td>Конфигурация экрана, WebGL, оборудования, locale и timezone</td>
+</tr>
+<tr>
+<td><code>apply_antidetect_playwright</code></td>
+<td>Добавление init script в Playwright <code>BrowserContext</code> до <code>new_page()</code></td>
+</tr>
+<tr>
+<td><code>apply_antidetect_nodriver</code></td>
+<td>Применение антидетекта к вкладке Chromium через nodriver</td>
+</tr>
+<tr>
+<td><code>apply_antidetect_selenium</code></td>
+<td>Применение CDP-маскировки в Selenium WebDriver</td>
+</tr>
+<tr>
+<td><code>extract_clearance_cookies</code></td>
+<td>Извлечение cookies и User-Agent для авторизованных TLS-запросов</td>
+</tr>
+<tr>
+<td><code>get_browser_launch_args</code></td>
+<td>Набор обязательных аргументов командной строки Chromium для обхода детектов</td>
+</tr>
+<tr>
+<td><code>sanitize_browser_args</code></td>
+<td>Проверка и удаление неподдерживаемых флагов Chromium из списка аргументов</td>
+</tr>
+<tr>
+<td><code>find_unsupported_flags</code></td>
+<td>Диагностика: поиск опасных флагов Chromium без изменения списка</td>
+</tr>
+<tr>
+<td><code>raise_for_unsupported_flags</code></td>
+<td>Строгая валидация аргументов с выбросом <code>UnsupportedBrowserFlagError</code></td>
+</tr>
+<tr>
+<td><code>FlagPolicy</code></td>
+<td>Политика обработки опасных флагов: <code>SANITIZE</code>, <code>ERROR</code>, <code>IGNORE</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="3-browser_stealthhumanize">3. Подпакет <code>browser_stealth.humanize</code><a class="headerlink" href="#3-browser_stealthhumanize" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>WindMouseGenerator</code></td>
+<td>Физическая модель перемещения курсора (гравитация, шум ветра, замедление)</td>
+</tr>
+<tr>
+<td><code>BezierCurveGenerator</code></td>
+<td>Генератор кубических кривых Безье</td>
+</tr>
+<tr>
+<td><code>VirtualCursor</code></td>
+<td>Пассивная SVG-стрелка и след внутри страницы для Playwright Page и nodriver Tab</td>
+</tr>
+<tr>
+<td><code>JitterDelayGenerator</code></td>
+<td>Генератор случайных задержек по Гауссову распределению</td>
+</tr>
+<tr>
+<td><code>KeyboardTypoGenerator</code></td>
+<td>Генератор клавиатурных опечаток и промахов по соседним клавишам</td>
+</tr>
+<tr>
+<td><code>BehavioralProfile</code></td>
+<td>Поведенческий профиль (скорость реакции, темп набора, агрессивность)</td>
+</tr>
+<tr>
+<td><code>click</code>, <code>async_click</code></td>
+<td>Клик по элементу или координатам с предварительным наведением</td>
+</tr>
+<tr>
+<td><code>ClickResult</code>, <code>ClickStatus</code></td>
+<td>Результат opt-in hit-test перед физическим <code>async_click</code></td>
+</tr>
+<tr>
+<td><code>ClickInterceptedError</code></td>
+<td>Отказ hit-test с координатами и безопасной диагностикой в <code>.result</code></td>
+</tr>
+<tr>
+<td><code>type_text</code>, <code>async_type_text</code></td>
+<td>Печать текста с симуляцией опечаток и стиранием через Backspace</td>
+</tr>
+<tr>
+<td><code>estimate_typing_duration</code></td>
+<td>Оценка времени ввода в секундах для настройки внешних таймаутов</td>
+</tr>
+<tr>
+<td><code>scroll_to</code>, <code>async_scroll_to</code></td>
+<td>Плавная прокрутка страницы с переменной скоростью</td>
+</tr>
+<tr>
+<td><code>human_sleep</code>, <code>async_human_sleep</code></td>
+<td>Случайная пауза в заданном диапазоне</td>
+</tr>
+<tr>
+<td><code>async_touch_tap</code>, <code>async_touch_swipe</code></td>
+<td>Эмуляция мобильных тач-событий</td>
+</tr>
+<tr>
+<td><code>safe_dom_insert_text</code>, <code>async_safe_insert_text</code></td>
+<td>Вставка в controlled inputs React/Vue/Angular через нативный setter и InputEvent</td>
+</tr>
+<tr>
+<td><code>wait_for_page_ready</code>, <code>PageReadyResult</code></td>
+<td>Ожидание готовности SPA-страницы (<code>readyState</code>, непустой <code>body</code>, селекторы, антибот-проверка)</td>
+</tr>
+<tr>
+<td><code>dismiss_overlays</code>, <code>async_dismiss_overlays</code>, <code>OverlayPolicy</code>, <code>OverlayDismissResult</code></td>
+<td>Декларативное закрытие фоновых промо-диалогов и оверлеев с защитой целевых форм</td>
+</tr>
+<tr>
+<td><code>solve_cf_turnstile</code></td>
+<td>Поиск и решение интерактивного чекбокса Cloudflare Turnstile</td>
+</tr>
+<tr>
+<td><code>enable_auto_dialog_handler</code></td>
+<td>Автоматическая обработка нативных JS-диалогов (<code>alert</code>, <code>confirm</code>, <code>prompt</code>, <code>beforeunload</code>) в nodriver</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="4">4. Запуск и управляемые сессии<a class="headerlink" href="#4" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>launch_nodriver</code></td>
+<td>Фабрика запуска nodriver с санитайзингом профиля и флагами маскировки</td>
+</tr>
+<tr>
+<td><code>nodriver_session</code></td>
+<td>Асинхронный контекстный менеджер безопасной сессии nodriver</td>
+</tr>
+<tr>
+<td><code>discover_active_cdp_endpoint</code></td>
+<td>Поиск CDP-эндпоинта Chromium, уже использующего каталог профиля</td>
+</tr>
+<tr>
+<td><code>cleanup_duplicate_empty_tabs</code></td>
+<td>Закрытие лишних пустых вкладок с сохранением рабочей страницы</td>
+</tr>
+<tr>
+<td><code>discover_browser_executable</code></td>
+<td>Поиск установленного Chrome, Edge/EdgeCore, Yandex Browser или Brave</td>
+</tr>
+<tr>
+<td><code>resolve_profile_dir</code></td>
+<td>Разрешение профиля и перенаправление UNC-путей на локальный диск</td>
+</tr>
+<tr>
+<td><code>close_tab</code></td>
+<td>Безопасное закрытие вкладки nodriver с таймаутом</td>
+</tr>
+<tr>
+<td><code>launch_camoufox</code></td>
+<td>Запуск антидетект-браузера Camoufox (Firefox)</td>
+</tr>
+<tr>
+<td><code>BrowserSession</code></td>
+<td>Управляемая сессия с <code>launch / attach / auto</code>, ownership-safe close и rollback</td>
+</tr>
+<tr>
+<td><code>BrowserSessionConfig</code></td>
+<td>Валидированная конфигурация провайдера, режима, профиля, proxy и таймаутов</td>
+</tr>
+<tr>
+<td><code>BrowserSessionStatus</code></td>
+<td>Снимок состояния, ownership, endpoint, proxy и capabilities</td>
+</tr>
+<tr>
+<td><code>NavigationResult</code></td>
+<td>Нормализованный результат <code>goto()</code> с final URL и wait semantics</td>
+</tr>
+<tr>
+<td><code>RouteDecision</code></td>
+<td>Разрешение или запрет навигации из route guard</td>
+</tr>
+<tr>
+<td><code>verify_cdp_endpoint</code></td>
+<td>Проверка CDP через <code>/json/version</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="browsersession">BrowserSession<a class="headerlink" href="#browsersession" title="Permanent link">&para;</a></h3>
+<p><code>BrowserSession</code> и связанные модели импортируются из <code>browser_stealth.session</code> или корневого фасада, а не из <code>browser_stealth.launchers</code>.</p>
+<table>
+<thead>
+<tr>
+<th>API</th>
+<th>Контракт</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>BrowserSession.open(...)</code></td>
+<td>Валидирует конфигурацию без запуска браузера; основные группы параметров — провайдер/режим, профиль, proxy, таймауты и ownership</td>
+</tr>
+<tr>
+<td><code>await session.start()</code>, <code>async with</code></td>
+<td>Открывает сессию; при ошибке выполняет rollback; повторный успешный <code>start()</code> безопасен</td>
+</tr>
+<tr>
+<td><code>await session.new_page()</code></td>
+<td>Создаёт provider-native страницу и делает её текущей для <code>goto()</code>; требует <code>capabilities.new_page</code></td>
+</tr>
+<tr>
+<td><code>await session.pages()</code></td>
+<td>Возвращает кортеж текущих provider-native страниц; требует <code>capabilities.pages</code></td>
+</tr>
+<tr>
+<td><code>session.native</code>, <code>session.context</code></td>
+<td>Read-only свойства для <code>ready</code>; требуют <code>native</code> и <code>native_context</code> соответственно и не создают и не закрывают ресурсы</td>
+</tr>
+<tr>
+<td><code>await session.goto(...)</code></td>
+<td>Применяет route guards и возвращает <code>NavigationResult</code> с безопасными URL и семантикой ожидания</td>
+</tr>
+<tr>
+<td><code>await session.status()</code></td>
+<td>Кэшированный <code>BrowserSessionStatus</code> без сетевого запроса</td>
+</tr>
+<tr>
+<td><code>await session.refresh()</code></td>
+<td>Явная проверка связи без reconnect; подтверждённая потеря переводит сессию в <code>disconnected</code>, после которого доступны только <code>close()</code> и attached <code>detach()</code></td>
+</tr>
+<tr>
+<td><code>await session.detach()</code></td>
+<td>Завершает только attached-сессию, не завершая внешний браузер</td>
+</tr>
+<tr>
+<td><code>await session.close()</code></td>
+<td>Идемпотентно освобождает owned-ресурсы; attached-браузер не завершается</td>
+</tr>
+</tbody>
+</table>
+<p>Все встроенные провайдеры объявляют <code>new_page</code> и <code>pages</code>; возвращаемые объекты остаются provider-native (вкладки, страницы, window handles или BiDi contexts). <code>native</code> доступен всем провайдерам, <code>context</code> — Playwright и Camoufox.</p>
+<p><code>BrowserSessionStatus</code> содержит <code>state</code> (<code>new</code>, <code>opening</code>, <code>ready</code>, <code>disconnected</code>, <code>closing</code>, <code>closed</code>, <code>failed</code>), <code>connection_mode</code>, <code>ownership</code>, endpoint без секретов, proxy без credentials, capabilities, warnings и отчёты. <code>close_timeout</code> задаёт общий дедлайн cleanup. После закрытия <code>cleanup_issues</code> перечисляет структурированные сбои, <code>cleanup_complete=False</code> означает незавершённый cleanup (таймаут или отмену), а <code>possible_resource_leak=True</code> предупреждает о возможной утечке; обычные ошибки могут присутствовать и при <code>cleanup_complete=True</code>.</p>
+<h3 id="_1">Матрица провайдеров<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Возможность</th>
+<th>Playwright</th>
+<th>nodriver</th>
+<th>Selenium</th>
+<th>Camoufox</th>
+<th>BiDi</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Owned launch</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+<td>нет</td>
+</tr>
+<tr>
+<td>Attach</td>
+<td>CDP</td>
+<td>CDP</td>
+<td>driver</td>
+<td>нет</td>
+<td>endpoint/driver</td>
+</tr>
+<tr>
+<td>Persistent profile</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+<td>нет</td>
+</tr>
+<tr>
+<td>Proxy при launch</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+<td>нет</td>
+</tr>
+<tr>
+<td>Новые страницы</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+</tr>
+<tr>
+<td>Текущие страницы</td>
+<td><code>Page</code></td>
+<td><code>Tab</code></td>
+<td>window handles</td>
+<td><code>Page</code></td>
+<td>context records</td>
+</tr>
+<tr>
+<td>Нативный context</td>
+<td>да</td>
+<td>нет</td>
+<td>нет</td>
+<td>да</td>
+<td>нет</td>
+</tr>
+<tr>
+<td>Native escape hatch</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+</tr>
+<tr>
+<td>Rollback</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+<td>да</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>nodriver и Playwright</strong>: owned launch и CDP attach; <code>auto</code> использует явный endpoint, затем profile-scoped discovery и только затем owned launch.</li>
+<li><strong>Selenium</strong>: <code>auto</code> с переданным <code>driver</code> означает borrowed attach, без driver — owned launch; <code>launch</code> с driver отклоняется, <code>attach</code> требует driver.</li>
+<li><strong>Camoufox</strong>: <code>auto</code> и <code>launch</code> выполняют owned launch; <code>attach</code> не поддерживается.</li>
+<li><strong>BiDi</strong>: не запускает браузерный процесс; <code>auto</code>/<code>attach</code> подключаются к существующей pre-associated <code>/session/{id}</code> или Selenium driver. <code>launch</code> и непривязанный <code>/session</code> отклоняются; close закрывает только свой WebSocket.</li>
+</ul>
+<h3 id="_2">Структурированные диагностические контракты<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Модель</th>
+<th>Где находится и что содержит</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SafeCause</code></td>
+<td><code>browser_stealth.errors</code>: версия схемы, код, категорию, retryability, безопасное сообщение, операцию и тип ошибки; используется в <code>status.last_error</code></td>
+</tr>
+<tr>
+<td><code>CapabilityReport</code></td>
+<td><code>browser_stealth.errors</code>: provider, operation, supported, required и missing; доступен как <code>.capabilities</code> у <code>UnsupportedProviderCapabilityError</code></td>
+</tr>
+<tr>
+<td><code>CleanupIssue</code></td>
+<td><code>browser_stealth.errors</code>: label, code, безопасное сообщение, error_type и retryable для одного сбоя cleanup</td>
+</tr>
+<tr>
+<td><code>AntidetectPlan</code></td>
+<td><code>browser_stealth.antidetect.plan</code>: источник (<code>fingerprint</code>/<code>explicit</code>), итоговый config, launch/context options, init scripts, post-launch checks, required capabilities и warnings</td>
+</tr>
+<tr>
+<td><code>AntidetectApplyReport</code></td>
+<td><code>browser_stealth.antidetect.plan</code>: <code>applied</code>/<code>skipped</code>/<code>failed</code>, warnings и reason; находится в <code>status.antidetect_report</code></td>
+</tr>
+<tr>
+<td><code>ProfileApplicationReport</code></td>
+<td><code>browser_stealth.profiles.models</code>: статусы категорий cookies/storage/headers без их значений; находится в <code>status.profile_report</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>BrowserStealthError.to_dict()</code> сериализует безопасную диагностику схемы 1 с необязательными <code>cause</code> и <code>capabilities</code>; сырые backend-исключения остаются только в <code>__cause__</code>. <code>build_antidetect_plan(...)</code> принимает либо <code>fingerprint</code>, либо <code>antidetect</code>, но не оба одновременно.</p>
+<hr />
+<h2 id="5-browser_stealthprofiles">5. Подпакет <code>browser_stealth.profiles</code><a class="headerlink" href="#5-browser_stealthprofiles" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ProfileManager</code></td>
+<td>Статический фасад экспорта/импорта cookies и storage, сохранения и загрузки <code>.chprofile</code>, проверки совместимости и миграции</td>
+</tr>
+<tr>
+<td><code>BrowserProfile</code></td>
+<td>Переносимая модель: <code>version</code>, <code>engine_origin</code>, <code>cookies</code>, <code>storage</code>, <code>headers</code>, <code>metadata</code>; не содержит пути user-data-dir</td>
+</tr>
+<tr>
+<td><code>is_profile_locked</code></td>
+<td>Проверка наличия блокирующих lock-файлов в директории профиля</td>
+</tr>
+<tr>
+<td><code>sanitize_profile</code></td>
+<td>Полная очистка lock-файлов, кэша шейдеров и крэш-маркеров</td>
+</tr>
+<tr>
+<td><code>sanitize_profile_crash_state</code></td>
+<td>Сброс статуса <code>Crashed</code> в JSON-файлах Preferences браузера</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="6-browser_stealthproxy">6. Подпакет <code>browser_stealth.proxy</code><a class="headerlink" href="#6-browser_stealthproxy" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>parse_proxy</code></td>
+<td>Парсер различных строковых и словарных форматов прокси</td>
+</tr>
+<tr>
+<td><code>ProxyConfig</code></td>
+<td>Pydantic-модель конфигурации прокси</td>
+</tr>
+<tr>
+<td><code>SmartProxyResolver</code></td>
+<td>Активный анализатор протоколов (HTTP/SOCKS5) с дисковым кэшем</td>
+</tr>
+<tr>
+<td><code>ProxyPool</code></td>
+<td>Пул адресов прокси со стратегиями ротации</td>
+</tr>
+<tr>
+<td><code>AsyncProxyTunnel</code></td>
+<td>Локальный TCP-туннель для маршрутизации трафика</td>
+</tr>
+<tr>
+<td><code>resolve_proxy_geo_online</code></td>
+<td>Кэшируемое онлайн GeoIP-определение страны и часового пояса прокси (параллельный опрос провайдеров)</td>
+</tr>
+<tr>
+<td><code>align_proxy_with_antidetect</code></td>
+<td>Выравнивание <code>locale</code> и <code>timezone</code> в <code>AntidetectConfig</code> под географию прокси</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="7-browser_stealthfingerprint">7. Подпакет <code>browser_stealth.fingerprint</code><a class="headerlink" href="#7-browser_stealthfingerprint" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FingerprintSynthesizer</code></td>
+<td>Процедурный генератор непротиворечивых аппаратных профилей; импорт из <code>browser_stealth.fingerprint</code></td>
+</tr>
+<tr>
+<td><code>FingerprintProfile</code></td>
+<td>Структурированная модель цифровой личности</td>
+</tr>
+<tr>
+<td><code>BrowserForgeProvider</code></td>
+<td>Опциональный ML-провайдер; импорт только из <code>browser_stealth.fingerprint.external</code>, не из <code>browser_stealth.fingerprint</code></td>
+</tr>
+<tr>
+<td><code>seed_to_chromium_int</code></td>
+<td>Преобразование строкового/числового <code>seed</code> в положительный <code>int32</code> для <code>--fingerprint</code></td>
+</tr>
+<tr>
+<td><code>build_fingerprint_chromium_args</code></td>
+<td>Генерация CLI-аргументов запуска для нативной сборки <code>adryfish/fingerprint-chromium</code></td>
+</tr>
+<tr>
+<td><code>discover_fingerprint_chromium_executable</code></td>
+<td>Автопоиск бинарника <code>fingerprint-chromium</code> в системе, <code>FINGERPRINT_CHROMIUM_PATH</code> и стандартных каталогах</td>
+</tr>
+<tr>
+<td><code>get_default_fingerprint_chromium_dir</code></td>
+<td>Путь к общему каталогу установки <code>fingerprint-chromium</code> на устройстве</td>
+</tr>
+<tr>
+<td><code>install_fingerprint_chromium</code></td>
+<td>Автоустановка последнего релиза <code>adryfish/fingerprint-chromium</code> с GitHub Releases</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="8-browser_stealthinspect">8. Подпакет <code>browser_stealth.inspect</code><a class="headerlink" href="#8-browser_stealthinspect" title="Permanent link">&para;</a></h2>
+<p>Read-only инспекция страницы для ИИ-агентов и отладки. Подробнее — <a href="../inspection/">Инспекция страницы</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>snapshot</code></td>
+<td>Компактный снимок страницы с безопасными defaults: значения полей скрыты, URL и распознанные секреты редактируются</td>
+</tr>
+<tr>
+<td><code>find</code></td>
+<td>Поиск по исходным значениям с редактированием возвращаемых описаний; поддерживает <code>redaction_policy</code></td>
+</tr>
+<tr>
+<td><code>screenshot</code></td>
+<td>Снимок экрана (в том числе всей страницы) в файл или base64</td>
+</tr>
+<tr>
+<td><code>frames</code></td>
+<td>Плоское дерево фреймов с <code>id</code>, <code>parent_id</code>, <code>url</code> и глубиной</td>
+</tr>
+<tr>
+<td><code>async_find_cascade</code></td>
+<td>Атомарный поиск по списку CSS-селекторов и текстовым маркерам</td>
+</tr>
+<tr>
+<td><code>audit_selectors</code></td>
+<td>Selector Doctor: отчёт <code>ok</code>/<code>fallback</code>/<code>missing</code> с latency</td>
+</tr>
+<tr>
+<td><code>collect_page_failure_context</code></td>
+<td>URL, заголовок, модалки, капча и архивный маркер при сбое</td>
+</tr>
+<tr>
+<td><code>capture_page_snapshot_mhtml</code></td>
+<td>Сырые байты MHTML-снимка без записи файла</td>
+</tr>
+</tbody>
+</table>
+<p><code>InspectionError</code> определяется в <code>browser_stealth.exceptions</code> и реэкспортируется корневым фасадом: <code>from browser_stealth import InspectionError</code>. В <code>browser_stealth.inspect.__all__</code> его нет.</p>
+<hr />
+<h2 id="9-browser_stealthredaction">9. Подпакет <code>browser_stealth.redaction</code><a class="headerlink" href="#9-browser_stealthredaction" title="Permanent link">&para;</a></h2>
+<p>Общие helpers для secret-safe диагностики, снимков и артефактов.</p>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>RedactionPolicy</code></td>
+<td>Неизменяемая политика: <code>enabled</code>, <code>field_mode</code>, <code>sensitive_keys</code>, placeholders и <code>max_depth</code></td>
+</tr>
+<tr>
+<td><code>redact</code></td>
+<td>Немутирующая рекурсивная обработка mapping/dict/list/tuple/BaseModel</td>
+</tr>
+<tr>
+<td><code>safe_url</code></td>
+<td>Удаление userinfo/fragment и маскирование чувствительных query-параметров</td>
+</tr>
+<tr>
+<td><code>safe_message</code></td>
+<td>Best-effort редактирование исключений, структур, URL, Authorization/Bearer, JWT и известных API-key форматов</td>
+</tr>
+</tbody>
+</table>
+<p>Режимы <code>field_mode</code>: <code>hidden</code> (по умолчанию), <code>redacted</code> (обычные значения видны)
+и <code>all</code> (явный небезопасный доступ к значениям полей). <code>enabled=False</code> отключает
+редактирование. Произвольный текст нельзя гарантированно очистить от секретов.</p>
+<hr />
+<h2 id="10-browser_stealthconcurrency">10. Подпакет <code>browser_stealth.concurrency</code><a class="headerlink" href="#10-browser_stealthconcurrency" title="Permanent link">&para;</a></h2>
+<p>Очереди, пулы и ограничители нагрузки. Подробнее — <a href="../concurrency/">Конкурентность и пулы</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ScrapingTask</code></td>
+<td>Dataclass legacy-задачи: URL, приоритет, payload, попытки, <code>dedup_key</code></td>
+</tr>
+<tr>
+<td><code>Job</code>, <code>Lease</code>, <code>ClaimedJob</code>, <code>DeadLetter</code></td>
+<td>Generic-модели durable-очереди с lease и fencing-токеном</td>
+</tr>
+<tr>
+<td><code>JobQueue</code></td>
+<td>Атомарный контракт <code>enqueue</code>/<code>claim</code>/<code>heartbeat</code>/<code>ack</code>/<code>nack</code>/<code>release</code> с гарантией at-least-once</td>
+</tr>
+<tr>
+<td><code>QueueFullError</code></td>
+<td>Исключение при достижении <code>max_pending</code></td>
+</tr>
+<tr>
+<td><code>BaseTaskQueue</code></td>
+<td>Legacy-интерфейс очереди (<code>push</code>/<code>pop</code>/<code>complete</code>/<code>fail</code>)</td>
+</tr>
+<tr>
+<td><code>InMemoryTaskQueue</code></td>
+<td>Приоритетная очередь в памяти с lease/recovery и TTL dedup</td>
+</tr>
+<tr>
+<td><code>PersistentTaskQueue</code></td>
+<td>Durable-очередь SQLite с атомарным claim/CAS и миграцией</td>
+</tr>
+<tr>
+<td><code>RedisTaskQueue</code></td>
+<td>Распределённая durable-очередь на Redis Lua/HASH/ZSET (extra <code>redis</code>)</td>
+</tr>
+<tr>
+<td><code>WorkerPool</code></td>
+<td>Пул воркеров с heartbeat, sync/async-обработчиком, backoff и fencing</td>
+</tr>
+<tr>
+<td><code>BrowserProcessPool</code></td>
+<td>Супервизор браузерных процессов с LRU, scale-to-zero и bounded backpressure</td>
+</tr>
+<tr>
+<td><code>SessionTabPool</code>, <code>TabSession</code></td>
+<td>Пул сессионных вкладок с TTL и LRU</td>
+</tr>
+<tr>
+<td><code>DomainRateLimiter</code></td>
+<td>Лимит частоты и параллельности по домену</td>
+</tr>
+<tr>
+<td><code>IdleReaper</code>, <code>IdleBrowserReaper</code></td>
+<td>Фоновое закрытие простаивающих воркеров</td>
+</tr>
+<tr>
+<td><code>IdleReaperConfig</code>, <code>IdleBrowserReaperConfig</code></td>
+<td>Настройки порогов простоя</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="11-browser_stealthcrypto">11. Подпакет <code>browser_stealth.crypto</code><a class="headerlink" href="#11-browser_stealthcrypto" title="Permanent link">&para;</a></h2>
+<p>Портативное шифрование строк детерминированным ключом. Подробнее — <a href="../crypto/">Портативное шифрование</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>encrypt_portable</code></td>
+<td>Шифрует строку ключом, выведенным из seed</td>
+</tr>
+<tr>
+<td><code>decrypt_portable</code></td>
+<td>Расшифровывает токен; при ошибке <code>None</code> или исключение</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="12-browser_stealthtesting">12. Подпакет <code>browser_stealth.testing</code><a class="headerlink" href="#12-browser_stealthtesting" title="Permanent link">&para;</a></h2>
+<p>Моки, фикстуры и запись сценариев. Подробнее — <a href="../testing/">Автотестирование и моки</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>LocalTestServer</code></td>
+<td>Локальный HTTP-сервер для тестовых страниц</td>
+</tr>
+<tr>
+<td><code>MockNodriverTab</code>, <code>MockPlaywrightPage</code>, <code>MockSeleniumDriver</code></td>
+<td>Моки браузерных объектов</td>
+</tr>
+<tr>
+<td><code>SnapshotRecorder</code></td>
+<td>Сохранение и загрузка HTML-снапшотов</td>
+</tr>
+<tr>
+<td><code>use_html_snapshot</code></td>
+<td>Контекстный менеджер/декоратор подмены страницы снапшотом</td>
+</tr>
+<tr>
+<td><code>DOMActionRecorder</code>, <code>DOMActionRecorderHUD</code></td>
+<td>Запись действий пользователя и HUD-чек-лист</td>
+</tr>
+<tr>
+<td><code>LiveBrowserSession</code></td>
+<td>Изолированная сессия реального браузера с гарантированной очисткой</td>
+</tr>
+<tr>
+<td><code>assert_extraction_complete</code>, <code>assert_schema_match</code>, <code>assert_valid_url</code>, <code>assert_valid_price</code></td>
+<td>Проверки полноты и формата извлечённых данных</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="13-browser_stealthconnection">13. Подпакет <code>browser_stealth.connection</code><a class="headerlink" href="#13-browser_stealthconnection" title="Permanent link">&para;</a></h2>
+<p>Диагностика WebSocket, процесса и состояния CDP-сессии.</p>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>check_browser_alive</code></td>
+<td>Проверка локального процесса и удалённого CDP-подключения</td>
+</tr>
+<tr>
+<td><code>is_ws_closed</code></td>
+<td>Проверка закрытия WebSocket для websockets &gt;= 14 и старых версий</td>
+</tr>
+<tr>
+<td><code>is_browser_connection_error</code></td>
+<td>Классификация ошибок <code>BrokenPipe</code>, <code>target closed</code>, <code>session closed</code></td>
+</tr>
+<tr>
+<td><code>get_browser_main_tab</code></td>
+<td>Безопасное получение <code>main_tab</code> без <code>StopIteration</code></td>
+</tr>
+<tr>
+<td><code>ping_browser_tab</code></td>
+<td>Быстрый CDP-пинг вкладки</td>
+</tr>
+<tr>
+<td><code>extract_cdp_endpoint</code></td>
+<td>Извлечение <code>host</code> и <code>port</code> из объекта браузера</td>
+</tr>
+<tr>
+<td><code>detach_for_restart</code></td>
+<td>Закрытие WebSocket без завершения процесса Chromium</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="14-browser_stealthenv">14. Подпакет <code>browser_stealth.env</code><a class="headerlink" href="#14-browser_stealthenv" title="Permanent link">&para;</a></h2>
+<p>Защита локальных CDP-адресов от системного прокси.</p>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ensure_local_no_proxy</code></td>
+<td>Добавляет <code>127.0.0.1</code>, <code>localhost</code>, <code>::1</code> в <code>NO_PROXY</code> и <code>no_proxy</code></td>
+</tr>
+<tr>
+<td><code>LOCAL_NO_PROXY_HOSTS</code></td>
+<td>Кортеж loopback-адресов, исключаемых из проксирования</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="15-browser_stealthforms">15. Подпакет <code>browser_stealth.forms</code><a class="headerlink" href="#15-browser_stealthforms" title="Permanent link">&para;</a></h2>
+<p>Извлечение и стелс-заполнение Google Forms, Яндекс.Форм, Typeform, Tally и обычных форм.</p>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>extract_form_questions</code></td>
+<td>Извлечение вопросов с типами <code>text</code>, <code>textarea</code>, <code>choice</code>, <code>number</code>, <code>select</code></td>
+</tr>
+<tr>
+<td><code>fill_form</code></td>
+<td>Заполнение формы ответами с нативными событиями <code>input</code>/<code>change</code></td>
+</tr>
+<tr>
+<td><code>FormQuestion</code></td>
+<td>Модель вопроса: текст, тип, обязательность, ответ и селектор</td>
+</tr>
+<tr>
+<td><code>build_fill_form_js</code></td>
+<td>JS-скрипт заполнения для собственных сценариев</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="16-browser_stealthcaptcha">16. Подпакет <code>browser_stealth.captcha</code><a class="headerlink" href="#16-browser_stealthcaptcha" title="Permanent link">&para;</a></h2>
+<p>Снимок графической капчи без повторного HTTP-запроса и HITL-ожидание.</p>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>detect_hh_captcha</code></td>
+<td>Определение капчи HH.ru и её состояния (<code>image</code>/<code>container</code>/<code>absent</code>)</td>
+</tr>
+<tr>
+<td><code>captcha_snapshot</code></td>
+<td>Canvas PNG, base64, SHA-256 и <code>captcha_key</code></td>
+</tr>
+<tr>
+<td><code>save_captcha_snapshot</code></td>
+<td>Сохранение PNG-снимка капчи на диск</td>
+</tr>
+<tr>
+<td><code>wait_for_manual_captcha_resolution</code></td>
+<td>Ожидание ручного решения с sync/async колбэком</td>
+</tr>
+<tr>
+<td><code>CaptchaSnapshot</code></td>
+<td>Модель снимка: байты, размеры, <code>src</code>, <code>sha256</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="17-browser_stealthbidi">17. Подпакет <code>browser_stealth.bidi</code><a class="headerlink" href="#17-browser_stealthbidi" title="Permanent link">&para;</a></h2>
+<p>Асинхронное управление W3C WebDriver BiDi. Полное руководство — <a href="../bidi/">WebDriver BiDi</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Имя</th>
+<th>Описание</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>BiDiClient</code></td>
+<td>Stateful WebSocket-клиент: один клиент работает максимум с одной привязанной сессией; предоставляет домены <code>session</code>, <code>browsing_context</code>, <code>script</code> и шину <code>events</code></td>
+</tr>
+<tr>
+<td><code>BiDiTransport</code>, <code>BiDiTransportFactory</code></td>
+<td>Протокол и фабрика асинхронного транспорта для <code>BiDiClient</code></td>
+</tr>
+<tr>
+<td><code>BiDiSession</code></td>
+<td>Высокоуровневый lifecycle, контексты, навигация, JavaScript и preload scripts</td>
+</tr>
+<tr>
+<td><code>bidi_session</code></td>
+<td>Асинхронный контекстный менеджер <code>BiDiSession</code></td>
+</tr>
+<tr>
+<td><code>extract_bidi_url</code></td>
+<td>Извлечение и проверка BiDi URL из строки или Selenium WebDriver</td>
+</tr>
+<tr>
+<td><code>BiDiEndpoint</code></td>
+<td>Неизменяемая модель endpoint с <code>url</code>, <code>session_id</code> и <code>is_pre_associated</code></td>
+</tr>
+<tr>
+<td><code>parse_bidi_url</code></td>
+<td>Строгая проверка стандартных путей <code>/session</code> и <code>/session/{sessionId}</code></td>
+</tr>
+<tr>
+<td><code>resolve_bidi_endpoint</code></td>
+<td>Разрешение endpoint из Selenium capabilities, <code>bidi_connection</code> или строки</td>
+</tr>
+<tr>
+<td><code>get_bidi_capability_report</code></td>
+<td>Безопасный отчёт о фактической поддержке операций конкретным браузером</td>
+</tr>
+<tr>
+<td><code>BiDiCapabilityReport</code>, <code>BiDiOperationReport</code></td>
+<td>Неизменяемые Pydantic v2-модели отчёта</td>
+</tr>
+<tr>
+<td><code>apply_antidetect_bidi</code></td>
+<td>Регистрация антидетект-маскировки как BiDi preload script</td>
+</tr>
+</tbody>
+</table>
+<h3 id="endpoint-semantics">Endpoint semantics<a class="headerlink" href="#endpoint-semantics" title="Permanent link">&para;</a></h3>
+<p><code>/session/{sessionId}</code> — pre-associated endpoint: после успешного WebSocket handshake сессия считается привязанной, <code>session.new</code> не вызывается. <code>/session</code> требует явного <code>session.new</code>; идентификатор берётся из <code>result.sessionId</code>. Исходящие команды используют стандартный конверт <code>{id, method, params}</code> без добавления <code>sessionId</code>. CDP-пути <code>/devtools/browser</code> и <code>/devtools/page</code> отклоняются, fallback на CDP не выполняется.</p>
+<p>Для Selenium приоритет источников: <code>capabilities["webSocketUrl"]</code>, затем <code>bidi_connection</code> как строка либо объект с <code>.url</code>/<code>.ws_url</code>. При наличии <code>webSocketUrl</code> его ошибка валидации не маскируется другим источником. Идентификатор endpoint сверяется с <code>driver.session_id</code>, если оба доступны. Формат sessionId зависит от backend: допускаются UUID и opaque-идентификаторы из букв, цифр, <code>_</code> и <code>-</code>, включая 32-символьные ID ChromeDriver.</p>
+<h3 id="lifecycle">Lifecycle<a class="headerlink" href="#lifecycle" title="Permanent link">&para;</a></h3>
+<p><code>BiDiClient</code> различает состояния <code>new</code>, <code>connecting</code>, <code>connected</code>, <code>ready</code>, <code>closing</code> и <code>closed</code>. В <code>connected</code> клиент непривязан: команды, требующие сессии, блокируются, а штатный сценарий — <code>client.session.status()</code> и <code>client.session.new()</code>. В <code>ready</code> доступны остальные команды доменов <code>session</code>, <code>browsing_context</code> и <code>script</code>. Повторный <code>session.new()</code> на привязанном клиенте запрещён. <code>session.end()</code> снимает привязку и переводит клиент в <code>closing</code>; закрытый клиент нельзя переподключить.</p>
+<p><code>BiDiSession(endpoint_or_driver, *, auto_create_session=False)</code> и <code>bidi_session(...)</code> имеют тот же параметр режима:</p>
+<ul>
+<li><code>/session</code> с <code>auto_create_session=True</code> создаёт owned BiDi-only сессию; <code>close()</code> отправляет <code>session.end</code>;</li>
+<li>Selenium driver или <code>/session/{sessionId}</code> с <code>auto_create_session=False</code> даёт borrowed-сессию; <code>close()</code> закрывает только свой WebSocket и не завершает классическую WebDriver-сессию;</li>
+<li><code>/session</code> без создания сессии и pre-associated endpoint с <code>auto_create_session=True</code> отклоняются с <code>BiDiSessionError</code>.</li>
+</ul>
+<p><code>BiDiSession.start()</code> подтверждает привязку через <code>browsingContext.getTree(max_depth=0)</code>. Пустой список допустим; ошибка команды приводит к cleanup и неуспешному старту. <code>BiDiClient.close()</code> сам не отправляет <code>session.end</code>.</p>
+<h3 id="_3">Исключения<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Исключение</th>
+<th>Назначение</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>BiDiError</code></td>
+<td>Базовый класс ошибок подсистемы</td>
+</tr>
+<tr>
+<td><code>BiDiConnectionError</code></td>
+<td>Ошибка подключения, обрыв транспорта или закрытый клиент</td>
+</tr>
+<tr>
+<td><code>BiDiTimeoutError</code></td>
+<td>Превышение timeout команды</td>
+</tr>
+<tr>
+<td><code>BiDiSessionError</code></td>
+<td>Нарушение lifecycle или отсутствие подтверждённой привязки</td>
+</tr>
+<tr>
+<td><code>BiDiProtocolError</code></td>
+<td>Некорректный ответ либо отсутствующий обязательный идентификатор</td>
+</tr>
+<tr>
+<td><code>BiDiCommandError</code></td>
+<td>Ошибка команды от браузера; поля <code>error_code</code>, <code>message</code>, <code>data</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="capability-report">Capability report<a class="headerlink" href="#capability-report" title="Permanent link">&para;</a></h3>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>report = await get_bidi_capability_report(
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    session,  # активный BiDiSession или BiDiClient
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    probe_side_effects=False,
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    timeout=5.0,
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>)
+</span></code></pre></div>
+<p>По умолчанию выполняются только безопасные проверки <code>session.status</code>, <code>browsingContext.getTree</code> и JavaScript <code>1 + 1</code> при наличии контекста. <code>probe_side_effects=True</code> разрешает временные вкладки, навигацию, подписки и preload scripts. <code>session.new</code> не вызывается как проба: успех подтверждается lifecycle-фактом, а ошибка уже выполненного вызова сохраняется как <code>unsupported</code>/<code>failed</code>. <code>session.end</code> как проба не используется.</p>
+<p>Статусы разделены:</p>
+<ul>
+<li><code>supported</code> — операция успешно выполнена или подтверждена lifecycle;</li>
+<li><code>unsupported</code> — только явные <code>unknown command</code>/<code>unsupported operation</code>;</li>
+<li><code>unknown</code> — проверка не проводилась из-за безопасности, отсутствия контекста или prerequisite;</li>
+<li><code>failed</code> — проверка проводилась, но завершилась ошибкой аргументов, frame/session, timeout, disconnect или протокола.</li>
+</ul>
+<p><code>invalid argument</code>, <code>no such frame</code> и <code>invalid session id</code> не означают <code>unsupported</code>. Отчёт не содержит сырой WebSocket URL, <code>sessionId</code>, credentials, query, fragment, stacktrace и произвольных capabilities; declared metadata ограничена <code>browserName</code>, <code>browserVersion</code>, <code>platformName</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  К началу
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.code.copy", "navigation.tabs", "navigation.top", "navigation.expand", "search.suggest", "search.highlight"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "\u0421\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u043e \u0432 \u0431\u0443\u0444\u0435\u0440", "clipboard.copy": "\u041a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0432 \u0431\u0443\u0444\u0435\u0440", "search.result.more.one": "\u0415\u0449\u0451 1 \u043d\u0430 \u044d\u0442\u043e\u0439 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0435", "search.result.more.other": "\u0415\u0449\u0451 # \u043d\u0430 \u044d\u0442\u043e\u0439 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0435", "search.result.none": "\u0421\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e", "search.result.one": "\u041d\u0430\u0439\u0434\u0435\u043d\u043e 1 \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0435", "search.result.other": "\u041d\u0430\u0439\u0434\u0435\u043d\u043e \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439: #", "search.result.placeholder": "\u041d\u0430\u0447\u043d\u0438\u0442\u0435 \u043f\u0435\u0447\u0430\u0442\u0430\u0442\u044c \u0434\u043b\u044f \u043f\u043e\u0438\u0441\u043a\u0430", "search.result.term.missing": "\u041e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442", "select.version": "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0432\u0435\u0440\u0441\u0438\u044e"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      
+    
+  </body>
+</html>

@@ -1,0 +1,1907 @@
+
+<!doctype html>
+<html lang="ru" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Глубокая маскировка рантайма и биомеханика поведения человека для Playwright, nodriver, Selenium и BiDi.">
+      
+      
+        <meta name="author" content="Chu4hel">
+      
+      
+        <link rel="canonical" href="https://Chu4hel.github.io/browser-stealth/bidi/">
+      
+      
+        <link rel="prev" href="../antidetect/">
+      
+      
+        <link rel="next" href="../inspection/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+    
+    
+      
+        <title>WebDriver BiDi (bidi) - browser-stealth</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#webdriver-bidi" class="md-skip">
+          Перейти к содержанию
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Верхний колонтитул">
+    <a href=".." title="browser-stealth" class="md-header__button md-logo" aria-label="browser-stealth" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            browser-stealth
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              WebDriver BiDi (bidi)
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Темная тема"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Темная тема" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Светлая тема"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Светлая тема" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Поиск" placeholder="Поиск" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Поиск">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Очистить" aria-label="Очистить" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Инициализация поиска
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Вкладки" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Главная
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../quickstart/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Быстрый старт
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../humanize/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Биомеханика и действия (humanize)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../antidetect/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Антидетект и маскировка (antidetect)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="./" class="md-tabs__link">
+        
+  
+  
+    
+  
+  WebDriver BiDi (bidi)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../inspection/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Инспекция страницы (inspect)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../concurrency/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Конкурентность и пулы (concurrency)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../crypto/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Портативное шифрование (crypto)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../profiles/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Менеджер профилей (profiles)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../proxy/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Управление прокси (proxy)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../fingerprint/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Синтез цифровой личности (fingerprint)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../testing/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Автотестирование и моки (testing)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../extraction_spec/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Спецификация экстракции
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../api/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Справочник API
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Навигация" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="browser-stealth" class="md-nav__button md-logo" aria-label="browser-stealth" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    browser-stealth
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Главная
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Быстрый старт
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../humanize/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Биомеханика и действия (humanize)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../antidetect/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Антидетект и маскировка (antidetect)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    WebDriver BiDi (bidi)
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    WebDriver BiDi (bidi)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Содержание">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Содержание
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Установка
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Стандартная привязка сессии
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Стандартная привязка сессии">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#payload-sessionid" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Почему в payload нет sessionId
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cdp-bidi" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CDP не является BiDi
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Строгие состояния клиента
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#borrowed-selenium" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Borrowed-сессия из Selenium
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#owned-bidi-only" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Owned BiDi-only сессия
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#bidiclient" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Низкоуровневый BiDiClient
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Низкоуровневый BiDiClient">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#api-bidisession" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Высокоуровневый API BiDiSession
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bidiclient_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Доменные фасады BiDiClient
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        События
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#preload-script" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Антидетект через preload script
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#capability-report" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Capability report
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Capability report">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Безопасные пробы по умолчанию
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#unknown-unsupported" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        unknown не означает unsupported
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Исключения
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Реальнобраузерная проверка
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../inspection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Инспекция страницы (inspect)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concurrency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Конкурентность и пулы (concurrency)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../crypto/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Портативное шифрование (crypto)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../profiles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Менеджер профилей (profiles)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Управление прокси (proxy)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fingerprint/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Синтез цифровой личности (fingerprint)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Автотестирование и моки (testing)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../extraction_spec/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Спецификация экстракции
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Справочник API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Содержание">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Содержание
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Установка
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Стандартная привязка сессии
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Стандартная привязка сессии">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#payload-sessionid" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Почему в payload нет sessionId
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cdp-bidi" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CDP не является BiDi
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Строгие состояния клиента
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#borrowed-selenium" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Borrowed-сессия из Selenium
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#owned-bidi-only" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Owned BiDi-only сессия
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#bidiclient" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Низкоуровневый BiDiClient
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Низкоуровневый BiDiClient">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#api-bidisession" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Высокоуровневый API BiDiSession
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bidiclient_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Доменные фасады BiDiClient
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        События
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#preload-script" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Антидетект через preload script
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#capability-report" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Capability report
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Capability report">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Безопасные пробы по умолчанию
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#unknown-unsupported" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        unknown не означает unsupported
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Исключения
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Реальнобраузерная проверка
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="webdriver-bidi">WebDriver BiDi<a class="headerlink" href="#webdriver-bidi" title="Permanent link">&para;</a></h1>
+<p><code>browser_stealth.bidi</code> реализует асинхронный клиент <a href="https://w3c.github.io/webdriver-bidi/">W3C WebDriver BiDi</a> и высокоуровневую сессию для Chrome, Firefox и других браузеров с BiDi backend. Один <code>BiDiClient</code> работает максимум с одной сессией.</p>
+<p>WebDriver BiDi — отдельный протокол, а не другое название Chrome DevTools Protocol (CDP). Поэтому CDP-адрес нельзя передать вместо BiDi endpoint.</p>
+<h2 id="_1">Установка<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="c1"># Только WebDriver BiDi</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>uv<span class="w"> </span>add<span class="w"> </span><span class="s2">"browser-stealth[bidi]"</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="c1"># Selenium и WebDriver BiDi</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>uv<span class="w"> </span>add<span class="w"> </span><span class="s2">"browser-stealth[selenium,bidi]"</span>
+</span></code></pre></div>
+<p>Для Selenium включите BiDi при создании опций. Обычно используется capability <code>webSocketUrl</code>; актуальный синтаксис зависит от версии Selenium:</p>
+<p>"""Включение WebDriver BiDi в опциях Selenium."""</p>
+<p>from selenium import webdriver
+from selenium.webdriver.chrome.options import Options</p>
+<p>options = Options()
+options.enable_bidi = True
+driver = webdriver.Chrome(options=options)
+try:
+    print(driver.capabilities.get("webSocketUrl"))
+finally:
+    driver.quit()</p>
+<p>Библиотека получает endpoint из <code>driver.capabilities["webSocketUrl"]</code>. Selenium Manager подбирает совместимый драйвер.</p>
+<h2 id="_2">Стандартная привязка сессии<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<p>W3C WebDriver BiDi связывает сессию с WebSocket одним из двух способов:</p>
+<table>
+<thead>
+<tr>
+<th>Endpoint</th>
+<th>Смысл</th>
+<th>Действия после handshake</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/session/{sessionId}</code></td>
+<td>WebSocket уже связан с существующей сессией</td>
+<td>Endpoint считается pre-associated; <code>session.new</code> не нужен и запрещён</td>
+</tr>
+<tr>
+<td><code>/session</code></td>
+<td>WebSocket ещё не связан с сессией</td>
+<td>Нужен успешный <code>session.new</code>; до него доступны статические команды и создание сессии</td>
+</tr>
+</tbody>
+</table>
+<p>При подключении к <code>/session/{sessionId}</code> клиент извлекает идентификатор сессии из пути и после успешного WebSocket handshake переходит в привязанное состояние. При подключении к <code>/session</code> клиент остаётся непривязанным. Ответ <code>session.new</code> обязан содержать непустой <code>sessionId</code>; только после его проверки клиент считает сессию привязанной.</p>
+<h3 id="payload-sessionid">Почему в payload нет <code>sessionId</code><a class="headerlink" href="#payload-sessionid" title="Permanent link">&para;</a></h3>
+<p>Исходящая команда использует стандартный конверт <code>{id, method, params}</code>. Поле <code>sessionId</code> не добавляется в <code>params</code> и не является стандартным полем команды:</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p">{</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nt">"method"</span><span class="p">:</span><span class="w"> </span><span class="s2">"browsingContext.getTree"</span><span class="p">,</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span><span class="nt">"params"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"maxDepth"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">}</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>Идентификатор сессии — opaque-строка, а не обязательно UUID: например, ChromeDriver может возвращать 32 шестнадцатеричных символа без дефисов. Идентификатор передаётся через путь <code>/session/{sessionId}</code> либо возвращается браузером в <strong>результате</strong> <code>session.new</code>. <code>BiDiClient</code> хранит эту привязку в своём состоянии. Отсутствие <code>sessionId</code> в исходящем payload нормально и соответствует стандарту.</p>
+<h3 id="cdp-bidi">CDP не является BiDi<a class="headerlink" href="#cdp-bidi" title="Permanent link">&para;</a></h3>
+<p>Пути <code>/devtools/browser</code> и <code>/devtools/page</code>, а также произвольные пути вроде <code>/bidi</code>, отклоняются с <code>ValueError</code>. Если <code>webSocketUrl</code> присутствует, но не является корректным BiDi URL, клиент не переходит к CDP-fallback: исправьте capability или передайте настоящий BiDi endpoint.</p>
+<p>Для объекта Selenium источники проверяются в таком порядке:</p>
+<ol>
+<li><code>capabilities["webSocketUrl"]</code>;</li>
+<li><code>bidi_connection</code> как строка либо объект с <code>.url</code>/<code>.ws_url</code>.</li>
+</ol>
+<p>Если вместо объекта драйвера передана строка, она проверяется напрямую как BiDi endpoint.</p>
+<p>Если sessionId есть и в endpoint, и в <code>driver.session_id</code>, значения должны совпадать без учёта регистра. В логах и ошибках идентификатор в пути маскируется; credentials и query также не раскрываются.</p>
+<h2 id="_3">Строгие состояния клиента<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<p><code>BiDiClient</code> не является простой обёрткой над WebSocket: он контролирует lifecycle и разрешённость команд.</p>
+<table>
+<thead>
+<tr>
+<th>Состояние</th>
+<th>Значение</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>new</code></td>
+<td>Соединение ещё не устанавливалось</td>
+</tr>
+<tr>
+<td><code>connecting</code></td>
+<td>Выполняется WebSocket handshake</td>
+</tr>
+<tr>
+<td><code>connected</code></td>
+<td>WebSocket подключён к <code>/session</code>, но сессия не привязана</td>
+</tr>
+<tr>
+<td><code>ready</code></td>
+<td>Привязка подтверждена endpoint <code>/session/{sessionId}</code> или ответом <code>session.new</code></td>
+</tr>
+<tr>
+<td><code>closing</code></td>
+<td>Выполняется <code>session.end</code> либо закрытие транспорта</td>
+</tr>
+<tr>
+<td><code>closed</code></td>
+<td>Клиент закрыт; повторный <code>connect()</code> запрещён</td>
+</tr>
+</tbody>
+</table>
+<p>В состоянии <code>connected</code> команды, требующие сессии, отклоняются с <code>BiDiSessionError</code>. Штатный сценарий — <code>session.status()</code> и затем <code>session.new()</code>. Повторный <code>session.new()</code> на привязанном WebSocket также запрещён. В состоянии <code>ready</code> доступны доменные фасады <code>client.session</code>, <code>client.browsing_context</code> и <code>client.script</code>.</p>
+<p>Дополнительные гарантии:</p>
+<ul>
+<li>активный <code>connect()</code> идемпотентен, параллельные вызовы сериализуются;</li>
+<li><code>close()</code> идемпотентен и ограничен по времени;</li>
+<li>один клиент не может привязаться к второй сессии;</li>
+<li>одновременные lifecycle-переходы <code>session.new</code>/<code>session.end</code> отклоняются;</li>
+<li>ответы сопоставляются с командами по <code>id</code>, поэтому out-of-order ответы допустимы;</li>
+<li>обрыв WebSocket немедленно завершает все ожидающие команды с <code>BiDiConnectionError</code>, не дожидаясь их таймаута;</li>
+<li>timeout и отмена задачи удаляют pending-запись и отменяют её future;</li>
+<li>некорректная структура ответа приводит к <code>BiDiProtocolError</code>.</li>
+</ul>
+<p>Успешный <code>session.end()</code> снимает привязку и переводит клиент в <code>closing</code>; WebSocket после этого нужно закрыть. <code>BiDiSession.close()</code> делает это автоматически.</p>
+<h2 id="borrowed-selenium">Borrowed-сессия из Selenium<a class="headerlink" href="#borrowed-selenium" title="Permanent link">&para;</a></h2>
+<p>Сессия, полученная из Selenium <code>webSocketUrl</code>, считается <strong>borrowed</strong>: классическую WebDriver-сессию создал и завершает Selenium. <code>BiDiSession.close()</code> закрывает только свой WebSocket и не отправляет <code>session.end</code>.</p>
+<p>"""Borrowed BiDi-сессия не завершает исходную Selenium-сессию."""</p>
+<p>import asyncio</p>
+<p>from selenium import webdriver
+from selenium.webdriver.chrome.options import Options</p>
+<p>from browser_stealth.bidi import bidi_session</p>
+<p>async def main() -&gt; None:
+    options = Options()
+    options.enable_bidi = True
+    driver = webdriver.Chrome(options=options)
+    try:
+        async with bidi_session(driver) as session:
+            assert session.owns_session is False
+            await session.navigate("data:text/html,<title>BiDi</title>")
+            title = await session.evaluate_value("document.title")
+            print(title)</p>
+<div class="language-text highlight"><pre><span></span><code>    driver.get("data:text/html,&lt;title&gt;After BiDi&lt;/title&gt;")
+    print(driver.current_url)
+finally:
+    driver.quit()
+</code></pre></div>
+<p>asyncio.run(main())</p>
+<p><code>bidi_session(endpoint_or_driver, *, auto_create_session=False)</code> — асинхронный контекстный менеджер. При ошибке <code>start()</code> ресурсы очищаются, а исходное исключение пробрасывается. Успешный старт обязательно подтверждает endpoint командой <code>browsingContext.getTree(max_depth=0)</code>: пустой список контекстов допустим, ошибка команды означает неуспешный старт.</p>
+<h2 id="owned-bidi-only">Owned BiDi-only сессия<a class="headerlink" href="#owned-bidi-only" title="Permanent link">&para;</a></h2>
+<p>Endpoint <code>/session</code> можно использовать для создания отдельной BiDi-only сессии. Для этого явно включите <code>auto_create_session=True</code>:</p>
+<p>"""Owned BiDi-only сессия создаётся через session.new."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth.bidi import bidi_session</p>
+<p>async def main() -&gt; None:
+    async with bidi_session(
+        "ws://127.0.0.1:4444/session",
+        auto_create_session=True,
+    ) as session:
+        assert session.owns_session is True
+        await session.navigate("about:blank")
+        value = await session.evaluate_value("1 + 1")
+        print(value)</p>
+<p>asyncio.run(main())</p>
+<p>При закрытии owned-сессии <code>BiDiSession</code> отправляет <code>session.end</code>, затем всегда закрывает транспорт и очищает <code>session_id</code> и <code>active_context_id</code>.</p>
+<p>Сочетания endpoint и режима проверяются в конструкторе:</p>
+<table>
+<thead>
+<tr>
+<th>Endpoint</th>
+<th><code>auto_create_session=True</code></th>
+<th><code>auto_create_session=False</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/session</code></td>
+<td>Owned-сессия через <code>session.new</code></td>
+<td><code>BiDiSessionError</code></td>
+</tr>
+<tr>
+<td><code>/session/{sessionId}</code></td>
+<td><code>BiDiSessionError</code></td>
+<td>Borrowed/pre-associated сессия</td>
+</tr>
+<tr>
+<td>Selenium driver с pre-associated <code>webSocketUrl</code></td>
+<td><code>BiDiSessionError</code></td>
+<td>Borrowed-сессия</td>
+</tr>
+</tbody>
+</table>
+<p>Прямой pre-associated URL использует borrowed-поведение по умолчанию:</p>
+<p>"""Прямой pre-associated endpoint использует borrowed lifecycle."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth.bidi import bidi_session</p>
+<p>async def main() -&gt; None:
+    endpoint = "wss://bidi.example/session/123e4567-e89b-12d3-a456-426614174000"
+    async with bidi_session(endpoint) as session:
+        await session.navigate("about:blank")</p>
+<p>asyncio.run(main())</p>
+<p>Важно: <code>BiDiClient.close()</code> сам не отправляет <code>session.end</code>, даже если клиент создал сессию через <code>session.new()</code>. Для owned lifecycle используйте <code>BiDiSession</code> либо явно вызовите <code>client.session.end()</code> перед закрытием клиента.</p>
+<h2 id="bidiclient">Низкоуровневый <code>BiDiClient</code><a class="headerlink" href="#bidiclient" title="Permanent link">&para;</a></h2>
+<p><code>BiDiClient</code> не поддерживает <code>async with</code>; используйте <code>try/finally</code> или высокоуровневый <code>bidi_session</code>.</p>
+<p>"""Низкоуровневый BiDiClient с явным session.end перед close()."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth.bidi import BiDiClient</p>
+<p>async def main() -&gt; None:
+    client = BiDiClient("ws://127.0.0.1:4444/session")
+    try:
+        await client.connect()
+        await client.session.status()
+        await client.session.new({"alwaysMatch": {}})
+        contexts = await client.browsing_context.get_tree(max_depth=0)
+        print(len(contexts))
+    finally:
+        try:
+            if client.session_bound and client.is_connected:
+                await client.session.end()
+        finally:
+            await client.close()</p>
+<p>asyncio.run(main())</p>
+<p><code>send_command(method, params=None, timeout=30.0)</code> возвращает содержимое поля <code>result</code>; пустой результат возвращается как <code>{}</code>. Ошибка браузера превращается в <code>BiDiCommandError</code>.</p>
+<h3 id="api-bidisession">Высокоуровневый API <code>BiDiSession</code><a class="headerlink" href="#api-bidisession" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Метод</th>
+<th>Фактическая сигнатура</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>start()</code></td>
+<td><code>async start() -&gt; None</code></td>
+</tr>
+<tr>
+<td><code>close()</code></td>
+<td><code>async close() -&gt; None</code></td>
+</tr>
+<tr>
+<td><code>get_contexts()</code></td>
+<td><code>async get_contexts() -&gt; list[dict[str, object]]</code></td>
+</tr>
+<tr>
+<td><code>new_tab()</code></td>
+<td><code>async new_tab() -&gt; str</code></td>
+</tr>
+<tr>
+<td><code>close_tab()</code></td>
+<td><code>async close_tab(context_id: str \| None = None) -&gt; None</code></td>
+</tr>
+<tr>
+<td><code>navigate()</code></td>
+<td><code>async navigate(url: str, context_id: str \| None = None, wait: str = "complete") -&gt; dict[str, object]</code></td>
+</tr>
+<tr>
+<td><code>evaluate()</code></td>
+<td><code>async evaluate(expression: str, context_id: str \| None = None, await_promise: bool = True) -&gt; dict[str, object]</code></td>
+</tr>
+<tr>
+<td><code>evaluate_value()</code></td>
+<td><code>async evaluate_value(expression: str, context_id: str \| None = None) -&gt; object</code></td>
+</tr>
+<tr>
+<td><code>add_preload_script()</code></td>
+<td><code>async add_preload_script(function_declaration: str, arguments: list[dict[str, object]] \| None = None, contexts: list[str] \| None = None, sandbox: str \| None = None) -&gt; str</code></td>
+</tr>
+<tr>
+<td><code>remove_preload_script()</code></td>
+<td><code>async remove_preload_script(script_id: str) -&gt; dict[str, object]</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>active_context_id</code> выбирается из первого контекста верхнего уровня. <code>new_tab()</code> создаёт контекст и делает его активным. Если активного контекста нет, <code>navigate()</code> пытается получить дерево, а при его отсутствии создаёт вкладку. <code>evaluate()</code> без контекста выбрасывает <code>BiDiError</code>.</p>
+<h3 id="bidiclient_1">Доменные фасады <code>BiDiClient</code><a class="headerlink" href="#bidiclient_1" title="Permanent link">&para;</a></h3>
+<p>В <code>BiDiClient</code> команды сгруппированы по доменам спецификации (<code>client.session</code>, <code>client.browsing_context</code>, <code>client.script</code>), а транспорт подключается через абстракцию <code>BiDiTransport</code> (можно передать собственный <code>transport_factory</code> в <code>BiDiClient(ws_url, transport_factory=...)</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Домен и метод</th>
+<th>Фактическая сигнатура</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>session.status()</code></td>
+<td><code>async status(timeout: float = 30.0) -&gt; dict[str, object]</code></td>
+</tr>
+<tr>
+<td><code>session.new()</code></td>
+<td><code>async new(capabilities: dict[str, object] \| None = None, timeout: float = 30.0) -&gt; dict[str, object]</code></td>
+</tr>
+<tr>
+<td><code>session.end()</code></td>
+<td><code>async end(timeout: float = 5.0) -&gt; dict[str, object]</code></td>
+</tr>
+<tr>
+<td><code>session.subscribe()</code></td>
+<td><code>async subscribe(events: list[str], contexts: list[str] \| None = None, timeout: float = 30.0) -&gt; dict[str, object]</code></td>
+</tr>
+<tr>
+<td><code>session.unsubscribe()</code></td>
+<td><code>async unsubscribe(events: list[str], contexts: list[str] \| None = None, timeout: float = 30.0) -&gt; dict[str, object]</code></td>
+</tr>
+<tr>
+<td><code>browsing_context.get_tree()</code></td>
+<td><code>async get_tree(max_depth: int \| None = None, root: str \| None = None, timeout: float = 30.0) -&gt; list[dict[str, object]]</code></td>
+</tr>
+<tr>
+<td><code>browsing_context.navigate()</code></td>
+<td><code>async navigate(context: str, url: str, wait: str = "complete", timeout: float = 30.0) -&gt; dict[str, object]</code></td>
+</tr>
+<tr>
+<td><code>browsing_context.create()</code></td>
+<td><code>async create(type: str = "tab", reference_context: str \| None = None, timeout: float = 30.0) -&gt; dict[str, object]</code></td>
+</tr>
+<tr>
+<td><code>browsing_context.close()</code></td>
+<td><code>async close(context: str, timeout: float = 30.0) -&gt; dict[str, object]</code></td>
+</tr>
+<tr>
+<td><code>script.evaluate()</code></td>
+<td><code>async evaluate(expression: str, target: dict[str, object], await_promise: bool = True, result_ownership: str = "none", timeout: float = 30.0) -&gt; dict[str, object]</code></td>
+</tr>
+<tr>
+<td><code>script.call_function()</code></td>
+<td><code>async call_function(function_declaration: str, target: dict[str, object], arguments: list[dict[str, object]] \| None = None, await_promise: bool = True, result_ownership: str = "none", timeout: float = 30.0) -&gt; dict[str, object]</code></td>
+</tr>
+<tr>
+<td><code>script.add_preload_script()</code></td>
+<td><code>async add_preload_script(function_declaration: str, arguments: list[dict[str, object]] \| None = None, contexts: list[str] \| None = None, sandbox: str \| None = None, timeout: float = 30.0) -&gt; str</code></td>
+</tr>
+<tr>
+<td><code>script.remove_preload_script()</code></td>
+<td><code>async remove_preload_script(script: str, timeout: float = 30.0) -&gt; dict[str, object]</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="_4">События<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h2>
+<p>Обработчик регистрируется до подписки и может быть синхронным или асинхронным:</p>
+<p>"""Локальный обработчик BiDi-событий регистрируется до подписки."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth.bidi import bidi_session</p>
+<p>async def main(driver: object) -&gt; None:
+    loaded = asyncio.Event()</p>
+<div class="language-text highlight"><pre><span></span><code>def on_load(params: dict[str, object]) -&gt; None:
+    print(params.get("url"))
+    loaded.set()
+
+async with bidi_session(driver) as session:
+    session.client.events.on("browsingContext.load", on_load)
+    try:
+        await session.client.session.subscribe(["browsingContext.load"])
+        await session.navigate("data:text/html,&lt;title&gt;Loaded&lt;/title&gt;")
+        await asyncio.wait_for(loaded.wait(), timeout=5.0)
+    finally:
+        await session.client.session.unsubscribe(["browsingContext.load"])
+        session.client.events.off("browsingContext.load", on_load)
+</code></pre></div>
+<p><code>client.events.on(event_name, handler)</code> и <code>client.events.off(event_name, handler)</code> управляют локальными обработчиками. Они не заменяют BiDi-подписку <code>session.subscribe()</code>/<code>session.unsubscribe()</code>.</p>
+<h2 id="preload-script">Антидетект через preload script<a class="headerlink" href="#preload-script" title="Permanent link">&para;</a></h2>
+<p>"""Антидетект BiDi применяется preload script к новым документам."""</p>
+<p>from browser_stealth import AntidetectConfig
+from browser_stealth.bidi import apply_antidetect_bidi, bidi_session</p>
+<p>async def main(driver: object) -&gt; None:
+    config = AntidetectConfig.preset_aggressive()
+    async with bidi_session(driver) as session:
+        script_id = await apply_antidetect_bidi(session, config=config)
+        tab_id = await session.new_tab()
+        await session.navigate("about:blank", context_id=tab_id)
+        await session.remove_preload_script(script_id)</p>
+<p>Фактическая сигнатура: <code>apply_antidetect_bidi(session_or_client, config=None, *, contexts=None, sandbox=None) -&gt; str</code>. Функция принимает активный <code>BiDiSession</code> или <code>BiDiClient</code> и возвращает идентификатор preload script. Уже загруженный документ preload script не изменяет: для применения маскировки создайте новую вкладку или выполните новую навигацию после регистрации.</p>
+<h2 id="capability-report">Capability report<a class="headerlink" href="#capability-report" title="Permanent link">&para;</a></h2>
+<p>"""Безопасный отчёт о поддержке операций WebDriver BiDi."""</p>
+<p>from browser_stealth.bidi import bidi_session, get_bidi_capability_report</p>
+<p>async def main(driver: object) -&gt; None:
+    async with bidi_session(driver) as session:
+        report = await get_bidi_capability_report(session)
+        print(report.model_dump_json(indent=2))
+        for operation in report.operations:
+            print(operation.method, operation.status)</p>
+<p>Сигнатура:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>async def get_bidi_capability_report(
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    target: BiDiSession | BiDiClient,
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>    *,
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>    probe_side_effects: bool = False,
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>    timeout: float = 5.0,
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>) -&gt; BiDiCapabilityReport: ...
+</span></code></pre></div>
+<p>Отчёт содержит неизменяемые Pydantic-модели <code>BiDiCapabilityReport</code> и <code>BiDiOperationReport</code>. <code>schema_version</code> равен <code>1</code>; <code>session_bound</code> отражает подтверждённую привязку. В <code>declared_capabilities</code> попадают только строковые <code>browserName</code>, <code>browserVersion</code> и <code>platformName</code>. Сырой WebSocket URL, <code>sessionId</code>, credentials, query, fragment, stacktrace, произвольные capabilities и исходные сообщения браузера в отчёт не включаются. <code>detail</code> формируется из безопасного шаблона и проверенного кода ошибки.</p>
+<h3 id="_5">Безопасные пробы по умолчанию<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h3>
+<p>При <code>probe_side_effects=False</code> выполняются только:</p>
+<ul>
+<li><code>session.status</code>;</li>
+<li><code>browsingContext.getTree(max_depth=0)</code>;</li>
+<li><code>script.evaluate("1 + 1")</code> и <code>script.callFunction("() =&gt; 1 + 1")</code>, если доступен контекст.</li>
+</ul>
+<p><code>session.new</code> никогда не вызывается как проба: он отмечается <code>supported</code> только по факту создания сессии этим клиентом. Ошибка уже выполненного <code>session.new</code> сохраняется как <code>unsupported</code> или <code>failed</code> без повторной команды. <code>session.end</code> также никогда не вызывается как проба. Без побочных проб операции создания/закрытия вкладки, навигации, подписки/отписки и добавления/удаления preload script остаются <code>unknown</code>.</p>
+<p>При <code>probe_side_effects=True</code> report дополнительно проверяет временную вкладку, навигацию на <code>about:blank</code>, подписку/отписку <code>browsingContext.load</code> и добавление/удаления пустого preload script. Временные ресурсы закрываются и удаляются; ошибки очистки попадают в <code>warnings</code>. Включайте этот режим только там, где допустимы временные изменения состояния браузера. <code>timeout</code> применяется к каждой пробе отдельно.</p>
+<h3 id="unknown-unsupported"><code>unknown</code> не означает <code>unsupported</code><a class="headerlink" href="#unknown-unsupported" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Статус</th>
+<th>Значение</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>supported</code></td>
+<td>Операция успешно выполнена либо подтверждена lifecycle-фактом</td>
+</tr>
+<tr>
+<td><code>unsupported</code></td>
+<td>Backend явно вернул <code>unknown command</code> или <code>unsupported operation</code></td>
+</tr>
+<tr>
+<td><code>unknown</code></td>
+<td>Проверка не проводилась: нет контекста/prerequisite, побочные пробы отключены либо операцию нельзя безопасно использовать как пробу</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>Проверка проводилась, но завершилась ошибкой аргументов, отсутствующим frame/session, timeout, disconnect или нарушением протокола</td>
+</tr>
+</tbody>
+</table>
+<p><code>invalid argument</code>, <code>no such frame</code> и <code>invalid session id</code> не классифицируются как <code>unsupported</code>. Поле <code>implemented=True</code> означает, что в библиотеке есть обёртка, а не что конкретный браузер поддерживает метод. <code>evidence</code> принимает значения <code>probe</code>, <code>lifecycle</code> или <code>none</code>, а <code>side_effecting</code> описывает потенциальную побочность операции независимо от выбранного режима проверки.</p>
+<h2 id="_6">Исключения<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h2>
+<p>Все BiDi-ошибки наследуются от <code>BiDiError</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Исключение</th>
+<th>Когда возникает</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>BiDiConnectionError</code></td>
+<td>Не удалось подключиться, транспорт разорван, клиент не подключён или закрыт</td>
+</tr>
+<tr>
+<td><code>BiDiTimeoutError</code></td>
+<td>Истёк timeout команды</td>
+</tr>
+<tr>
+<td><code>BiDiSessionError</code></td>
+<td>Нарушён lifecycle, нет привязки, повторный <code>session.new</code>, несовместимый режим endpoint</td>
+</tr>
+<tr>
+<td><code>BiDiProtocolError</code></td>
+<td>Некорректная структура ответа либо отсутствует обязательный идентификатор</td>
+</tr>
+<tr>
+<td><code>BiDiCommandError</code></td>
+<td>Браузер вернул BiDi error; доступны <code>error_code</code>, <code>message</code> и <code>data</code></td>
+</tr>
+<tr>
+<td><code>ValueError</code></td>
+<td>Endpoint не проходит строгую валидацию или конфликтует с <code>driver.session_id</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="_7">Реальнобраузерная проверка<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h2>
+<p>Conformance для Chrome и Firefox использует Selenium с <code>enable_bidi=True</code>, Selenium Manager и локальный <code>LocalTestServer</code>. Тесты помечаются одновременно <code>e2e</code> и <code>bidi</code>; быстрый набор запускается без браузеров. Команды и матрица описаны в <a href="../testing/#8-conformance-bidi">Автотестировании и моках</a>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  К началу
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.code.copy", "navigation.tabs", "navigation.top", "navigation.expand", "search.suggest", "search.highlight"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "\u0421\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u043e \u0432 \u0431\u0443\u0444\u0435\u0440", "clipboard.copy": "\u041a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0432 \u0431\u0443\u0444\u0435\u0440", "search.result.more.one": "\u0415\u0449\u0451 1 \u043d\u0430 \u044d\u0442\u043e\u0439 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0435", "search.result.more.other": "\u0415\u0449\u0451 # \u043d\u0430 \u044d\u0442\u043e\u0439 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0435", "search.result.none": "\u0421\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e", "search.result.one": "\u041d\u0430\u0439\u0434\u0435\u043d\u043e 1 \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0435", "search.result.other": "\u041d\u0430\u0439\u0434\u0435\u043d\u043e \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439: #", "search.result.placeholder": "\u041d\u0430\u0447\u043d\u0438\u0442\u0435 \u043f\u0435\u0447\u0430\u0442\u0430\u0442\u044c \u0434\u043b\u044f \u043f\u043e\u0438\u0441\u043a\u0430", "search.result.term.missing": "\u041e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442", "select.version": "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0432\u0435\u0440\u0441\u0438\u044e"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      
+    
+  </body>
+</html>

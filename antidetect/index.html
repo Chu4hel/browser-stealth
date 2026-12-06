@@ -1,0 +1,1477 @@
+
+<!doctype html>
+<html lang="ru" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Глубокая маскировка рантайма и биомеханика поведения человека для Playwright, nodriver, Selenium и BiDi.">
+      
+      
+        <meta name="author" content="Chu4hel">
+      
+      
+        <link rel="canonical" href="https://Chu4hel.github.io/browser-stealth/antidetect/">
+      
+      
+        <link rel="prev" href="../humanize/">
+      
+      
+        <link rel="next" href="../bidi/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+    
+    
+      
+        <title>Антидетект и маскировка (antidetect) - browser-stealth</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#antidetect" class="md-skip">
+          Перейти к содержанию
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Верхний колонтитул">
+    <a href=".." title="browser-stealth" class="md-header__button md-logo" aria-label="browser-stealth" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            browser-stealth
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Антидетект и маскировка (antidetect)
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Темная тема"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Темная тема" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Светлая тема"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Светлая тема" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Поиск" placeholder="Поиск" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Поиск">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Очистить" aria-label="Очистить" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Инициализация поиска
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Вкладки" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Главная
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../quickstart/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Быстрый старт
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../humanize/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Биомеханика и действия (humanize)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="./" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Антидетект и маскировка (antidetect)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../bidi/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  WebDriver BiDi (bidi)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../inspection/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Инспекция страницы (inspect)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../concurrency/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Конкурентность и пулы (concurrency)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../crypto/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Портативное шифрование (crypto)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../profiles/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Менеджер профилей (profiles)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../proxy/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Управление прокси (proxy)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../fingerprint/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Синтез цифровой личности (fingerprint)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../testing/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Автотестирование и моки (testing)
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../extraction_spec/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Спецификация экстракции
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../api/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Справочник API
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Навигация" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="browser-stealth" class="md-nav__button md-logo" aria-label="browser-stealth" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    browser-stealth
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Главная
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Быстрый старт
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../humanize/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Биомеханика и действия (humanize)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Антидетект и маскировка (antidetect)
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Антидетект и маскировка (antidetect)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Содержание">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Содержание
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-antidetectconfig" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Конфигурация AntidetectConfig
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Конфигурация AntidetectConfig">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Готовые пресеты
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Адаптеры интеграции
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Адаптеры интеграции">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#playwright" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Playwright
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nodriver" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        nodriver
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#chromium" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Защита от неподдерживаемых флагов Chromium
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#user-agent-client-hints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        User-Agent и Client Hints
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#selenium-webdriver" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Selenium WebDriver
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#webdriver-bidi" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        WebDriver BiDi
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-clearance-bridge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Мост авторизации (Clearance Bridge)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Программный курсор не является маскировкой
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bidi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    WebDriver BiDi (bidi)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../inspection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Инспекция страницы (inspect)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concurrency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Конкурентность и пулы (concurrency)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../crypto/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Портативное шифрование (crypto)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../profiles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Менеджер профилей (profiles)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../proxy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Управление прокси (proxy)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fingerprint/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Синтез цифровой личности (fingerprint)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Автотестирование и моки (testing)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../extraction_spec/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Спецификация экстракции
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Справочник API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Содержание">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Содержание
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-antidetectconfig" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Конфигурация AntidetectConfig
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Конфигурация AntidetectConfig">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Готовые пресеты
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Адаптеры интеграции
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Адаптеры интеграции">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#playwright" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Playwright
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nodriver" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        nodriver
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#chromium" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Защита от неподдерживаемых флагов Chromium
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#user-agent-client-hints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        User-Agent и Client Hints
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#selenium-webdriver" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Selenium WebDriver
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#webdriver-bidi" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        WebDriver BiDi
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-clearance-bridge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Мост авторизации (Clearance Bridge)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Программный курсор не является маскировкой
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="antidetect">Антидетект и маскировка браузеров (antidetect)<a class="headerlink" href="#antidetect" title="Permanent link">&para;</a></h1>
+<p>Модуль <code>browser_stealth.antidetect</code> отвечает за устранение известных маркеров автоматизации в рантайме браузера.</p>
+<hr />
+<h2 id="1-antidetectconfig">1. Конфигурация <code>AntidetectConfig</code><a class="headerlink" href="#1-antidetectconfig" title="Permanent link">&para;</a></h2>
+<p>Центральный класс настроек антидетекта согласует параметры экрана, WebGL, оборудования, locale и timezone. Названия полей совпадают с Pydantic-моделью; произвольные поля вроде <code>hide_webdriver</code> или <code>patch_plugins</code> не являются отдельными переключателями — соответствующие инъекции входят в общий скрипт.</p>
+<p>"""Декларативная конфигурация антидетекта без запуска браузера."""</p>
+<p>from browser_stealth import AntidetectConfig</p>
+<p>config = AntidetectConfig(
+    stealth_minimal=False,
+    hardware_concurrency=12,
+    device_memory=16,
+    session_seed="account-42",
+    webgl_vendor="Google Inc. (NVIDIA)",
+    webgl_renderer="ANGLE (NVIDIA, GeForce RTX 4080 Direct3D11)",
+    screen_width=1920,
+    screen_height=1080,
+    screen_avail_width=1920,
+    screen_avail_height=1040,
+    device_pixel_ratio=1.0,
+    locale="ru-RU",
+    timezone="Europe/Moscow",
+    is_mobile=False,
+    has_touch=False,
+)</p>
+<p>print(config.screen_width, config.screen_height, config.locale, config.timezone)</p>
+<h3 id="_1">Готовые пресеты<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>AntidetectConfig.preset_stealth_nodriver()</code> — Chromium через nodriver;</li>
+<li><code>AntidetectConfig.preset_aggressive()</code> — общий профиль для Playwright, Selenium и BiDi;</li>
+<li><code>AntidetectConfig.preset_minimal()</code> — минимальный набор масок;</li>
+<li><code>AntidetectConfig.preset_mobile_android()</code>;</li>
+<li><code>AntidetectConfig.preset_mobile_ios()</code>.</li>
+</ul>
+<p>Отдельных <code>preset_stealth_playwright()</code> и <code>preset_stealth_selenium()</code> нет. Для генерации из цифровой личности доступны <code>from_fingerprint</code>, <code>from_seed</code>, <code>from_browserforge</code> и <code>from_procedural</code>.</p>
+<hr />
+<h2 id="2">2. Адаптеры интеграции<a class="headerlink" href="#2" title="Permanent link">&para;</a></h2>
+<h3 id="playwright">Playwright<a class="headerlink" href="#playwright" title="Permanent link">&para;</a></h3>
+<p>Функция принимает именно <code>BrowserContext</code>, а не <code>Page</code>: маскировка добавляется через <code>context.add_init_script()</code> и должна быть применена до создания страницы.</p>
+<p>"""Маскировка Playwright через init script контекста до создания страницы."""</p>
+<p>import asyncio</p>
+<p>from playwright.async_api import async_playwright</p>
+<p>from browser_stealth import AntidetectConfig, apply_antidetect_playwright</p>
+<p>async def main() -&gt; None:
+    config = AntidetectConfig.preset_aggressive()
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=False)
+        try:
+            context = await browser.new_context()
+            await apply_antidetect_playwright(context, config=config)
+            page = await context.new_page()
+            await page.goto("data:text/html,<title>Masked</title><h1>Готово</h1>")
+            print(await page.title())
+        finally:
+            await browser.close()</p>
+<p>asyncio.run(main())</p>
+<h3 id="nodriver">nodriver<a class="headerlink" href="#nodriver" title="Permanent link">&para;</a></h3>
+<p>Фабрика принимает <code>config=config</code> и сама применяет нужные флаги командной строки и CDP-инъекции. Опасные пользовательские флаги по умолчанию удаляются с предупреждением.</p>
+<p>"""Запуск nodriver с конфигурацией антидетекта."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth import AntidetectConfig, launch_nodriver</p>
+<p>async def main() -&gt; None:
+    config = AntidetectConfig.preset_stealth_nodriver()
+    async with launch_nodriver(
+        config=config,
+        browser_args=["--disable-blink-features=AutomationControlled"],
+        headless=False,
+    ) as browser:
+        page = await browser.get("data:text/html,<title>Masked</title><h1>Готово</h1>")
+        print(await page.evaluate("document.title"))</p>
+<p>asyncio.run(main())</p>
+<h3 id="chromium">Защита от неподдерживаемых флагов Chromium<a class="headerlink" href="#chromium" title="Permanent link">&para;</a></h3>
+<p>Устаревшие руководства по Selenium/Puppeteer предлагают передавать
+<code>--disable-blink-features=AutomationControlled</code>, <code>--use-fake-ui-for-media-stream</code>
+и подобные флаги. В современных версиях Chromium они показывают системный инфобар,
+демаскируют автоматизацию и нарушают геометрию viewport, поэтому <code>browser-stealth</code>
+скрывает те же маркеры через CDP-инъекции.</p>
+<p>Поведение настраивается параметром <code>browser_args_policy</code>: <code>FlagPolicy.SANITIZE</code> удаляет опасные аргументы, <code>ERROR</code> останавливает запуск, а <code>IGNORE</code> оставляет диагностическое предупреждение без изменения списка.</p>
+<p>"""Строгая и диагностическая политики обработки флагов Chromium."""</p>
+<p>import asyncio</p>
+<p>from browser_stealth import FlagPolicy, UnsupportedBrowserFlagError, launch_nodriver</p>
+<p>async def main() -&gt; None:
+    try:
+        await launch_nodriver(
+            browser_args=["--use-fake-ui-for-media-stream"],
+            browser_args_policy=FlagPolicy.ERROR,
+            headless=False,
+        )
+    except UnsupportedBrowserFlagError as exc:
+        print("Удалите флаги:", exc.flags)</p>
+<div class="language-text highlight"><pre><span></span><code>async with launch_nodriver(
+    browser_args=["--enable-automation"],
+    browser_args_policy=FlagPolicy.IGNORE,
+    headless=False,
+) as browser:
+    page = await browser.get("about:blank")
+    print(page is not None)
+</code></pre></div>
+<p>asyncio.run(main())</p>
+<p>Для статического анализа конфигураций используйте функции без запуска браузера:</p>
+<p>"""Статическая проверка опасных флагов Chromium без запуска браузера."""</p>
+<p>from browser_stealth import (
+    UnsupportedBrowserFlagError,
+    find_unsupported_flags,
+    raise_for_unsupported_flags,
+)</p>
+<p>flags = ["--no-first-run", "--enable-automation"]
+violations = find_unsupported_flags(flags)
+for violation in violations:
+    print(violation.argument, violation.rule.reason)</p>
+<p>try:
+    raise_for_unsupported_flags(flags)
+except UnsupportedBrowserFlagError as exc:
+    print(exc.flags)</p>
+<p>Полный реестр опасных флагов доступен в <code>UNSUPPORTED_CHROMIUM_FLAGS</code>.</p>
+<h3 id="user-agent-client-hints">User-Agent и Client Hints<a class="headerlink" href="#user-agent-client-hints" title="Permanent link">&para;</a></h3>
+<p>Если в <code>AntidetectConfig</code> задан <code>user_agent</code>, адаптеры отправляют не только
+строку UA: вместе с <code>Emulation.setUserAgentOverride</code> передаются <code>platform</code> и
+<code>userAgentMetadata</code>, собранные из UA (<code>brands</code>, <code>fullVersionList</code>,
+<code>platformVersion</code>, <code>architecture</code>, <code>bitness</code>, <code>wow64</code>, <code>formFactors</code>). Без
+метаданных Chromium отключает HTTP-заголовки <code>Sec-Ch-Ua*</code> после переопределения
+UA, и заголовки расходятся с <code>navigator.userAgentData</code>. Переопределения из
+<code>AntidetectConfig.client_hints</code> (<code>platform</code>, <code>mobile</code>, <code>brands</code>) имеют приоритет
+над автоматически вычисленными значениями.</p>
+<h3 id="selenium-webdriver">Selenium WebDriver<a class="headerlink" href="#selenium-webdriver" title="Permanent link">&para;</a></h3>
+<p>Конфигурация адаптера Selenium передаётся только как keyword-only аргумент <code>config=config</code>.</p>
+<p>"""Маскировка Selenium через CDP и keyword-only конфигурацию."""</p>
+<p>from selenium import webdriver</p>
+<p>from browser_stealth import AntidetectConfig, apply_antidetect_selenium</p>
+<p>config = AntidetectConfig.preset_aggressive()
+driver = webdriver.Chrome()
+try:
+    apply_antidetect_selenium(driver, config=config)
+    driver.get("data:text/html,<title>Masked</title><h1>Готово</h1>")
+    print(driver.title)
+finally:
+    driver.quit()</p>
+<h3 id="webdriver-bidi">WebDriver BiDi<a class="headerlink" href="#webdriver-bidi" title="Permanent link">&para;</a></h3>
+<p>Поддержка W3C WebDriver BiDi протокола для двунаправленного управления через WebSockets:</p>
+<p>"""Маскировка borrowed WebDriver BiDi сессии Selenium."""</p>
+<p>from browser_stealth import AntidetectConfig
+from browser_stealth.bidi import apply_antidetect_bidi, bidi_session</p>
+<p>async def mask_bidi_session(driver: object) -&gt; str:
+    """Применяет preload script, не завершая классическую сессию Selenium."""
+    config = AntidetectConfig.preset_aggressive()
+    async with bidi_session(driver) as session:
+        return await apply_antidetect_bidi(session, config=config)</p>
+<p>BiDi включается в опциях Selenium через <code>options.enable_bidi = True</code>; endpoint
+извлекается из <code>driver.capabilities["webSocketUrl"]</code>. Маскировка регистрируется
+как preload script и применяется к новым документам и вкладкам. Подробнее —
+<a href="../bidi/">WebDriver BiDi</a>.</p>
+<hr />
+<h2 id="3-clearance-bridge">3. Мост авторизации (Clearance Bridge)<a class="headerlink" href="#3-clearance-bridge" title="Permanent link">&para;</a></h2>
+<p>После прохождения Cloudflare Turnstile в браузере извлеките cookies и User-Agent и передайте их в TLS-клиент, например <code>TLSAsyncClient</code> из <code>chutils.http</code>. Не логируйте извлечённые credentials.</p>
+<p>"""Перенос cookies и User-Agent после решения Cloudflare в браузере."""</p>
+<p>from browser_stealth.antidetect import extract_clearance_cookies</p>
+<p>async def get_clearance(page: object) -&gt; dict[str, object]:
+    """Извлекает cf_clearance и User-Agent из страницы Playwright или nodriver."""
+    return await extract_clearance_cookies(page)</p>
+<hr />
+<h2 id="4">4. Программный курсор не является маскировкой<a class="headerlink" href="#4" title="Permanent link">&para;</a></h2>
+<p><a href="../humanize/#7-virtualcursor"><code>VirtualCursor</code></a>
+рисует обычный DOM/SVG overlay внутри страницы. Маркер
+<code>data-bs-overlay="virtual-cursor"</code>, созданные узлы, стили и mutation доступны
+скриптам страницы, поэтому overlay может быть обнаружен или удалён. Следующий
+вызов API восстановит его, но скрыть присутствие курсора от страницы нельзя.
+Не используйте <code>VirtualCursor</code> как средство антидетекта или доказательства
+«человеческого» ввода: он не перемещает системный указатель и не создаёт trusted
+mouse-события.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  К началу
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.code.copy", "navigation.tabs", "navigation.top", "navigation.expand", "search.suggest", "search.highlight"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "\u0421\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u043e \u0432 \u0431\u0443\u0444\u0435\u0440", "clipboard.copy": "\u041a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0432 \u0431\u0443\u0444\u0435\u0440", "search.result.more.one": "\u0415\u0449\u0451 1 \u043d\u0430 \u044d\u0442\u043e\u0439 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0435", "search.result.more.other": "\u0415\u0449\u0451 # \u043d\u0430 \u044d\u0442\u043e\u0439 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0435", "search.result.none": "\u0421\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e", "search.result.one": "\u041d\u0430\u0439\u0434\u0435\u043d\u043e 1 \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0435", "search.result.other": "\u041d\u0430\u0439\u0434\u0435\u043d\u043e \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439: #", "search.result.placeholder": "\u041d\u0430\u0447\u043d\u0438\u0442\u0435 \u043f\u0435\u0447\u0430\u0442\u0430\u0442\u044c \u0434\u043b\u044f \u043f\u043e\u0438\u0441\u043a\u0430", "search.result.term.missing": "\u041e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442", "select.version": "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0432\u0435\u0440\u0441\u0438\u044e"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      
+    
+  </body>
+</html>
