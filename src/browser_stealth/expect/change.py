@@ -40,6 +40,9 @@ __all__ = ["ChangeEvent", "ChangeResult", "change"]
 _ACTION_ERROR_LIMIT = 500
 """Сколько символов текста отклика хранить в описании ошибки действия."""
 
+_SNAPSHOT_ATTEMPTS = 3
+"""Сколько раз пытаться снять финальный отпечаток при сбоях ``evaluate``."""
+
 
 class ChangeEvent(BaseModel):
     """Одно событие журнала наблюдения за страницей.
@@ -74,11 +77,14 @@ class ChangeResult(BaseModel):
         changed: Было ли хоть одно наблюдаемое изменение (включая откатившееся).
         what: Машинно-читаемые метки изменений (``class:verify-button-wrong``,
             ``text``, ``dom``, ``url``, ``scroll``, ``navigation``, ...).
-        transient: Отклик был и полностью откатился к исходному состоянию.
+        transient: Отклик был и полностью откатился к исходному состоянию;
+            при навигации всегда ``False``.
         duration_ms: Длительность отклика от первого до последнего события, мс.
         elapsed_ms: Полное время наблюдения, мс.
         settled: Наблюдение остановлено по тишине, а не по таймауту.
-        timed_out: За время ожидания ничего не произошло.
+        timed_out: За время ожидания ничего не произошло. Это не «не дождались
+            тишины»: непрерывно меняющаяся страница даёт ``changed=True``,
+            ``settled=False`` и ``timed_out=False``.
         final_changed: Конечное состояние отличается от исходного снимка.
         events: Журнал событий в порядке поступления.
         frames: Сколько кадров успел снять наблюдатель.
@@ -290,6 +296,15 @@ async def _invoke_action(tab: Any, action: Any) -> None:
         await result
 
 
+_EVAL_FAILED = object()
+"""Маркер сбоя ``evaluate`` при ``strict=False``.
+
+Отличает ошибку вызова от ``None``: ``None`` из JS значит «наблюдателя на
+странице нет» (документ заменён навигацией), а сбой связи с вкладкой —
+другой случай, на котором опрос нужно повторить.
+"""
+
+
 async def _evaluate(
     tab: Any,
     expression: str,
@@ -308,7 +323,8 @@ async def _evaluate(
         strict: Поднимать ли :class:`ChangeObservationError` при сбое.
 
     Returns:
-        Результат ``evaluate`` или ``None`` при ошибке и ``strict=False``.
+        Результат ``evaluate``; ``None``, если наблюдателя на странице нет,
+        или :data:`_EVAL_FAILED` при ошибке и ``strict=False``.
 
     Raises:
         ChangeObservationError: При сбое ``evaluate`` и ``strict=True``.
@@ -319,7 +335,7 @@ async def _evaluate(
             raise ChangeObservationError(
                 "Вкладка не поддерживает evaluate: наблюдение изменений невозможно."
             )
-        return None
+        return _EVAL_FAILED
     if payload is None:
         script = f"({expression})()"
     else:
@@ -335,7 +351,7 @@ async def _evaluate(
                 f"Ошибка evaluate при наблюдении изменений: {type(exc).__name__}"
             ) from exc
         logger.debug("expect.change: evaluate завершился ошибкой: %s", type(exc).__name__)
-        return None
+        return _EVAL_FAILED
 
 
 async def change(
@@ -435,10 +451,12 @@ async def change(
                 timeout=eval_timeout,
                 strict=False,
             )
-            if current is None:
+            if current is _EVAL_FAILED:
+                logger.debug("expect.change: журнал не прочитан, повтор опроса")
+            elif current is None:
                 navigation = True
                 break
-            if isinstance(current, Mapping):
+            elif isinstance(current, Mapping):
                 state = current
                 events = current.get("events") or []
                 if events:
@@ -461,12 +479,18 @@ async def change(
             )
             probe = raw_probe if isinstance(raw_probe, Mapping) else {}
         else:
-            snapshot = await _evaluate(
-                tab,
-                _JS_CHANGE_SNAPSHOT,
-                timeout=eval_timeout,
-                strict=False,
-            )
+            snapshot: Any = _EVAL_FAILED
+            for attempt in range(_SNAPSHOT_ATTEMPTS):
+                snapshot = await _evaluate(
+                    tab,
+                    _JS_CHANGE_SNAPSHOT,
+                    timeout=eval_timeout,
+                    strict=False,
+                )
+                if snapshot is not _EVAL_FAILED:
+                    break
+                if attempt + 1 < _SNAPSHOT_ATTEMPTS:
+                    await asyncio.sleep(poll_interval)
             raw_final = snapshot.get("fingerprint") if isinstance(snapshot, Mapping) else None
             final = raw_final if isinstance(raw_final, Mapping) else None
     finally:

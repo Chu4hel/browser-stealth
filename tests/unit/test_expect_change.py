@@ -64,6 +64,8 @@ class ScriptedTab:
         self.stopped = False
         self.navigate_at: float | None = None
         self.fail_install = False
+        self.state_failures = 0
+        self.snapshot_failures = 0
         self.install_payload: dict[str, Any] | None = None
         self.probe = {
             "ok": True,
@@ -84,6 +86,9 @@ class ScriptedTab:
             self.install_payload = json.loads(script[start:-1])
             return {"ok": True, "initial": self.initial, "selectors": [], "t0": 0.0}
         if "typeof watch.state" in script:
+            if self.state_failures > 0:
+                self.state_failures -= 1
+                raise RuntimeError("CDP target closed")
             self.clock += self.step_ms
             if self.navigate_at is not None and self.clock >= self.navigate_at:
                 return None
@@ -101,6 +106,9 @@ class ScriptedTab:
                 "observer": True,
             }
         if "typeof watch.snapshot" in script:
+            if self.snapshot_failures > 0:
+                self.snapshot_failures -= 1
+                raise RuntimeError("CDP target closed")
             return {"ok": True, "fingerprint": self.final}
         if "String(location.href)" in script:
             return dict(self.probe)
@@ -255,6 +263,47 @@ async def test_timeout_without_any_change() -> None:
     assert result.settled is False
     assert result.what == ()
     assert result.events == ()
+
+
+@pytest.mark.asyncio
+async def test_evaluate_failure_is_not_treated_as_navigation() -> None:
+    """Сбой опроса журнала — не навигация: опрос продолжается, изменений нет."""
+    tab = ScriptedTab(_fingerprint())
+    tab.state_failures = 2
+
+    result = await change(tab, lambda page: None, timeout=0.05, poll_interval=0.001)
+
+    assert result.changed is False
+    assert result.what == ()
+    assert result.timed_out is True
+    assert result.settled is False
+    assert tab.stopped is True
+
+
+@pytest.mark.asyncio
+async def test_snapshot_failure_keeps_permanent_change() -> None:
+    """Сбой финального снимка повторяется и не превращает изменение в transient."""
+    tab = ScriptedTab(_fingerprint(), _fingerprint(text="Код принят"))
+    tab.snapshot_failures = 1
+
+    def type_code(page: ScriptedTab) -> None:
+        page.schedule(
+            20,
+            {
+                "kind": "characterData",
+                "at": 20.0,
+                "target": "div#notice",
+                "from": "Введите код",
+                "to": "Код принят",
+            },
+        )
+
+    result = await change(tab, type_code, timeout=0.2, settle=0.05, poll_interval=0.001)
+
+    assert result.changed is True
+    assert result.transient is False
+    assert result.final_changed is True
+    assert "text" in result.what
 
 
 @pytest.mark.asyncio
