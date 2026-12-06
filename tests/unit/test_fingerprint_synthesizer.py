@@ -392,6 +392,7 @@ def test_explicit_browserforge_does_not_fallback(mocker: MockerFixture) -> None:
 def test_procedural_uses_centralized_chrome_version_range() -> None:
     """ProceduralProvider использует актуальный диапазон DEFAULT_CHROME_MIN_MAJOR..MAX_MAJOR."""
     import re
+
     from browser_stealth.fingerprint._chrome_versions import (
         DEFAULT_CHROME_MAX_MAJOR,
         DEFAULT_CHROME_MIN_MAJOR,
@@ -514,15 +515,17 @@ def test_install_fingerprint_chromium_downloads_and_extracts(
             tf.addfile(info, io.BytesIO(data))
     archive_bytes = archive_buf.getvalue()
 
-    release_json = json.dumps({
-        "tag_name": "150.0.7871.186",
-        "assets": [
-            {
-                "name": asset_name,
-                "browser_download_url": f"https://example.invalid/{asset_name}",
-            }
-        ],
-    }).encode("utf-8")
+    release_json = json.dumps(
+        {
+            "tag_name": "150.0.7871.186",
+            "assets": [
+                {
+                    "name": asset_name,
+                    "browser_download_url": f"https://example.invalid/{asset_name}",
+                }
+            ],
+        }
+    ).encode("utf-8")
 
     api_resp = MagicMock()
     api_resp.read.return_value = release_json
@@ -540,7 +543,9 @@ def test_install_fingerprint_chromium_downloads_and_extracts(
         side_effect=[api_ctx, dl_ctx],
     )
     if not is_win:
-        mocker.patch("browser_stealth.fingerprint.chromium_cpp.platform.machine", return_value="x86_64")
+        mocker.patch(
+            "browser_stealth.fingerprint.chromium_cpp.platform.machine", return_value="x86_64"
+        )
 
     progress_events: list[tuple[int, int | None, str]] = []
     installed_exe = install_fingerprint_chromium(

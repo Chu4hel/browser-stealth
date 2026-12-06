@@ -7,7 +7,6 @@
 ```bash
 # Базовая установка (математические генераторы WindMouse, парсер прокси, модели)
 pip install browser-stealth
-
 # Для работы с Playwright
 pip install "browser-stealth[playwright]"
 
@@ -23,6 +22,11 @@ pip install "browser-stealth[camoufox]"
 # Установка всех интеграций
 pip install "browser-stealth[all]"
 ```
+
+Текущий релиз — **0.6.0**: автоустановка fingerprint-chromium, GeoIP-резолвер
+прокси (`resolve_proxy_geo_online`), согласованные Client Hints, автообработка
+нативных диалогов. Обновление с 0.5.0 без ломающих изменений:
+`pip install -U browser-stealth`.
 
 ---
 

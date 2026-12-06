@@ -817,6 +817,10 @@ async def test_capture_page_snapshot_mhtml_returns_bytes(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_save_mhtml_requires_nodriver(tmp_path, monkeypatch) -> None:
     """Проверяет понятную ошибку без установленного nodriver."""
+    # Фейковые модули nodriver от других тестов сделали бы импорт успешным:
+    # from nodriver.cdp import page не проверяет родителя, если подмодуль уже в sys.modules.
+    for mod_name in [name for name in sys.modules if name.split(".")[0] == "nodriver"]:
+        monkeypatch.delitem(sys.modules, mod_name)
     monkeypatch.setitem(sys.modules, "nodriver", None)
 
     with pytest.raises(InspectionError, match="nodriver"):

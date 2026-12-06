@@ -9,7 +9,6 @@ from ._chrome_versions import (
     DEFAULT_CHROME_MAX_MAJOR,
     DEFAULT_CHROME_MIN_MAJOR,
 )
-
 from .database import (
     ALL_TIERS,
     AUDIO_INPUTS_EN,

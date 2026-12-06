@@ -45,6 +45,14 @@
 
 ---
 
+## Что нового в 0.6.0
+
+* Автоустановщик и автопоиск сборки **fingerprint-chromium** (`install_fingerprint_chromium`, `discover_fingerprint_chromium_executable`, `build_fingerprint_chromium_args`).
+* Кэшируемый онлайн-GeoIP-резолвер прокси `resolve_proxy_geo_online` (опрос нескольких провайдеров, выбор большинством голосов) и офлайн-фолбэк `infer_proxy_geo`.
+* Переопределение User-Agent через CDP передаёт `userAgentMetadata`, поэтому заголовки `Sec-Ch-Ua*` согласованы с `navigator.userAgentData`.
+* Автообработка нативных JS-диалогов — `enable_auto_dialog_handler` (Playwright и nodriver).
+* Версии Chrome централизованы и актуализированы до 159; обновляются скриптом `scripts/update_chrome_versions.py`.
+
 ## Установка
 
 Требуется **Python 3.11+**. Базовое ядро (`pydantic`, `chutils`) устанавливается без тяжёлых браузерных зависимостей:

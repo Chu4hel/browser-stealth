@@ -415,15 +415,11 @@ async def apply_antidetect_nodriver(
                 model=ua_meta_dict["model"],
                 mobile=ua_meta_dict["mobile"],
                 brands=[
-                    emulation.UserAgentBrandVersion(
-                        brand=b["brand"], version=b["version"]
-                    )
+                    emulation.UserAgentBrandVersion(brand=b["brand"], version=b["version"])
                     for b in ua_meta_dict["brands"]
                 ],
                 full_version_list=[
-                    emulation.UserAgentBrandVersion(
-                        brand=b["brand"], version=b["version"]
-                    )
+                    emulation.UserAgentBrandVersion(brand=b["brand"], version=b["version"])
                     for b in ua_meta_dict["fullVersionList"]
                 ],
                 full_version=ua_meta_dict["fullVersion"],

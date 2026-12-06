@@ -183,7 +183,9 @@ async def test_apply_antidetect_nodriver_sets_user_agent_metadata() -> None:
     assert params["userAgent"] == ua
     assert params["platform"] == "Win32"
     metadata = params.get("userAgentMetadata")
-    assert isinstance(metadata, dict), "userAgentMetadata должен передаваться в setUserAgentOverride"
+    assert isinstance(metadata, dict), (
+        "userAgentMetadata должен передаваться в setUserAgentOverride"
+    )
     assert metadata["platform"] == "Windows"
     assert metadata["mobile"] is False
     assert metadata["fullVersion"] == "136.0.7103.92"
@@ -191,8 +193,7 @@ async def test_apply_antidetect_nodriver_sets_user_agent_metadata() -> None:
     assert any(b.get("brand") == "Chromium" and b.get("version") == "136" for b in brands)
     full_list = metadata.get("fullVersionList") or []
     assert any(
-        b.get("brand") == "Google Chrome" and b.get("version") == "136.0.7103.92"
-        for b in full_list
+        b.get("brand") == "Google Chrome" and b.get("version") == "136.0.7103.92" for b in full_list
     )
 
 
@@ -208,7 +209,8 @@ def test_apply_antidetect_selenium_sets_user_agent_metadata() -> None:
     apply_antidetect_selenium(mock_driver, user_agent=ua)
 
     cdp_calls = [
-        call.args for call in mock_driver.execute_cdp_cmd.call_args_list
+        call.args
+        for call in mock_driver.execute_cdp_cmd.call_args_list
         if call.args and call.args[0] == "Emulation.setUserAgentOverride"
     ]
     assert len(cdp_calls) == 1
@@ -256,7 +258,8 @@ async def test_profile_adapters_set_user_agent_metadata() -> None:
     mock_tab.send = AsyncMock()
     await import_nodriver_profile(mock_tab, profile)
     ua_calls_nd = [
-        c.args for c in mock_tab.send.call_args_list
+        c.args
+        for c in mock_tab.send.call_args_list
         if c.args and c.args[0] == "Network.setUserAgentOverride"
     ]
     assert len(ua_calls_nd) == 1
@@ -267,7 +270,8 @@ async def test_profile_adapters_set_user_agent_metadata() -> None:
     mock_driver = MagicMock()
     import_selenium_profile(mock_driver, profile)
     ua_calls_sel = [
-        c.args for c in mock_driver.execute_cdp_cmd.call_args_list
+        c.args
+        for c in mock_driver.execute_cdp_cmd.call_args_list
         if c.args and c.args[0] == "Network.setUserAgentOverride"
     ]
     assert len(ua_calls_sel) == 1

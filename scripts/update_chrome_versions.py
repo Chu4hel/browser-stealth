@@ -8,9 +8,10 @@ import re
 import urllib.request
 from pathlib import Path
 
+from browser_stealth.fs import atomic_write
+
 CHROMIUMDASH_URL = (
-    "https://chromiumdash.appspot.com/fetch_releases"
-    "?channel=Stable&platform=Windows&num=5"
+    "https://chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Windows&num=5"
 )
 TARGET_FILE = (
     Path(__file__).resolve().parent.parent
@@ -62,16 +63,27 @@ def fetch_latest_chrome_release(
 
 
 def render_chrome_versions_module(major: int, full_version: str, window: int = 4) -> str:
-    """Формирует содержимое модуля `_chrome_versions.py`."""
+    """Формирует содержимое модуля `_chrome_versions.py`.
+
+    Args:
+        major: Актуальная мажорная версия Chrome Stable.
+        full_version: Полная версия Chrome (например, '158.0.8127.107').
+        window: Ширина диапазона поддерживаемых мажорных версий.
+
+    Returns:
+        Исходный код модуля констант версий Chrome.
+    """
     min_major = max(1, major - max(0, window))
     return (
         '"""Централизованные константы актуальных версий Chrome/Chromium для генераторов отпечатков."""\n\n'
         "from __future__ import annotations\n\n"
         "import re\n\n"
-        "# Актуальный диапазон версий Chrome Stable (обновляется скриптом scripts/update_chrome_versions.py)\n"
         f"DEFAULT_CHROME_MAJOR: int = {major}\n"
+        '"""Актуальная мажорная версия Chrome Stable (обновляется scripts/update_chrome_versions.py)."""\n\n'
         f"DEFAULT_CHROME_MIN_MAJOR: int = {min_major}\n"
+        '"""Нижняя граница поддерживаемого диапазона мажорных версий Chrome."""\n\n'
         f"DEFAULT_CHROME_MAX_MAJOR: int = {major}\n"
+        '"""Верхняя граница поддерживаемого диапазона мажорных версий Chrome."""\n\n'
         'DEFAULT_CHROME_VERSION: str = f"{DEFAULT_CHROME_MAJOR}.0.0.0"\n'
         f'DEFAULT_CHROME_FULL_VERSION: str = "{full_version}"\n\n\n'
         "def replace_chrome_version(user_agent: str, chrome_version: str = DEFAULT_CHROME_VERSION) -> str:\n"
@@ -88,20 +100,28 @@ def render_chrome_versions_module(major: int, full_version: str, window: int = 4
 
 def main() -> None:
     """Точка входа CLI-скрипта обновления версий Chrome."""
-    parser = argparse.ArgumentParser(description="Обновление актуальных версий Chrome в browser-stealth")
-    parser.add_argument("--dry-run", action="store_true", help="Показать найденную версию без записи файла")
-    parser.add_argument("--window", type=int, default=4, help="Ширина диапазона мажорных версий (по умолчанию 4)")
+    parser = argparse.ArgumentParser(
+        description="Обновление актуальных версий Chrome в browser-stealth"
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Показать найденную версию без записи файла"
+    )
+    parser.add_argument(
+        "--window", type=int, default=4, help="Ширина диапазона мажорных версий (по умолчанию 4)"
+    )
     args = parser.parse_args()
 
     major, full_version = fetch_latest_chrome_release()
-    content = render_chrome_versions_module(major=major, full_version=full_version, window=args.window)
+    content = render_chrome_versions_module(
+        major=major, full_version=full_version, window=args.window
+    )
 
     print(f"Latest Chrome Stable: major={major}, full={full_version}")
     if args.dry_run:
         print(f"[dry-run] Target file: {TARGET_FILE}")
         return
 
-    TARGET_FILE.write_text(content, encoding="utf-8")
+    atomic_write(TARGET_FILE, content, encoding="utf-8")
     print(f"Updated {TARGET_FILE}")
 
 

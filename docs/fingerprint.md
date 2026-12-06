@@ -82,3 +82,9 @@ pip install "browser-stealth[fingerprint]"
 При использовании `fingerprint-chromium` рекомендуется передавать `AntidetectConfig.preset_stealth_nodriver()` (включает `stealth_minimal=True`), чтобы не накладывать JS-шум поверх уже подменённого нативного C++-отпечатка:
 
 --8<-- "examples/fingerprint_chromium_launch.py"
+
+---
+
+## 5. Актуальные версии Chrome (`_chrome_versions`)
+
+Константы `DEFAULT_CHROME_MAJOR`, `DEFAULT_CHROME_MIN_MAJOR`, `DEFAULT_CHROME_MAX_MAJOR`, `DEFAULT_CHROME_VERSION` и `DEFAULT_CHROME_FULL_VERSION` в модуле `browser_stealth.fingerprint._chrome_versions` задают версию Chrome, которую подставляют генераторы User-Agent и Client Hints. Модуль перегенерируется скриптом `scripts/update_chrome_versions.py` из Chromium Dash API: `--dry-run` показывает найденную версию без записи, `--window` задаёт ширину диапазона мажорных версий (по умолчанию 4). Запись выполняется атомарно.

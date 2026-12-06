@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
 import hashlib
 import json
 import os
-from pathlib import Path
 import platform
 import shutil
 import sys
@@ -14,7 +12,12 @@ import tarfile
 import tempfile
 import urllib.request
 import zipfile
+from collections.abc import Callable, Iterable, Sequence
+from pathlib import Path
 
+from chutils.secret_manager.providers import EnvProvider
+
+from browser_stealth.fs import ensure_dir
 from browser_stealth.logging import get_logger
 
 logger = get_logger(__name__)
@@ -108,7 +111,9 @@ def build_fingerprint_chromium_args(
             args.append(f"--accept-lang={','.join(clean_langs)}")
 
     if disable_spoofing:
-        clean_disabled = [str(item).strip().lower() for item in disable_spoofing if str(item).strip()]
+        clean_disabled = [
+            str(item).strip().lower() for item in disable_spoofing if str(item).strip()
+        ]
         if clean_disabled:
             args.append(f"--disable-spoofing={','.join(clean_disabled)}")
 
@@ -139,7 +144,7 @@ def discover_fingerprint_chromium_executable(
                 if cand.is_file():
                     return str(cand.resolve())
 
-    env_path = os.environ.get("FINGERPRINT_CHROMIUM_PATH")  # chutils: ignore[ChutilsIntegrationRule]
+    env_path = EnvProvider().get("FINGERPRINT_CHROMIUM_PATH", "browser_stealth")
     if env_path:
         p_env = Path(env_path).expanduser()
         if p_env.is_file():
@@ -149,33 +154,41 @@ def discover_fingerprint_chromium_executable(
     if extra_search_dirs:
         for d in extra_search_dirs:
             d_path = Path(d).expanduser()
-            search_bases.extend([
-                d_path / "fingerprint-chromium",
-                d_path / "browsers" / "fingerprint-chromium",
-                d_path / "bin" / "fingerprint-chromium",
-            ])
+            search_bases.extend(
+                [
+                    d_path / "fingerprint-chromium",
+                    d_path / "browsers" / "fingerprint-chromium",
+                    d_path / "bin" / "fingerprint-chromium",
+                ]
+            )
 
     cwd = Path.cwd()
-    search_bases.extend([
-        cwd / "fingerprint-chromium",
-        cwd / "browsers" / "fingerprint-chromium",
-        cwd / "bin" / "fingerprint-chromium",
-    ])
+    search_bases.extend(
+        [
+            cwd / "fingerprint-chromium",
+            cwd / "browsers" / "fingerprint-chromium",
+            cwd / "bin" / "fingerprint-chromium",
+        ]
+    )
     if sys.platform.startswith("win"):
         local_appdata = Path(
             os.environ.get("LOCALAPPDATA", "")  # chutils: ignore[ChutilsIntegrationRule]
             or (Path.home() / "AppData" / "Local")
         )
-        search_bases.extend([
-            local_appdata / "fingerprint-chromium",
-            Path(r"C:\fingerprint-chromium"),
-            Path(r"D:\fingerprint-chromium"),
-        ])
+        search_bases.extend(
+            [
+                local_appdata / "fingerprint-chromium",
+                Path(r"C:\fingerprint-chromium"),
+                Path(r"D:\fingerprint-chromium"),
+            ]
+        )
     else:
-        search_bases.extend([
-            Path.home() / ".local" / "share" / "fingerprint-chromium",
-            Path("/opt/fingerprint-chromium"),
-        ])
+        search_bases.extend(
+            [
+                Path.home() / ".local" / "share" / "fingerprint-chromium",
+                Path("/opt/fingerprint-chromium"),
+            ]
+        )
 
     for base in search_bases:
         if not base.exists():
@@ -317,6 +330,7 @@ def install_fingerprint_chromium(
 
     Raises:
         RuntimeError: Если платформа не поддерживается, релиз недоступен или распаковка не удалась.
+        TypeError: Если ответ GitHub Releases API содержит assets неожиданного типа.
     """
     dest_dir = (
         Path(target_dir).expanduser()
@@ -346,13 +360,13 @@ def install_fingerprint_chromium(
             "User-Agent": "browser-stealth-installer/1.0",
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         release_data = json.loads(resp.read().decode("utf-8"))
 
     tag_name = str(release_data.get("tag_name") or "latest")
     assets = release_data.get("assets") or []
     if not isinstance(assets, list):
-        raise RuntimeError("Некорректный формат assets в ответе GitHub Releases API.")
+        raise TypeError("Некорректный формат assets в ответе GitHub Releases API.")
 
     asset_name, download_url = _select_release_asset(assets)
     logger.info("Выбран релиз fingerprint-chromium %s (%s)", tag_name, asset_name)
@@ -363,7 +377,7 @@ def install_fingerprint_chromium(
             download_url,
             headers={"User-Agent": "browser-stealth-installer/1.0"},
         )
-        with urllib.request.urlopen(dl_req, timeout=timeout) as dl_resp:  # noqa: S310
+        with urllib.request.urlopen(dl_req, timeout=timeout) as dl_resp:
             total_header = dl_resp.headers.get("Content-Length")
             total_bytes = int(total_header) if total_header and total_header.isdigit() else None
             downloaded = 0
@@ -393,7 +407,7 @@ def install_fingerprint_chromium(
 
         if force and dest_dir.exists():
             shutil.rmtree(dest_dir, ignore_errors=True)
-        dest_dir.mkdir(parents=True, exist_ok=True)
+        ensure_dir(dest_dir)
 
         if asset_name.endswith(".zip"):
             _safe_extract_zip(tmp_archive, dest_dir)

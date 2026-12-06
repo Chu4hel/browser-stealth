@@ -110,11 +110,13 @@ def test_resolve_proxy_geo_online_caches_result(mocker) -> None:
     proxy = ProxyConfig(host="203.0.113.10", port=3071, country=None)
 
     fake_resp = MagicMock()
-    fake_resp.read.return_value = json.dumps({
-        "success": True,
-        "country_code": "JP",
-        "timezone": {"id": "Asia/Tokyo"},
-    }).encode("utf-8")
+    fake_resp.read.return_value = json.dumps(
+        {
+            "success": True,
+            "country_code": "JP",
+            "timezone": {"id": "Asia/Tokyo"},
+        }
+    ).encode("utf-8")
     fake_ctx = MagicMock()
     fake_ctx.__enter__.return_value = fake_resp
 

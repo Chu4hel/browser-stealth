@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import time
+import urllib.request
 from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-import json
-import time
 from typing import TYPE_CHECKING, Any
-import urllib.request
 
 from browser_stealth.logging import get_logger
 
@@ -64,7 +64,9 @@ def infer_proxy_geo(
         proxy.country or proxy.metadata.get("country") or proxy.metadata.get("country_code")
     )
     if not raw_country and not allow_default_fallback:
-        explicit_tz = proxy.timezone or proxy.metadata.get("timezone") or proxy.metadata.get("time_zone")
+        explicit_tz = (
+            proxy.timezone or proxy.metadata.get("timezone") or proxy.metadata.get("time_zone")
+        )
         explicit_loc = proxy.locale or proxy.metadata.get("locale")
         return {
             "country": None,
@@ -156,11 +158,15 @@ def _parse_ipwho_is(payload: dict[str, Any]) -> tuple[str | None, str | None]:
 
 
 def _parse_ipinfo_io(payload: dict[str, Any]) -> tuple[str | None, str | None]:
-    return _normalize_country_code(payload.get("country")), _normalize_timezone(payload.get("timezone"))
+    return _normalize_country_code(payload.get("country")), _normalize_timezone(
+        payload.get("timezone")
+    )
 
 
 def _parse_geojs_io(payload: dict[str, Any]) -> tuple[str | None, str | None]:
-    return _normalize_country_code(payload.get("country_code")), _normalize_timezone(payload.get("timezone"))
+    return _normalize_country_code(payload.get("country_code")), _normalize_timezone(
+        payload.get("timezone")
+    )
 
 
 def _parse_freeipapi_com(payload: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -191,7 +197,7 @@ def _query_geoip_provider(
             provider.url,
             headers={"User-Agent": "browser-stealth-geo/1.0"},
         )
-        with opener.open(req, timeout=timeout) as resp:  # noqa: S310
+        with opener.open(req, timeout=timeout) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
         if isinstance(payload, dict):
             cc, tz = provider.parser(payload)

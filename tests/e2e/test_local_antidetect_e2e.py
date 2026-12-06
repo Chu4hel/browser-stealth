@@ -198,6 +198,7 @@ async def test_local_antidetect_nodriver_preserves_client_hints_headers_e2e(
 ) -> None:
     """Регрессия: при переопределении User-Agent в nodriver браузер обязан отправлять Sec-Ch-Ua*."""
     import asyncio
+
     import nodriver as uc
 
     page_url, _ = _serve_pages(local_test_server)

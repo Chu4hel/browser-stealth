@@ -439,10 +439,11 @@ def test_selenium_non_strict_continues_after_per_cookie_failure() -> None:
         "headers",
     }
     assert driver.add_cookie.call_count == 2
-    driver.execute_cdp_cmd.assert_called_once_with(
-        "Network.setUserAgentOverride",
-        {"userAgent": "ua-sentinel"},
-    )
+    driver.execute_cdp_cmd.assert_called_once()
+    cdp_method, cdp_payload = driver.execute_cdp_cmd.call_args.args
+    assert cdp_method == "Network.setUserAgentOverride"
+    assert cdp_payload["userAgent"] == "ua-sentinel"
+    assert isinstance(cdp_payload["userAgentMetadata"], dict)
     assert len(report.warnings) == 1
     assert "second-cookie-sentinel" not in report.model_dump_json()
 

@@ -272,7 +272,21 @@ async def async_enable_auto_dialog_handler(
     handle_prompt: bool = True,
     browser: Any = None,
 ) -> bool:
-    """Асинхронно подключает автообработчик диалогов и гарантирует ``Page.enable()`` в nodriver."""
+    """Асинхронно подключает автообработчик диалогов и гарантирует ``Page.enable()`` в nodriver.
+
+    Args:
+        target: Вкладка nodriver или страница Playwright.
+        accept: Принимать диалог (``True``) или отклонять (``False``).
+        prompt_text: Текст, который вводится в ``prompt`` перед принятием.
+        handle_beforeunload: Обрабатывать ли ``beforeunload``.
+        handle_alert: Обрабатывать ли ``alert``.
+        handle_confirm: Обрабатывать ли ``confirm``.
+        handle_prompt: Обрабатывать ли ``prompt``.
+        browser: Экземпляр браузера nodriver для установки общего обработчика.
+
+    Returns:
+        ``True``, если обработчик был установлен при этом вызове, иначе ``False``.
+    """
     installed = enable_auto_dialog_handler(
         target,
         accept=accept,
