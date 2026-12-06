@@ -61,7 +61,7 @@
 | `human_sleep`, `async_human_sleep` | Случайная пауза в заданном диапазоне |
 | `async_touch_tap`, `async_touch_swipe` | Эмуляция мобильных тач-событий |
 | `safe_dom_insert_text`, `async_safe_insert_text` | Вставка в controlled inputs React/Vue/Angular через нативный setter и InputEvent |
-| `wait_for_page_ready`, `PageReadyResult` | Ожидание готовности SPA-страницы (`readyState`, непустой `body`, селекторы, антибот-проверка) |
+| `wait_for_page_ready`, `PageReadyResult` | Ожидание готовности SPA-страницы (`readyState`, непустой `body`, селекторы, тишина DOM по `quiet_ms`, антибот-проверка) |
 | `dismiss_overlays`, `async_dismiss_overlays`, `OverlayPolicy`, `OverlayDismissResult` | Декларативное закрытие фоновых промо-диалогов и оверлеев с защитой целевых форм |
 | `solve_cf_turnstile` | Поиск и решение интерактивного чекбокса Cloudflare Turnstile |
 | `enable_auto_dialog_handler` | Автоматическая обработка нативных JS-диалогов (`alert`, `confirm`, `prompt`, `beforeunload`) в nodriver |
@@ -105,6 +105,8 @@
 | `await session.close()` | Идемпотентно освобождает owned-ресурсы; attached-браузер не завершается |
 
 Все встроенные провайдеры объявляют `new_page` и `pages`; возвращаемые объекты остаются provider-native (вкладки, страницы, window handles или BiDi contexts). `native` доступен всем провайдерам, `context` — Playwright и Camoufox.
+
+`NavigationResult.wait_exact` показывает, дождался ли провайдер запрошенного `wait_until` по-настоящему. У nodriver `tab.get()` возвращается сразу после `Page.navigate`, поэтому адаптер дополнительно поллит `document.readyState`: поддерживаются `domcontentloaded` и `load`, по истечении `timeout` выбрасывается `BrowserSessionTimeoutError`. Режим `network_idle` у nodriver не поддержан и отклоняется проверкой возможностей.
 
 `NavigationResult.final_url` — адрес, который вкладка фактически загрузила: провайдер читает его из `TargetInfo`/`Page.url`, а если значение пустое или отстало от навигации, дочитывает `window.location.href`. Пустая строка в `final_url` и `BrowserSessionStatus.current_url` не возвращается: при недоступности адреса поле равно `None`. У nodriver `TargetInfo` обновляется асинхронно, поэтому после `goto()` дополнительно выполняется ограниченный ре-поллинг `update_targets`, не удлиняющий навигацию при уже свежем адресе.
 

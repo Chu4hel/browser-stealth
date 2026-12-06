@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from typing import Any
 
 from browser_stealth._tab_url import current_url, static_url
@@ -12,7 +14,10 @@ from browser_stealth.connection import (
     ping_browser_tab,
 )
 from browser_stealth.env import ensure_local_no_proxy
-from browser_stealth.exceptions import BrowserSessionConfigurationError
+from browser_stealth.exceptions import (
+    BrowserSessionConfigurationError,
+    BrowserSessionTimeoutError,
+)
 from browser_stealth.humanize.page.dialogs import async_enable_auto_dialog_handler
 from browser_stealth.launchers._nodriver_tabs import (
     _pick_primary_tab,
@@ -44,6 +49,62 @@ from browser_stealth.session.protocol import (
     SessionOpenRequest,
 )
 
+_READY_STATE_ACCEPTED: dict[str, frozenset[str]] = {
+    "domcontentloaded": frozenset({"interactive", "complete"}),
+    "load": frozenset({"complete"}),
+}
+
+
+async def _wait_for_ready_state(tab: Any, wait_until: str, timeout: float) -> bool:
+    """Ждёт ``document.readyState`` до уровня ``wait_until`` поллингом ``evaluate``.
+
+    ``tab.get`` в nodriver возвращается сразу после ``Page.navigate``, не дожидаясь
+    разбора документа, поэтому состояние проверяется отдельно.
+
+    Args:
+        tab: Вкладка nodriver.
+        wait_until: Запрошенное условие завершения навигации.
+        timeout: Предельное время ожидания в секундах.
+
+    Returns:
+        True, если требуемое состояние документа действительно наблюдалось.
+
+    Raises:
+        BrowserSessionTimeoutError: Если состояние не наступило за ``timeout``.
+    """
+    accepted = _READY_STATE_ACCEPTED.get(wait_until)
+    if accepted is None:
+        return False
+    effective_timeout = max(0.0, float(timeout))
+    deadline = time.monotonic() + effective_timeout
+    delay = 0.05
+    last_state = ""
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            state = await asyncio.wait_for(
+                tab.evaluate("document.readyState"),
+                timeout=min(2.0, remaining),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            state = None
+        if isinstance(state, dict):
+            state = state.get("readyState")
+        if isinstance(state, str):
+            last_state = state.strip().lower()
+            if last_state in accepted:
+                return True
+        await asyncio.sleep(min(delay, max(0.0, deadline - time.monotonic())))
+        delay = min(delay * 2.0, 0.25)
+    raise BrowserSessionTimeoutError(
+        f"Документ не достиг wait_until={wait_until!r} за {effective_timeout:.1f} с "
+        f"(readyState={last_state!r})."
+    )
+
 
 class NodriverAdapter:
     """Управляет owned и borrowed nodriver-браузером."""
@@ -61,8 +122,8 @@ class NodriverAdapter:
             persistent_profile=True,
             launch_proxy=True,
             route_interception="top_level",
-            wait_modes=("load",),
-            waits_exact=False,
+            wait_modes=("domcontentloaded", "load"),
+            waits_exact=True,
             new_page=True,
             pages=True,
             native=True,
@@ -156,19 +217,18 @@ class NodriverAdapter:
             )
             lease.page = tab
         else:
-            import asyncio
-
             if auto_dialogs:
                 await async_enable_auto_dialog_handler(tab, browser=lease.native)
             previous_url = static_url(tab)
             await asyncio.wait_for(tab.get(request.url), timeout=timeout)
             await refresh_target_url(lease.native, tab, previous_url=previous_url)
+        wait_exact = await _wait_for_ready_state(tab, request.wait_until, timeout)
         final_url = await current_url(tab) or None
         return NavigationResult(
             requested_url=request.url,
             final_url=final_url,
             wait_until=request.wait_until,
-            wait_exact=False,
+            wait_exact=wait_exact,
         )
 
     async def new_page(self, lease: AdapterLease) -> Any:

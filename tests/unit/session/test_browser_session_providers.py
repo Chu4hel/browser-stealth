@@ -14,6 +14,7 @@ from browser_stealth.antidetect.config import AntidetectConfig
 from browser_stealth.exceptions import (
     BrowserSessionConfigurationError,
     BrowserSessionError,
+    BrowserSessionTimeoutError,
     UnsupportedProviderCapabilityError,
 )
 from browser_stealth.launchers._cdp_discovery import (
@@ -114,8 +115,8 @@ _COMMON_CAPABILITIES = {
                 "persistent_profile": True,
                 "launch_proxy": True,
                 "route_interception": "top_level",
-                "wait_modes": ("load",),
-                "waits_exact": False,
+                "wait_modes": ("domcontentloaded", "load"),
+                "waits_exact": True,
                 "native_context": False,
                 "profile_data": True,
                 "antidetect": True,
@@ -790,7 +791,11 @@ async def test_nodriver_urls_fall_back_to_evaluate_when_target_is_empty(
     tab = MagicMock()
     tab.target.url = ""
     tab.get = AsyncMock()
-    tab.evaluate = AsyncMock(return_value="https://example.com/final")
+    tab.evaluate = AsyncMock(
+        side_effect=lambda expression: (
+            "complete" if expression == "document.readyState" else "https://example.com/final"
+        )
+    )
     browser = MagicMock()
     browser.update_targets = AsyncMock()
     monkeypatch.setattr(
@@ -924,3 +929,71 @@ async def test_selenium_close_stops_service_when_quit_fails(
 
     driver.quit.assert_called_once()
     service.stop.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_nodriver_goto_waits_for_document_ready_state() -> None:
+    """goto ждёт load через поллинг readyState, раз tab.get возвращается сразу."""
+    tab = MagicMock()
+    tab.target.url = "https://example.com"
+    tab.get = AsyncMock()
+    tab.evaluate = AsyncMock(side_effect=["loading", "complete"])
+    browser = MagicMock()
+    browser.update_targets = AsyncMock()
+    adapter = NodriverAdapter()
+    lease = AdapterLease(
+        native=browser,
+        page=tab,
+        provider_state={"auto_accept_dialogs": False},
+    )
+
+    result = await adapter.goto(lease, NavigationRequest(url="https://example.com"))
+
+    assert result.wait_exact is True
+    assert result.wait_until == "load"
+    assert tab.evaluate.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_nodriver_goto_accepts_domcontentloaded_state() -> None:
+    """Для wait_until=domcontentloaded достаточно readyState=interactive."""
+    tab = MagicMock()
+    tab.target.url = "https://example.com"
+    tab.get = AsyncMock()
+    tab.evaluate = AsyncMock(return_value="interactive")
+    browser = MagicMock()
+    browser.update_targets = AsyncMock()
+    adapter = NodriverAdapter()
+    lease = AdapterLease(
+        native=browser,
+        page=tab,
+        provider_state={"auto_accept_dialogs": False},
+    )
+
+    result = await adapter.goto(
+        lease,
+        NavigationRequest(url="https://example.com", wait_until="domcontentloaded"),
+    )
+
+    assert result.wait_exact is True
+    assert tab.evaluate.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_nodriver_goto_times_out_when_document_never_becomes_ready() -> None:
+    """Если документ не достигает нужного readyState, goto падает по таймауту."""
+    tab = MagicMock()
+    tab.target.url = "https://example.com"
+    tab.get = AsyncMock()
+    tab.evaluate = AsyncMock(return_value="loading")
+    browser = MagicMock()
+    browser.update_targets = AsyncMock()
+    adapter = NodriverAdapter()
+    lease = AdapterLease(
+        native=browser,
+        page=tab,
+        provider_state={"auto_accept_dialogs": False},
+    )
+
+    with pytest.raises(BrowserSessionTimeoutError):
+        await adapter.goto(lease, NavigationRequest(url="https://example.com", timeout=0.2))

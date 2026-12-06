@@ -178,11 +178,11 @@ overlay от страницы нельзя. `inspect.snapshot()` и `inspect.fin
 
 ## 9. Ожидание готовности SPA-страницы (`wait_for_page_ready`)
 
-`wait_for_page_ready()` поллит `document.readyState`, наличие непустого `document.body`, появление хотя бы одного из `expected_selectors` и при `check_anti_bot=True` периодически проверяет антибот-челленджи (включая Cloudflare Turnstile и image-капчи):
+`wait_for_page_ready()` поллит `document.readyState`, наличие непустого `document.body`, появление хотя бы одного из `expected_selectors` и при `check_anti_bot=True` периодически проверяет антибот-челленджи (включая Cloudflare Turnstile и image-капчи). Параметр `quiet_ms` добавляет ожидание тишины DOM: страница считается готовой только после того, как `MutationObserver` не видел изменений указанное число миллисекунд (0 — не ждать, поведение по умолчанию):
 
 --8<-- "examples/humanize_page_ready.py"
 
-Возвращаемая модель `PageReadyResult` поддерживает приведение к `bool` (`if await wait_for_page_ready(...):`) и содержит поля `ready`, `ready_state`, `has_body`, `matched_selector`, `anti_bot_detected`, `anti_bot_kind`, `timed_out`, `elapsed_ms`. Параметры `raise_on_timeout=True` и `raise_on_anti_bot=True` позволяют сразу прерывать ожидание исключением (`BrowserSessionTimeoutError` / `BrowserStealthError`).
+Возвращаемая модель `PageReadyResult` поддерживает приведение к `bool` (`if await wait_for_page_ready(...):`) и содержит поля `ready`, `ready_state`, `has_body`, `matched_selector`, `quiet_ms`, `anti_bot_detected`, `anti_bot_kind`, `timed_out`, `elapsed_ms`. Параметры `raise_on_timeout=True` и `raise_on_anti_bot=True` позволяют сразу прерывать ожидание исключением (`BrowserSessionTimeoutError` / `BrowserStealthError`).
 
 ---
 
