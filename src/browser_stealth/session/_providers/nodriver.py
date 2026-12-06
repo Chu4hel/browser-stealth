@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from browser_stealth._tab_url import current_url, static_url
 from browser_stealth.antidetect.plan import AntidetectApplyReport, AntidetectPlan
 from browser_stealth.connection import (
     BROWSER_DETACHED_ATTR,
@@ -13,7 +14,11 @@ from browser_stealth.connection import (
 from browser_stealth.env import ensure_local_no_proxy
 from browser_stealth.exceptions import BrowserSessionConfigurationError
 from browser_stealth.humanize.page.dialogs import async_enable_auto_dialog_handler
-from browser_stealth.launchers._nodriver_tabs import _pick_primary_tab, safe_get_or_open_tab
+from browser_stealth.launchers._nodriver_tabs import (
+    _pick_primary_tab,
+    refresh_target_url,
+    safe_get_or_open_tab,
+)
 from browser_stealth.launchers.nodriver import (
     _REATTACHED_ATTR,
     _close_browser,
@@ -136,7 +141,8 @@ class NodriverAdapter:
             request: Параметры навигации.
 
         Returns:
-            Результат навигации ``NavigationResult``.
+            Результат навигации ``NavigationResult``; ``final_url`` читается
+            из TargetInfo, а при пустом значении — через ``window.location.href``.
         """
         timeout = request.timeout or 30.0
         tab = lease.page
@@ -154,12 +160,10 @@ class NodriverAdapter:
 
             if auto_dialogs:
                 await async_enable_auto_dialog_handler(tab, browser=lease.native)
+            previous_url = static_url(tab)
             await asyncio.wait_for(tab.get(request.url), timeout=timeout)
-        target = getattr(tab, "target", None)
-        final_url = getattr(target, "url", None)
-        if not isinstance(final_url, str):
-            candidate = getattr(tab, "url", None)
-            final_url = candidate if isinstance(candidate, str) else None
+            await refresh_target_url(lease.native, tab, previous_url=previous_url)
+        final_url = await current_url(tab) or None
         return NavigationResult(
             requested_url=request.url,
             final_url=final_url,
@@ -261,15 +265,12 @@ class NodriverAdapter:
             lease: Активный lease провайдера.
 
         Returns:
-            Снимок состояния провайдера ``ProviderSnapshot``.
+            Снимок состояния провайдера ``ProviderSnapshot``; ``current_url``
+            равен ``None``, если адрес прочитать не удалось.
         """
         connected = await self.check_connection(lease)
         tab = lease.page if lease.page is not None else _pick_primary_tab(lease.native)
-        target = getattr(tab, "target", None)
-        url = getattr(target, "url", None)
-        if not isinstance(url, str):
-            candidate = getattr(tab, "url", None)
-            url = candidate if isinstance(candidate, str) else None
+        url = await current_url(tab) or None
         return ProviderSnapshot(connected=connected, current_url=url)
 
     async def close(self, lease: AdapterLease) -> None:

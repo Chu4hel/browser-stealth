@@ -24,6 +24,30 @@ async def test_safe_get_or_open_tab_normal() -> None:
 
 
 @pytest.mark.asyncio
+async def test_safe_get_or_open_tab_refreshes_target_url_after_navigation() -> None:
+    """Повторный update_targets догоняет TargetInfo, отставший после навигации."""
+    tab = MagicMock()
+    tab.target.url = ""
+    browser = MagicMock()
+
+    async def fake_get(_url: str) -> MagicMock:
+        return tab
+
+    async def fake_update_targets() -> None:
+        if browser.get.await_count:
+            tab.target.url = "https://example.com/final"
+
+    browser.get = AsyncMock(side_effect=fake_get)
+    browser.update_targets = AsyncMock(side_effect=fake_update_targets)
+
+    result = await safe_get_or_open_tab(browser, "https://example.com/final")
+
+    assert result is tab
+    assert result.target.url == "https://example.com/final"
+    assert browser.update_targets.await_count >= 2
+
+
+@pytest.mark.asyncio
 async def test_safe_get_or_open_tab_stop_iteration_fallback() -> None:
     browser = MagicMock()
     browser.targets = []

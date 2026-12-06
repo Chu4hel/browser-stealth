@@ -201,7 +201,12 @@ class NavigationRequest(BaseModel):
 
 
 class NavigationResult(BaseModel):
-    """Нормализованный результат навигации."""
+    """Нормализованный результат навигации.
+
+    ``final_url`` — фактический адрес вкладки после навигации: провайдер берёт
+    его из TargetInfo/Page.url, а при пустом устаревшем значении дочитывает
+    ``window.location.href``. Пустая строка не возвращается, при неудаче — ``None``.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

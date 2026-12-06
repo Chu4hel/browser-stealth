@@ -39,6 +39,7 @@ from browser_stealth.session.models import (
     BrowserProvider,
     BrowserSessionConfig,
     ConnectionMode,
+    NavigationRequest,
     ProviderCapabilities,
     ProxyStatus,
     ResourceOwnership,
@@ -779,6 +780,47 @@ async def test_nodriver_connection_check_propagates_ping_timeout(
         await NodriverAdapter().check_connection(AdapterLease(native=browser))
 
     ping.assert_awaited_once_with(browser, raise_on_timeout=True)
+
+
+@pytest.mark.asyncio
+async def test_nodriver_urls_fall_back_to_evaluate_when_target_is_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Пустой TargetInfo не превращается в пустую строку URL."""
+    tab = MagicMock()
+    tab.target.url = ""
+    tab.get = AsyncMock()
+    tab.evaluate = AsyncMock(return_value="https://example.com/final")
+    browser = MagicMock()
+    browser.update_targets = AsyncMock()
+    monkeypatch.setattr(
+        "browser_stealth.session._providers.nodriver.check_browser_alive",
+        lambda _browser: True,
+    )
+    monkeypatch.setattr(
+        "browser_stealth.session._providers.nodriver.ping_browser_tab",
+        AsyncMock(return_value=True),
+    )
+    adapter = NodriverAdapter()
+    lease = AdapterLease(
+        native=browser,
+        page=tab,
+        provider_state={"auto_accept_dialogs": False},
+    )
+
+    result = await adapter.goto(
+        lease,
+        NavigationRequest(url="https://example.com", timeout=5.0),
+    )
+    snapshot = await adapter.describe(lease)
+
+    assert result.final_url == "https://example.com/final"
+    assert snapshot.current_url == "https://example.com/final"
+
+    tab.evaluate = AsyncMock(return_value="")
+    empty_snapshot = await adapter.describe(lease)
+
+    assert empty_snapshot.current_url is None
 
 
 @pytest.mark.asyncio

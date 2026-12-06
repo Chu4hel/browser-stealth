@@ -60,7 +60,11 @@ class AdapterLease:
 
 @dataclass(frozen=True, slots=True)
 class ProviderSnapshot:
-    """Наблюдаемое состояние провайдера."""
+    """Наблюдаемое состояние провайдера.
+
+    ``current_url`` повторяет контракт ``NavigationResult.final_url``: пустая
+    строка не возвращается, при недоступности адреса — ``None``.
+    """
 
     connected: bool = True
     current_url: str | None = None
