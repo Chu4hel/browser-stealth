@@ -61,6 +61,7 @@ nav:
   - Портативное шифрование (crypto): crypto.md
   - Менеджер профилей (profiles): profiles.md
   - Управление прокси (proxy): proxy.md
+  - Разрешения браузера (permissions): permissions.md
   - Синтез цифровой личности (fingerprint): fingerprint.md
   - Автотестирование и моки (testing): testing.md
   - Спецификация экстракции: extraction_spec.md

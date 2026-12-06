@@ -92,6 +92,7 @@ ILLUSTRATIVE_EXAMPLES = frozenset(
         "inspection_nodriver.py",
         "inspection_redaction.py",
         "inspection_snapshot.py",
+        "permissions.py",
         "profile_exports.py",
         "profile_launch.py",
         "profile_warmer.py",
