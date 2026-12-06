@@ -390,3 +390,14 @@ report = await get_bidi_capability_report(
 - `failed` — проверка проводилась, но завершилась ошибкой аргументов, frame/session, timeout, disconnect или протокола.
 
 `invalid argument`, `no such frame` и `invalid session id` не означают `unsupported`. Отчёт не содержит сырой WebSocket URL, `sessionId`, credentials, query, fragment, stacktrace и произвольных capabilities; declared metadata ограничена `browserName`, `browserVersion`, `platformName`.
+
+## 18. Подпакет `browser_stealth.expect`
+
+Действие с наблюдением результата: «нажатие сработало?». Полное руководство — [Наблюдение за результатом](expect.md).
+
+| Имя | Описание |
+|---|---|
+| `change` | Снимок отпечатка → действие → быстрое слежение (`MutationObserver` + кадры) → `{changed, what, transient, duration_ms}` |
+| `ChangeResult` | Итог наблюдения: метки изменений, откат, длительность, журнал событий |
+| `ChangeEvent` | Одно событие журнала: тип, узел, атрибут, значения «до/после» |
+| `ChangeObservationError` | Наблюдатель не установился или вкладка недоступна |

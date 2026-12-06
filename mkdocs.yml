@@ -57,6 +57,7 @@ nav:
   - Антидетект и маскировка (antidetect): antidetect.md
   - WebDriver BiDi (bidi): bidi.md
   - Инспекция страницы (inspect): inspection.md
+  - Наблюдение за результатом (expect): expect.md
   - Конкурентность и пулы (concurrency): concurrency.md
   - Портативное шифрование (crypto): crypto.md
   - Менеджер профилей (profiles): profiles.md

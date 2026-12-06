@@ -12,6 +12,7 @@ from . import (
     concurrency,
     connection,
     env,
+    expect,
     fingerprint,
     forms,
     humanize,
@@ -108,6 +109,7 @@ from .exceptions import (
     BrowserSessionProfileError,
     BrowserSessionTimeoutError,
     BrowserStealthError,
+    ChangeObservationError,
     ClickInterceptedError,
     ElementNotFoundError,
     ElementObscuredError,
@@ -127,6 +129,7 @@ from .exceptions import (
     UnsupportedProviderCapabilityError,
     is_retryable_error,
 )
+from .expect import ChangeEvent, ChangeResult, change
 from .forms import FormQuestion, extract_form_questions, fill_form
 from .humanize.actions import (
     ClickResult,
@@ -322,6 +325,9 @@ __all__ = [
     "CapabilityOperation",
     "CapabilityReport",
     "CaptchaSnapshot",
+    "ChangeEvent",
+    "ChangeObservationError",
+    "ChangeResult",
     "CleanupContext",
     "CleanupHook",
     "CleanupIssue",
@@ -448,6 +454,7 @@ __all__ = [
     "captcha_snapshot",
     "capture_captcha_snapshot",
     "capture_page_snapshot_mhtml",
+    "change",
     "check_browser_alive",
     "cleanup_duplicate_empty_tabs",
     "click",
@@ -468,6 +475,7 @@ __all__ = [
     "ensure_local_no_proxy",
     "env",
     "estimate_typing_duration",
+    "expect",
     "extract_cdp_endpoint",
     "extract_form_questions",
     "fill_form",
