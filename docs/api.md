@@ -106,6 +106,8 @@
 
 Все встроенные провайдеры объявляют `new_page` и `pages`; возвращаемые объекты остаются provider-native (вкладки, страницы, window handles или BiDi contexts). `native` доступен всем провайдерам, `context` — Playwright и Camoufox.
 
+`NavigationResult.final_url` — адрес, который вкладка фактически загрузила: провайдер читает его из `TargetInfo`/`Page.url`, а если значение пустое или отстало от навигации, дочитывает `window.location.href`. Пустая строка в `final_url` и `BrowserSessionStatus.current_url` не возвращается: при недоступности адреса поле равно `None`. У nodriver `TargetInfo` обновляется асинхронно, поэтому после `goto()` дополнительно выполняется ограниченный ре-поллинг `update_targets`, не удлиняющий навигацию при уже свежем адресе.
+
 `BrowserSessionStatus` содержит `state` (`new`, `opening`, `ready`, `disconnected`, `closing`, `closed`, `failed`), `connection_mode`, `ownership`, endpoint без секретов, proxy без credentials, capabilities, warnings и отчёты. `close_timeout` задаёт общий дедлайн cleanup. После закрытия `cleanup_issues` перечисляет структурированные сбои, `cleanup_complete=False` означает незавершённый cleanup (таймаут или отмену), а `possible_resource_leak=True` предупреждает о возможной утечке; обычные ошибки могут присутствовать и при `cleanup_complete=True`.
 
 ### Матрица провайдеров
