@@ -1,5 +1,6 @@
 """Безопасные взаимодействия с элементами и содержимым страницы."""
 
+from .dialogs import enable_auto_dialog_handler
 from .overlays import (
     DEFAULT_BACKDROP_SELECTORS,
     DEFAULT_OVERLAY_CLOSE_SELECTORS,
@@ -20,5 +21,6 @@ __all__ = [
     "PageReadyResult",
     "async_dismiss_overlays",
     "dismiss_overlays",
+    "enable_auto_dialog_handler",
     "wait_for_page_ready",
 ]

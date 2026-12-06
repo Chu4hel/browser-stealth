@@ -7,6 +7,10 @@ import inspect
 import time
 from typing import Any
 
+from browser_stealth.humanize.page.dialogs import (
+    async_enable_auto_dialog_handler,
+    enable_auto_dialog_handler,
+)
 from browser_stealth.logging import get_logger
 
 logger = get_logger(__name__)
@@ -166,6 +170,8 @@ async def safe_get_or_open_tab(
     browser: Any,
     url: str,
     timeout: float = 10.0,
+    *,
+    auto_accept_dialogs: bool = True,
 ) -> Any:
     """Безопасно переходит по URL или открывает новую вкладку с защитой от race conditions nodriver.
 
@@ -203,19 +209,24 @@ async def safe_get_or_open_tab(
         await asyncio.sleep(0.15)
 
     try:
-        return await browser.get(url)
+        tab = await browser.get(url)
     except (StopIteration, RuntimeError, Exception) as exc:
         if "StopIteration" in str(exc) or isinstance(exc, StopIteration):
             logger.warning(
                 "nodriver browser.get() вызвал ошибку race condition (%s), принудительно открываем через new_tab=True...",
                 exc,
             )
-            return await browser.get(url, new_tab=True)
-        raise
+            tab = await browser.get(url, new_tab=True)
+        else:
+            raise
+    if auto_accept_dialogs and tab is not None:
+        await async_enable_auto_dialog_handler(tab, browser=browser)
+    return tab
 
 
 __all__ = [
     "cleanup_duplicate_empty_tabs",
     "close_tab",
+    "enable_auto_dialog_handler",
     "safe_get_or_open_tab",
 ]

@@ -14,7 +14,7 @@ from .._actions_helpers import (
     _generate_scroll_points,
     _is_nodriver,
     _is_playwright,
-    _resolve_async_element_coordinates,
+    _resolve_async_element_box_and_coordinates,
     _run_with_timeout,
     _safe_get_async_url,
     async_human_sleep,
@@ -410,6 +410,42 @@ def scroll_to(
             time.sleep(delay_between_steps)
 
 
+async def _run_hit_test(
+    page: Any,
+    *,
+    selector: str,
+    x: int,
+    y: int,
+    candidate_count: int | None,
+    started_at: float,
+) -> ClickResult:
+    """Выполняет JavaScript hit-test и формирует ClickResult."""
+    script = build_hit_test_script(
+        selector=selector,
+        x=x,
+        y=y,
+    )
+    if _is_nodriver(page):
+        script = f"JSON.stringify({script})"
+    raw = await page.evaluate(script)
+    parsed = _parse_hit_test_response(
+        raw,
+        x=x,
+        y=y,
+        selector=selector,
+    )
+    return ClickResult(
+        parsed.status,
+        parsed.x,
+        parsed.y,
+        parsed.selector,
+        reason=parsed.reason,
+        top_element=parsed.top_element,
+        candidate_count=candidate_count,
+        elapsed_ms=(time.monotonic() - started_at) * 1000.0,
+    )
+
+
 async def async_click(
     page: Any,
     selector: str | None = None,
@@ -459,11 +495,31 @@ async def async_click(
         if hit_test and not expected_selector.strip():
             raise ValueError("Для hit_test=True необходимо указать CSS-селектор selector.")
 
+        effective_bounds = bounds
         if target_x is None or target_y is None:
             if selector is None:
                 raise ValueError("Необходимо указать координаты (x, y) или CSS-селектор selector.")
 
-            target_x, target_y = await _resolve_async_element_coordinates(page, selector)
+            (
+                (target_x, target_y),
+                resolved_bounds,
+            ) = await _resolve_async_element_box_and_coordinates(page, selector)
+            if effective_bounds is None:
+                effective_bounds = resolved_bounds
+
+        if hit_test:
+            pre_hit = await _run_hit_test(
+                page,
+                selector=expected_selector,
+                x=target_x,
+                y=target_y,
+                candidate_count=None,
+                started_at=started_at,
+            )
+            if not pre_hit.clicked:
+                if on_intercept == "raise":
+                    raise ClickInterceptedError(pre_hit)
+                return pre_hit
 
         # 1. Плавное перемещение к цели
         await async_move_mouse(
@@ -472,7 +528,7 @@ async def async_click(
             y=target_y,
             start=start,
             algorithm=algorithm,
-            bounds=bounds,
+            bounds=effective_bounds,
         )
 
         # 2. Пауза перед нажатием
@@ -490,29 +546,13 @@ async def async_click(
 
         hit_result: ClickResult | None = None
         if hit_test:
-            script = build_hit_test_script(
+            hit_result = await _run_hit_test(
+                page,
                 selector=expected_selector,
                 x=target_x,
                 y=target_y,
-            )
-            if _is_nodriver(page):
-                script = f"JSON.stringify({script})"
-            raw = await page.evaluate(script)
-            parsed = _parse_hit_test_response(
-                raw,
-                x=target_x,
-                y=target_y,
-                selector=expected_selector,
-            )
-            hit_result = ClickResult(
-                parsed.status,
-                parsed.x,
-                parsed.y,
-                parsed.selector,
-                reason=parsed.reason,
-                top_element=parsed.top_element,
                 candidate_count=candidate_count,
-                elapsed_ms=(time.monotonic() - started_at) * 1000.0,
+                started_at=started_at,
             )
             if not hit_result.clicked:
                 if on_intercept == "raise":

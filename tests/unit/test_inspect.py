@@ -745,6 +745,22 @@ async def test_async_find_cascade_returns_missing_without_match() -> None:
 
 
 @pytest.mark.asyncio
+async def test_async_find_cascade_script_filters_invisible_elements() -> None:
+    """Скрипт каскада проверяет querySelectorAll и видимость кандидатов."""
+    tab = FakeCascadeTab("#visible", object())
+
+    found, matched = await async_find_cascade(tab, ["#hidden", "#visible"])
+
+    assert found is not None
+    assert matched == "#visible"
+    script = tab.evaluate_calls[0]
+    assert "querySelectorAll" in script
+    assert "getBoundingClientRect" in script
+    assert "visibility" in script
+    assert "opacity" in script
+
+
+@pytest.mark.asyncio
 async def test_audit_selectors_reports_ok_fallback_and_missing() -> None:
     """Selector Doctor различает primary, fallback и missing."""
     fallback_tab = FakeCascadeTab("#alt", object())
@@ -801,6 +817,10 @@ async def test_capture_page_snapshot_mhtml_returns_bytes(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_save_mhtml_requires_nodriver(tmp_path, monkeypatch) -> None:
     """Проверяет понятную ошибку без установленного nodriver."""
+    # Фейковые модули nodriver от других тестов сделали бы импорт успешным:
+    # from nodriver.cdp import page не проверяет родителя, если подмодуль уже в sys.modules.
+    for mod_name in [name for name in sys.modules if name.split(".")[0] == "nodriver"]:
+        monkeypatch.delitem(sys.modules, mod_name)
     monkeypatch.setitem(sys.modules, "nodriver", None)
 
     with pytest.raises(InspectionError, match="nodriver"):

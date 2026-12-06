@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from .geo import COUNTRY_GEO_MAP as COUNTRY_GEO_MAP
     from .geo import align_proxy_with_antidetect as align_proxy_with_antidetect
     from .geo import infer_proxy_geo as infer_proxy_geo
+    from .geo import resolve_proxy_geo_online as resolve_proxy_geo_online
     from .models import ProxyConfig as ProxyConfig
     from .models import ProxyHealthResult as ProxyHealthResult
     from .parser import parse_proxy as parse_proxy
@@ -51,6 +52,7 @@ _LAZY_MAPPING = {
     "infer_proxy_geo": (".geo", "infer_proxy_geo"),
     "nodriver_proxy": (".adapters", "nodriver_proxy"),
     "parse_proxy": (".parser", "parse_proxy"),
+    "resolve_proxy_geo_online": (".geo", "resolve_proxy_geo_online"),
     "setup_browser_proxy": (".tunnel", "setup_browser_proxy"),
 }
 
@@ -90,5 +92,6 @@ __all__ = [
     "infer_proxy_geo",
     "nodriver_proxy",
     "parse_proxy",
+    "resolve_proxy_geo_online",
     "setup_browser_proxy",
 ]

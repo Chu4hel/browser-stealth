@@ -413,11 +413,7 @@ class SmartProxyResolver:
             await writer.drain()
 
             conn_resp = await asyncio.wait_for(reader.read(16), timeout=timeout)
-            if len(conn_resp) >= 2 and conn_resp[1] == 0x00:
-                return True
-
-            # Если рукопожатие успешно пройдено, считаем прокси доступным
-            return len(conn_resp) >= 2
+            return len(conn_resp) >= 2 and conn_resp[1] == 0x00
         except Exception:
             return False
         finally:
@@ -499,7 +495,7 @@ class SmartProxyResolver:
         # 2. Генерируем кандидатов
         candidates = self.generate_candidates(clean_raw)
         if not candidates:
-            return clean_raw
+            return clean_raw if default_fallback else None
 
         # 3. Последовательно опрашиваем кандидатов (HTTP -> SOCKS5 -> перестановки)
         for cand in candidates:
@@ -520,7 +516,7 @@ class SmartProxyResolver:
         if default_fallback and candidates:
             return candidates[0]
 
-        return clean_raw
+        return None
 
     async def resolve_config(
         self,

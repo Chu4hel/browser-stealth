@@ -387,3 +387,224 @@ def test_explicit_browserforge_does_not_fallback(mocker: MockerFixture) -> None:
         synthesizer.synthesize("seed")
 
     procedural_synthesize.assert_not_called()
+
+
+def test_procedural_uses_centralized_chrome_version_range() -> None:
+    """ProceduralProvider использует актуальный диапазон DEFAULT_CHROME_MIN_MAJOR..MAX_MAJOR."""
+    import re
+
+    from browser_stealth.fingerprint._chrome_versions import (
+        DEFAULT_CHROME_MAX_MAJOR,
+        DEFAULT_CHROME_MIN_MAJOR,
+        replace_chrome_version,
+    )
+
+    fp = FingerprintSynthesizer(mode="procedural").synthesize(seed="chrome_version_check")
+    match = re.search(r"Chrome/(\d+)\.", fp.user_agent)
+    assert match is not None
+    major = int(match.group(1))
+    assert DEFAULT_CHROME_MIN_MAJOR <= major <= DEFAULT_CHROME_MAX_MAJOR
+
+    updated = replace_chrome_version(fp.user_agent, "160.0.0.0")
+    assert "Chrome/160.0.0.0" in updated
+
+
+def test_update_chrome_versions_script_parses_release(mocker: MockerFixture) -> None:
+    """Проверяет парсинг ответа Chromium Dash и генерацию _chrome_versions.py."""
+    import importlib.util
+    from pathlib import Path
+
+    script_path = Path(__file__).resolve().parents[2] / "scripts" / "update_chrome_versions.py"
+    spec = importlib.util.spec_from_file_location("update_chrome_versions", script_path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    fake_resp = MagicMock()
+    fake_resp.read.return_value = b'[{"version": "159.0.8154.34"}, {"version": "158.0.8127.108"}]'
+    fake_ctx = MagicMock()
+    fake_ctx.__enter__.return_value = fake_resp
+    mocker.patch("urllib.request.urlopen", return_value=fake_ctx)
+
+    major, full_ver = mod.fetch_latest_chrome_release()
+    assert major == 159
+    assert full_ver == "159.0.8154.34"
+
+    rendered = mod.render_chrome_versions_module(major=159, full_version="159.0.8154.34", window=4)
+    assert "DEFAULT_CHROME_MAJOR: int = 159" in rendered
+    assert "DEFAULT_CHROME_MIN_MAJOR: int = 155" in rendered
+    assert 'DEFAULT_CHROME_FULL_VERSION: str = "159.0.8154.34"' in rendered
+
+
+def test_chromium_cpp_args_and_discovery(tmp_path: Path) -> None:
+    """Проверяет генерацию флагов fingerprint-chromium и автопоиск бинарника."""
+    import sys
+
+    from browser_stealth.fingerprint import (
+        build_fingerprint_chromium_args,
+        discover_fingerprint_chromium_executable,
+        seed_to_chromium_int,
+    )
+
+    s1 = seed_to_chromium_int("gem2")
+    s2 = seed_to_chromium_int("gem2")
+    s3 = seed_to_chromium_int("default")
+    assert s1 == s2
+    assert s1 > 0
+    assert s1 != s3
+
+    args = build_fingerprint_chromium_args(
+        "gem2",
+        platform="windows",
+        brand="Chrome",
+        brand_version="148.0.7778.215",
+        hardware_concurrency=8,
+        timezone="Europe/Berlin",
+        locale="de-DE",
+        languages=["de-DE", "en-US"],
+        disable_spoofing=["font"],
+    )
+    assert f"--fingerprint={s1}" in args
+    assert "--fingerprint-platform=windows" in args
+    assert "--fingerprint-brand=Chrome" in args
+    assert "--fingerprint-brand-version=148.0.7778.215" in args
+    assert "--fingerprint-hardware-concurrency=8" in args
+    assert "--timezone=Europe/Berlin" in args
+    assert "--lang=de-DE" in args
+    assert "--accept-lang=de-DE,en-US" in args
+    assert "--disable-spoofing=font" in args
+
+    fp_dir = tmp_path / "browsers" / "fingerprint-chromium"
+    fp_dir.mkdir(parents=True)
+    fake_exe = fp_dir / ("chrome.exe" if sys.platform.startswith("win") else "chrome")
+    fake_exe.write_bytes(b"")
+    found = discover_fingerprint_chromium_executable(extra_search_dirs=[tmp_path])
+    assert found == str(fake_exe.resolve())
+
+
+def test_install_fingerprint_chromium_downloads_and_extracts(
+    tmp_path: Path,
+    mocker: MockerFixture,
+) -> None:
+    """Проверяет скачивание и распаковку последнего релиза fingerprint-chromium."""
+    import io
+    import sys
+    import tarfile
+    import zipfile
+
+    from browser_stealth.fingerprint import install_fingerprint_chromium
+
+    target_dir = tmp_path / "browsers" / "fingerprint-chromium"
+    is_win = sys.platform.startswith("win")
+    asset_name = (
+        "ungoogled-chromium_150.0.7871.186-1.1_windows_x64.zip"
+        if is_win
+        else "ungoogled-chromium-150.0.7871.186-1-x86_64_linux.tar.xz"
+    )
+    exe_name = "chrome.exe" if is_win else "chrome"
+
+    archive_buf = io.BytesIO()
+    if is_win:
+        with zipfile.ZipFile(archive_buf, "w") as zf:
+            zf.writestr(f"ungoogled-chromium/{exe_name}", b"MZ_FAKE_CHROME")
+    else:
+        with tarfile.open(fileobj=archive_buf, mode="w:xz") as tf:
+            data = b"ELF_FAKE_CHROME"
+            info = tarfile.TarInfo(name=f"ungoogled-chromium/{exe_name}")
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+    archive_bytes = archive_buf.getvalue()
+
+    release_json = json.dumps(
+        {
+            "tag_name": "150.0.7871.186",
+            "assets": [
+                {
+                    "name": asset_name,
+                    "browser_download_url": f"https://example.invalid/{asset_name}",
+                }
+            ],
+        }
+    ).encode("utf-8")
+
+    api_resp = MagicMock()
+    api_resp.read.return_value = release_json
+    api_ctx = MagicMock()
+    api_ctx.__enter__.return_value = api_resp
+
+    dl_resp = MagicMock()
+    dl_resp.headers = {"Content-Length": str(len(archive_bytes))}
+    dl_resp.read.side_effect = [archive_bytes, b""]
+    dl_ctx = MagicMock()
+    dl_ctx.__enter__.return_value = dl_resp
+
+    urlopen_mock = mocker.patch(
+        "browser_stealth.fingerprint.chromium_cpp.urllib.request.urlopen",
+        side_effect=[api_ctx, dl_ctx],
+    )
+    if not is_win:
+        mocker.patch(
+            "browser_stealth.fingerprint.chromium_cpp.platform.machine", return_value="x86_64"
+        )
+
+    progress_events: list[tuple[int, int | None, str]] = []
+    installed_exe = install_fingerprint_chromium(
+        target_dir=target_dir,
+        progress_callback=lambda d, t, msg: progress_events.append((d, t, msg)),
+    )
+
+    assert Path(installed_exe).is_file()
+    assert Path(installed_exe).name == exe_name
+    assert urlopen_mock.call_count == 2
+    assert any("150.0.7871.186" in msg for _, _, msg in progress_events)
+
+    # Повторный вызов без force=True возвращает уже установленный бинарник без сети
+    second_exe = install_fingerprint_chromium(target_dir=target_dir)
+    assert second_exe == installed_exe
+    assert urlopen_mock.call_count == 2
+
+
+def test_install_fingerprint_chromium_rejects_path_traversal(
+    tmp_path: Path,
+    mocker: MockerFixture,
+) -> None:
+    """Проверяет защиту от path traversal при распаковке архива."""
+    import io
+    import zipfile
+
+    from browser_stealth.fingerprint.chromium_cpp import _safe_extract_zip
+
+    bad_zip = tmp_path / "bad.zip"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("../escape.txt", b"evil")
+    bad_zip.write_bytes(buf.getvalue())
+
+    with pytest.raises(RuntimeError, match="Небезопасный путь"):
+        _safe_extract_zip(bad_zip, tmp_path / "out")
+
+
+def test_install_fingerprint_chromium_defaults_to_device_dir_and_reuses_discovered(
+    tmp_path: Path,
+    mocker: MockerFixture,
+) -> None:
+    """Проверяет общий каталог по умолчанию и переиспользование уже найденного на устройстве бинарника."""
+    from browser_stealth.fingerprint import (
+        get_default_fingerprint_chromium_dir,
+        install_fingerprint_chromium,
+    )
+
+    default_dir = get_default_fingerprint_chromium_dir()
+    assert default_dir.name == "fingerprint-chromium"
+
+    fake_device_exe = tmp_path / "chrome.exe"
+    fake_device_exe.write_bytes(b"")
+    mocker.patch(
+        "browser_stealth.fingerprint.chromium_cpp.discover_fingerprint_chromium_executable",
+        return_value=str(fake_device_exe),
+    )
+    urlopen_mock = mocker.patch("browser_stealth.fingerprint.chromium_cpp.urllib.request.urlopen")
+
+    result = install_fingerprint_chromium()
+    assert result == str(fake_device_exe)
+    assert urlopen_mock.call_count == 0

@@ -193,3 +193,9 @@ overlay от страницы нельзя. `inspect.snapshot()` и `inspect.fin
 --8<-- "examples/humanize_overlays.py"
 
 Сначала функция ищет кнопки закрытия по селекторам (`close_selectors`) и тексту (`close_texts`), а при отсутствии защищённых форм может использовать клик по безопасному краю backdrop или клавишу `Escape`. Результат возвращается в модели `OverlayDismissResult`.
+
+---
+
+## 11. Асинхронный автообработчик диалогов (`async_enable_auto_dialog_handler`)
+
+`async_enable_auto_dialog_handler()` — асинхронная надстройка над `enable_auto_dialog_handler`: она сначала подключает обработчик, а затем для вкладки nodriver отправляет CDP-команду `Page.enable()`, чтобы диалоги перехватывались сразу. Для страниц Playwright и вкладок nodriver доступен и синхронный вариант. Возвращает `True`, если обработчик был установлен при этом вызове.

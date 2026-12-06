@@ -179,13 +179,13 @@ def build_virtual_cursor_script(
 
 _JS_HIT_TEST = r"""
 (function(cfg) {
-  var target = null;
+  var targets = null;
   try {
-    target = document.querySelector(cfg.selector);
+    targets = document.querySelectorAll(cfg.selector);
   } catch (error) {
     return {status: 'target_not_found', reason: 'invalid_selector', top_element: null};
   }
-  if (!target) {
+  if (!targets || targets.length === 0) {
     return {status: 'target_not_found', reason: 'missing_target', top_element: null};
   }
 
@@ -202,6 +202,17 @@ _JS_HIT_TEST = r"""
     return {status: 'intercepted', reason: 'no_hit', top_element: null};
   }
 
+  function isVisible(el) {
+    if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+    var rect = el.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+    var style = window.getComputedStyle ? window.getComputedStyle(el) : null;
+    if (style && (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0')) {
+      return false;
+    }
+    return true;
+  }
+
   function describe(element) {
     var tag = String(element.tagName || element.nodeName || 'unknown').toLowerCase();
     var id = element.id ? '#' + String(element.id).slice(0, 80) : '';
@@ -212,11 +223,15 @@ _JS_HIT_TEST = r"""
   }
 
   var topElement = describe(hit);
-  if (hit === target) {
-    return {status: 'clicked', reason: 'target', top_element: topElement};
-  }
-  if (target.contains(hit)) {
-    return {status: 'clicked', reason: 'descendant', top_element: topElement};
+  for (var i = 0; i < targets.length; i++) {
+    var target = targets[i];
+    if (!isVisible(target)) continue;
+    if (hit === target) {
+      return {status: 'clicked', reason: 'target', top_element: topElement};
+    }
+    if (target.contains(hit)) {
+      return {status: 'clicked', reason: 'descendant', top_element: topElement};
+    }
   }
   return {status: 'intercepted', reason: 'overlay', top_element: topElement};
 })

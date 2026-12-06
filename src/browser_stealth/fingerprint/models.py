@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from browser_stealth.fs import atomic_write, ensure_dir
 
+from ._chrome_versions import DEFAULT_CHROME_VERSION
+
 if TYPE_CHECKING:
     from browser_stealth.antidetect.config import AntidetectConfig
 
@@ -113,7 +115,7 @@ class FingerprintProfile(BaseModel):
     user_agent: str = Field(
         default=(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            f"(KHTML, like Gecko) Chrome/{DEFAULT_CHROME_VERSION} Safari/537.36"
         ),
         description="Строка User-Agent.",
     )

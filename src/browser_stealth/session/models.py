@@ -185,6 +185,7 @@ class BrowserSessionConfig(BaseModel):
     sanitize_profile: bool = True
     configure_attached: bool = False
     strict_observers: bool = False
+    auto_accept_dialogs: bool = True
 
 
 class NavigationRequest(BaseModel):

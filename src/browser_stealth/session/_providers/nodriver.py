@@ -12,6 +12,7 @@ from browser_stealth.connection import (
 )
 from browser_stealth.env import ensure_local_no_proxy
 from browser_stealth.exceptions import BrowserSessionConfigurationError
+from browser_stealth.humanize.page.dialogs import async_enable_auto_dialog_handler
 from browser_stealth.launchers._nodriver_tabs import _pick_primary_tab, safe_get_or_open_tab
 from browser_stealth.launchers.nodriver import (
     _REATTACHED_ATTR,
@@ -139,12 +140,20 @@ class NodriverAdapter:
         """
         timeout = request.timeout or 30.0
         tab = lease.page
+        auto_dialogs = bool(lease.provider_state.get("auto_accept_dialogs", True))
         if tab is None:
-            tab = await safe_get_or_open_tab(lease.native, request.url, timeout=timeout)
+            tab = await safe_get_or_open_tab(
+                lease.native,
+                request.url,
+                timeout=timeout,
+                auto_accept_dialogs=auto_dialogs,
+            )
             lease.page = tab
         else:
             import asyncio
 
+            if auto_dialogs:
+                await async_enable_auto_dialog_handler(tab, browser=lease.native)
             await asyncio.wait_for(tab.get(request.url), timeout=timeout)
         target = getattr(tab, "target", None)
         final_url = getattr(target, "url", None)
@@ -167,7 +176,10 @@ class NodriverAdapter:
         Returns:
             Новая вкладка nodriver.
         """
-        return await lease.native.get("about:blank", new_tab=True)
+        tab = await lease.native.get("about:blank", new_tab=True)
+        if lease.provider_state.get("auto_accept_dialogs", True) and tab is not None:
+            await async_enable_auto_dialog_handler(tab, browser=lease.native)
+        return tab
 
     async def pages(self, lease: AdapterLease) -> tuple[Any, ...]:
         """Возвращает текущие вкладки nodriver.
@@ -298,6 +310,7 @@ class NodriverAdapter:
                 sanitize_profile_dir=config.sanitize_profile,
                 auto_reattach=False,
                 patch_tab_find=True,
+                auto_accept_dialogs=config.auto_accept_dialogs,
                 register_lifecycle_cleanup=False,
                 **config.provider_options,
             )
@@ -323,7 +336,10 @@ class NodriverAdapter:
             endpoint=request.endpoint,
             proxy_status=proxy_status,
             capabilities=self.capabilities(),
-            provider_state={"profile_dir": profile_path(config)},
+            provider_state={
+                "profile_dir": profile_path(config),
+                "auto_accept_dialogs": config.auto_accept_dialogs,
+            },
             cleanup=cleanup,
         )
 
@@ -344,19 +360,25 @@ class NodriverAdapter:
             ) from exc
 
         setattr(browser, _REATTACHED_ATTR, True)
+        primary_tab = _pick_primary_tab(browser)
+        if config.auto_accept_dialogs and primary_tab is not None:
+            await async_enable_auto_dialog_handler(primary_tab, browser=browser)
 
         async def cleanup() -> None:
             await _close_browser(browser, timeout=config.close_timeout, strict=True)
 
         return AdapterLease(
             native=browser,
-            page=_pick_primary_tab(browser),
+            page=primary_tab,
             connection=browser,
             ownership=ResourceOwnership(transport=True, driver_runtime=True),
             endpoint=endpoint,
             proxy_status=request.proxy_status,
             capabilities=self.capabilities(),
-            provider_state={"profile_dir": profile_path(config)},
+            provider_state={
+                "profile_dir": profile_path(config),
+                "auto_accept_dialogs": config.auto_accept_dialogs,
+            },
             cleanup=cleanup,
         )
 

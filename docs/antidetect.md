@@ -54,6 +54,17 @@
 
 Полный реестр опасных флагов доступен в `UNSUPPORTED_CHROMIUM_FLAGS`.
 
+### User-Agent и Client Hints
+
+Если в `AntidetectConfig` задан `user_agent`, адаптеры отправляют не только
+строку UA: вместе с `Emulation.setUserAgentOverride` передаются `platform` и
+`userAgentMetadata`, собранные из UA (`brands`, `fullVersionList`,
+`platformVersion`, `architecture`, `bitness`, `wow64`, `formFactors`). Без
+метаданных Chromium отключает HTTP-заголовки `Sec-Ch-Ua*` после переопределения
+UA, и заголовки расходятся с `navigator.userAgentData`. Переопределения из
+`AntidetectConfig.client_hints` (`platform`, `mobile`, `brands`) имеют приоритет
+над автоматически вычисленными значениями.
+
 ### Selenium WebDriver
 
 Конфигурация адаптера Selenium передаётся только как keyword-only аргумент `config=config`.

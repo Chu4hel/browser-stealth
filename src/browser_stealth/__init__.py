@@ -157,6 +157,7 @@ from .humanize.math_utils import (
     KeyboardTypoGenerator,
     WindMouseGenerator,
 )
+from .humanize.page.dialogs import enable_auto_dialog_handler
 from .humanize.page.overlays import (
     OverlayDismissResult,
     OverlayPolicy,
@@ -265,7 +266,7 @@ from .session import (
 )
 from .session.models import CDPEndpoint
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = [
     "ANTIDETECT_JS_SCRIPT",
@@ -445,6 +446,7 @@ __all__ = [
     "discover_active_cdp_endpoint",
     "discover_browser_executable",
     "dismiss_overlays",
+    "enable_auto_dialog_handler",
     "encrypt_portable",
     "ensure_local_no_proxy",
     "env",

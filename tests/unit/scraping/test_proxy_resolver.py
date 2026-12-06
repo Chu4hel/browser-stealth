@@ -189,6 +189,13 @@ async def test_probe_socks5_lifecycle(tmp_path: Path) -> None:
     with patch("asyncio.open_connection", new=AsyncMock(return_value=(mock_reader, mock_writer))):
         assert await resolver.probe_proxy("socks5://1.2.3.4:1080") is False
 
+    # 5. SOCKS5 CONNECT вернул ошибку (например, 0x05 Connection refused)
+    mock_reader = AsyncMock()
+    mock_reader.readexactly.return_value = b"\x05\x00"
+    mock_reader.read.return_value = b"\x05\x05\x00\x01\x00\x00\x00\x00\x00\x00"
+    with patch("asyncio.open_connection", new=AsyncMock(return_value=(mock_reader, mock_writer))):
+        assert await resolver.probe_proxy("socks5://1.2.3.4:1080") is False
+
 
 @pytest.mark.asyncio
 async def test_probe_socks4(tmp_path: Path) -> None:
@@ -230,6 +237,19 @@ async def test_smart_proxy_resolver_resolve_and_cache(tmp_path: Path) -> None:
             forced_res = await resolver.resolve("1.2.3.4:8080:myuser:mypass", force=True)
             assert forced_res == resolved
             assert mock_probe_force.called
+
+    # При default_fallback=False нерабочий прокси должен возвращать None
+    with patch.object(resolver, "probe_proxy", new=AsyncMock(return_value=False)):
+        assert (
+            await resolver.resolve(
+                "http://user:pass@1.2.3.4:8080", force_check=True, default_fallback=False
+            )
+            is None
+        )
+        assert (
+            await resolver.resolve("invalid-proxy", force_check=True, default_fallback=False)
+            is None
+        )
 
 
 @pytest.mark.asyncio

@@ -276,8 +276,8 @@ async def test_legacy_async_click_and_type_return_action_results() -> None:
         patch("browser_stealth.humanize.pointer.actions._is_nodriver", return_value=False),
         patch("browser_stealth.humanize.pointer.actions._ensure_playwright"),
         patch(
-            "browser_stealth.humanize.pointer.actions._resolve_async_element_coordinates",
-            new=AsyncMock(return_value=(50, 60)),
+            "browser_stealth.humanize.pointer.actions._resolve_async_element_box_and_coordinates",
+            new=AsyncMock(return_value=((50, 60), None)),
         ),
     ):
         res = await async_click(mock_page, selector="button.item", hit_test=False)
