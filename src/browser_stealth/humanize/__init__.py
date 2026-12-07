@@ -2,6 +2,7 @@ from .actions import (
     ActionResult,
     ClickResult,
     ClickStatus,
+    DragOffsetResult,
     TouchGestureGenerator,
     TouchPoint,
     async_click,
@@ -15,6 +16,7 @@ from .actions import (
     async_type_text,
     click,
     estimate_typing_duration,
+    human_drag_offset,
     human_sleep,
     move_mouse,
     safe_dom_clear_text,
@@ -37,6 +39,7 @@ from .math_utils import (
     KeyboardTypoGenerator,
     WindMouseGenerator,
 )
+from .page.captcha import CaptchaInfo, CaptchaState, CaptchaVendor, detect_captcha
 from .page.dialogs import enable_auto_dialog_handler
 from .page.overlays import (
     OverlayDismissResult,
@@ -80,8 +83,12 @@ __all__ = [
     "AntidetectConfig",
     "BehavioralProfile",
     "BezierCurveGenerator",
+    "CaptchaInfo",
+    "CaptchaState",
+    "CaptchaVendor",
     "ClickResult",
     "ClickStatus",
+    "DragOffsetResult",
     "JitterDelayGenerator",
     "KeyboardTypoGenerator",
     "OverlayDismissResult",
@@ -108,6 +115,7 @@ __all__ = [
     "async_touch_tap",
     "async_type_text",
     "click",
+    "detect_captcha",
     "detect_cf_turnstile",
     "dismiss_overlays",
     "enable_auto_dialog_handler",
@@ -118,6 +126,7 @@ __all__ = [
     "get_search_engine_config",
     "human_click",
     "human_drag",
+    "human_drag_offset",
     "human_hover",
     "human_scroll_to",
     "human_sleep",

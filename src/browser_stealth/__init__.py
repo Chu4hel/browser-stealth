@@ -134,6 +134,7 @@ from .forms import FormQuestion, extract_form_questions, fill_form
 from .humanize.actions import (
     ClickResult,
     ClickStatus,
+    DragOffsetResult,
     TouchGestureGenerator,
     TouchPoint,
     async_click,
@@ -147,6 +148,7 @@ from .humanize.actions import (
     async_type_text,
     click,
     estimate_typing_duration,
+    human_drag_offset,
     human_sleep,
     move_mouse,
     safe_dom_clear_text,
@@ -161,6 +163,7 @@ from .humanize.math_utils import (
     KeyboardTypoGenerator,
     WindMouseGenerator,
 )
+from .humanize.page.captcha import CaptchaInfo, CaptchaState, CaptchaVendor, detect_captcha
 from .humanize.page.dialogs import enable_auto_dialog_handler
 from .humanize.page.overlays import (
     OverlayDismissResult,
@@ -279,7 +282,7 @@ from .session import (
 )
 from .session.models import CDPEndpoint
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 __all__ = [
     "ANTIDETECT_JS_SCRIPT",
@@ -324,7 +327,10 @@ __all__ = [
     "CandidateKind",
     "CapabilityOperation",
     "CapabilityReport",
+    "CaptchaInfo",
     "CaptchaSnapshot",
+    "CaptchaState",
+    "CaptchaVendor",
     "ChangeEvent",
     "ChangeObservationError",
     "ChangeResult",
@@ -336,6 +342,7 @@ __all__ = [
     "ClickStatus",
     "DocumentRef",
     "DownloadResult",
+    "DragOffsetResult",
     "ElementNotFoundError",
     "ElementObscuredError",
     "ElementRef",
@@ -464,6 +471,7 @@ __all__ = [
     "connection",
     "decrypt_portable",
     "detach_for_restart",
+    "detect_captcha",
     "detect_cf_turnstile",
     "detect_hh_captcha",
     "detect_image_captcha",
@@ -488,6 +496,7 @@ __all__ = [
     "get_client_hints",
     "human_click",
     "human_drag",
+    "human_drag_offset",
     "human_hover",
     "human_scroll_to",
     "human_sleep",

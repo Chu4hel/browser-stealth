@@ -95,6 +95,24 @@ Selenium `move_mouse` и `click`, поэтому защита работает �
 
 --8<-- "examples/humanize_turnstile.py"
 
+### Обобщённый детект капч (`detect_captcha`)
+
+`detect_captcha(tab)` возвращает `CaptchaInfo(vendor, state)` или `None`, если капчи
+нет. Поддерживаются Cloudflare Turnstile, hCaptcha, reCAPTCHA, GeeTest и BotDetect:
+Turnstile определяется существующим `detect_cf_turnstile`, остальные вендоры — по
+DOM-маркерам и заполненным response-токенам.
+
+```python
+from browser_stealth import CaptchaState, CaptchaVendor, detect_captcha
+
+info = await detect_captcha(tab)
+if info and info.vendor is CaptchaVendor.HCAPTCHA and info.state is CaptchaState.SOLVED:
+    ...  # токен получен, форму можно отправлять
+```
+
+Состояния: `present` — виджет на странице, `challenge` — открыт интерактивный
+челлендж (Turnstile), `solved` — токен решения уже заполнен.
+
 ---
 
 ## 7. Программный курсор внутри страницы (`VirtualCursor`)
@@ -165,6 +183,24 @@ overlay от страницы нельзя. `inspect.snapshot()` и `inspect.fin
 структурированный `ActionResult` без раскрытия чувствительных данных.
 
 --8<-- "examples/humanize_locators.py"
+
+### Перетаскивание на смещение (`human_drag_offset`)
+
+`human_drag` требует target-элемент, а слайдер-пазл отпускается в точке, которой
+нет в DOM. Для таких задач используйте `human_drag_offset(page, x, y, dx, dy)`:
+курсор едет в точку нажатия, кнопка зажимается, WindMouse протаскивает её на
+`(dx, dy)`, затем пауза досыпания и отпускание. Возвращается `DragOffsetResult`
+с точкой нажатия, смещением, конечной точкой и фактическими задержками.
+
+```python
+from browser_stealth import human_drag_offset
+
+result = await human_drag_offset(tab, x=412, y=318, dx=86, dy=0, settle_ms=140)
+assert (result.end_x, result.end_y) == (498, 318)
+```
+
+`hold_time` задаёт диапазон паузы между нажатием и началом движения, а
+`settle_ms` — паузу перед отпусканием.
 
 ### Поиск через `VisionProvider`
 

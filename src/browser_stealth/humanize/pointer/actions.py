@@ -4,7 +4,7 @@ import random
 import time
 from typing import Any, Literal, cast
 
-from ..._click_types import ActionResult, ClickResult, ClickStatus
+from ..._click_types import ActionResult, ClickResult, ClickStatus, DragOffsetResult
 from ...exceptions import BrowserStealthError, ClickInterceptedError
 from .._actions_helpers import (
     _build_selenium_key_map,
@@ -39,6 +39,7 @@ __all__ = [
     "ActionResult",
     "ClickResult",
     "ClickStatus",
+    "DragOffsetResult",
     "TouchGestureGenerator",
     "TouchPoint",
     "_build_selenium_key_map",
@@ -612,3 +613,110 @@ async def async_click(
     if hit_test and result is None:
         raise BrowserStealthError("Не удалось подтвердить результат клика после hit-test.")
     return cast(ClickResult, result)
+
+
+async def _mouse_press(page: Any, x: int, y: int) -> None:
+    """Нажимает левую кнопку мыши в точке (x, y) для nodriver или Playwright."""
+    if _is_nodriver(page):
+        _ensure_nodriver()
+        from nodriver.cdp import input_ as cdp_input
+
+        await page.send(
+            cdp_input.dispatch_mouse_event(
+                type_="mousePressed",
+                x=x,
+                y=y,
+                button=cdp_input.MouseButton("left"),
+                click_count=1,
+            )
+        )
+        return
+    _ensure_playwright()
+    await page.mouse.down(button="left")
+
+
+async def _mouse_release(page: Any, x: int, y: int) -> None:
+    """Отпускает левую кнопку мыши в точке (x, y) для nodriver или Playwright."""
+    if _is_nodriver(page):
+        _ensure_nodriver()
+        from nodriver.cdp import input_ as cdp_input
+
+        await page.send(
+            cdp_input.dispatch_mouse_event(
+                type_="mouseReleased",
+                x=x,
+                y=y,
+                button=cdp_input.MouseButton("left"),
+                click_count=1,
+            )
+        )
+        return
+    _ensure_playwright()
+    await page.mouse.up(button="left")
+
+
+async def human_drag_offset(
+    page: Any,
+    x: int,
+    y: int,
+    dx: int,
+    dy: int = 0,
+    *,
+    algorithm: str = "windmouse",
+    hold_time: tuple[float, float] = (0.08, 0.18),
+    settle_ms: int = 120,
+) -> DragOffsetResult:
+    """Перетаскивает ползунок на смещение без target-элемента.
+
+    Слайдер-пазл требует зажать ползунок, протащить его на вычисленный dx и
+    отпустить: точка отпускания не является DOM-элементом, поэтому hit-test по
+    target здесь неприменим. Последовательность: движение к (x, y), нажатие,
+    человеко-подобное движение к (x + dx, y + dy), пауза досыпания, отпускание.
+
+    Args:
+        page: Объект страницы Playwright Page или вкладки nodriver Tab.
+        x: Координата X точки нажатия.
+        y: Координата Y точки нажатия.
+        dx: Смещение по X (может быть отрицательным).
+        dy: Смещение по Y (может быть отрицательным).
+        algorithm: Алгоритм движения ('windmouse' или 'bezier').
+        hold_time: Диапазон паузы между нажатием и началом движения (в секундах).
+        settle_ms: Пауза досыпания перед отпусканием кнопки (в миллисекундах).
+
+    Returns:
+        DragOffsetResult с точкой нажатия, смещением и фактическими задержками.
+
+    Raises:
+        ValueError: settle_ms отрицателен или page не является Playwright/nodriver объектом.
+    """
+    if settle_ms < 0:
+        raise ValueError("settle_ms не может быть отрицательным.")
+    if not _is_nodriver(page) and not _is_playwright(page):
+        raise ValueError("page должен быть объектом Playwright Page или nodriver Tab.")
+
+    started_at = time.monotonic()
+    end_x = x + dx
+    end_y = y + dy
+    press_hold = random.uniform(*hold_time) if hold_time and hold_time[1] > 0 else 0.0
+
+    await async_move_mouse(page, x=x, y=y, algorithm=algorithm)
+    await asyncio.sleep(random.uniform(0.04, 0.1))
+    await _mouse_press(page, x, y)
+    if press_hold > 0:
+        await asyncio.sleep(press_hold)
+    if dx or dy:
+        await async_move_mouse(page, x=end_x, y=end_y, start=(x, y), algorithm=algorithm)
+    if settle_ms > 0:
+        await asyncio.sleep(settle_ms / 1000.0)
+    await _mouse_release(page, end_x, end_y)
+
+    return DragOffsetResult(
+        "dragged",
+        x,
+        y,
+        dx,
+        dy,
+        hold_ms=press_hold * 1000.0,
+        settle_ms=settle_ms,
+        elapsed_ms=(time.monotonic() - started_at) * 1000.0,
+    )

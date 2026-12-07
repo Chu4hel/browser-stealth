@@ -88,4 +88,46 @@ class ClickResult(ActionResult):
         return self.status == "clicked"
 
 
-__all__ = ["ActionResult", "ActionStatus", "ActionType", "ClickResult", "ClickStatus"]
+@dataclass(frozen=True)
+class DragOffsetResult(ActionResult):
+    """Результат перетаскивания на смещение без целевого элемента."""
+
+    status: ActionStatus
+    x: int
+    y: int
+    dx: int
+    dy: int
+    hold_ms: float = 0.0
+    settle_ms: int = 0
+    action: ActionType = field(default="drag", kw_only=True, compare=False)
+    target: ElementRef | None = field(default=None, kw_only=True, compare=False)
+    resolution: ResolutionMetadata | None = field(default=None, kw_only=True, compare=False)
+    elapsed_ms: float = field(default=0.0, kw_only=True, compare=False)
+    diagnostic: dict[str, JSONValue] | None = field(default=None, kw_only=True, compare=False)
+    candidate_count: int | None = field(default=None, kw_only=True, compare=False)
+    schema_version: Literal[1] = field(default=1, kw_only=True, compare=False)
+
+    @property
+    def end_x(self) -> int:
+        """Координата X точки отпускания."""
+        return self.x + self.dx
+
+    @property
+    def end_y(self) -> int:
+        """Координата Y точки отпускания."""
+        return self.y + self.dy
+
+    @property
+    def moved(self) -> bool:
+        """Было ли фактическое смещение курсора."""
+        return self.dx != 0 or self.dy != 0
+
+
+__all__ = [
+    "ActionResult",
+    "ActionStatus",
+    "ActionType",
+    "ClickResult",
+    "ClickStatus",
+    "DragOffsetResult",
+]
