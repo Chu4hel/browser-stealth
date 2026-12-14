@@ -102,13 +102,7 @@ Selenium `move_mouse` и `click`, поэтому защита работает �
 Turnstile определяется существующим `detect_cf_turnstile`, остальные вендоры — по
 DOM-маркерам и заполненным response-токенам.
 
-```python
-from browser_stealth import CaptchaState, CaptchaVendor, detect_captcha
-
-info = await detect_captcha(tab)
-if info and info.vendor is CaptchaVendor.HCAPTCHA and info.state is CaptchaState.SOLVED:
-    ...  # токен получен, форму можно отправлять
-```
+--8<-- "examples/humanize_captcha_detect.py"
 
 Состояния: `present` — виджет на странице, `challenge` — открыт интерактивный
 челлендж (Turnstile), `solved` — токен решения уже заполнен.
@@ -192,12 +186,7 @@ overlay от страницы нельзя. `inspect.snapshot()` и `inspect.fin
 `(dx, dy)`, затем пауза досыпания и отпускание. Возвращается `DragOffsetResult`
 с точкой нажатия, смещением, конечной точкой и фактическими задержками.
 
-```python
-from browser_stealth import human_drag_offset
-
-result = await human_drag_offset(tab, x=412, y=318, dx=86, dy=0, settle_ms=140)
-assert (result.end_x, result.end_y) == (498, 318)
-```
+--8<-- "examples/humanize_drag_offset.py"
 
 `hold_time` задаёт диапазон паузы между нажатием и началом движения, а
 `settle_ms` — паузу перед отпусканием.

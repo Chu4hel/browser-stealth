@@ -20,19 +20,7 @@
 
 ## Быстрый пример
 
-```python
-from browser_stealth import change
-
-result = await change(
-    page,
-    page.click("button#verify"),
-    selectors=["#error", "button#verify"],
-    timeout=5.0,
-)
-
-print(result.changed, result.what)  # True ('class:verify-button-wrong', ...)
-print(result.transient, result.duration_ms)  # True 280.0 — отклик был и откатился
-```
+--8<-- "examples/expect_change.py"
 
 Ключевые поля результата:
 

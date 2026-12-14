@@ -160,9 +160,7 @@ API единый для nodriver-вкладок и Playwright-страниц. Д
 кадров одной области. Прямоугольник вычисляется один раз, поэтому кадры
 совпадают по геометрии, а файлы получают суффиксы `-01`, `-02` и т. д.:
 
-```python
-frames = await inspect.burst(tab, frames=6, interval=0.15, selector="#captcha", scale=2)
-```
+--8<-- "examples/inspection_burst.py"
 
 ## `save_mhtml`
 
