@@ -183,7 +183,12 @@
 | `build_fingerprint_chromium_args` | Генерация CLI-аргументов запуска для нативной сборки `adryfish/fingerprint-chromium` |
 | `discover_fingerprint_chromium_executable` | Автопоиск бинарника `fingerprint-chromium` в системе, `FINGERPRINT_CHROMIUM_PATH` и стандартных каталогах |
 | `get_default_fingerprint_chromium_dir` | Путь к общему каталогу установки `fingerprint-chromium` на устройстве |
-| `install_fingerprint_chromium` | Автоустановка последнего релиза `adryfish/fingerprint-chromium` с GitHub Releases |
+| `install_fingerprint_chromium` | Автоустановка последнего релиза `adryfish/fingerprint-chromium` с GitHub Releases в версионированный каталог `<каталог>/<tag>` |
+| `list_fingerprint_chromium_installations` | Список установленных сборок (`Installation`) без сетевых запросов |
+| `update_fingerprint_chromium` | Единственная операция с доступом к GitHub: проверка релиза и версионированная установка (`min_update`, `target_tag`, prerelease отфильтрованы) |
+| `auto_update_fingerprint_chromium_if_due` | Автообновление при `FINGERPRINT_CHROMIUM_AUTO_UPDATE=true`, не чаще раза в 24 часа (метка в `manifest.json`) |
+| `prune_fingerprint_chromium` | Удаление старых сборок с сохранением `keep` самых новых; `PruneResult` с пропущенными занятыми каталогами |
+| `uninstall_fingerprint_chromium` | Удаление одной сборки по тегу; возвращает `False`, если файлы заняты процессом |
 
 ---
 
