@@ -130,8 +130,8 @@ async def test_async_move_mouse_bezier_bounds_confines_path(
     page: Any = MagicMock()
     page.mouse = MagicMock()
     page.mouse.move = AsyncMock()
-    monkeypatch.setattr("browser_stealth.humanize.pointer.actions._is_playwright", lambda p: True)
-    monkeypatch.setattr("browser_stealth.humanize.pointer.actions.asyncio.sleep", AsyncMock())
+    monkeypatch.setattr("browser_stealth.humanize.pointer._backends._is_playwright", lambda p: True)
+    monkeypatch.setattr("asyncio.sleep", AsyncMock())
     random.seed(0)
 
     await async_move_mouse(

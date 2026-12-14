@@ -33,14 +33,14 @@ def playwright_click(
     page = _playwright_page(
         {"status": "clicked", "reason": "target", "top_element": "button#target"}
     )
-    mocker.patch("browser_stealth.humanize.pointer.actions._is_nodriver", return_value=False)
-    mocker.patch("browser_stealth.humanize.pointer.actions._is_playwright", return_value=True)
-    mocker.patch("browser_stealth.humanize.pointer.actions._ensure_playwright")
+    mocker.patch("browser_stealth.humanize.pointer._backends._is_nodriver", return_value=False)
+    mocker.patch("browser_stealth.humanize.pointer._backends._is_playwright", return_value=True)
+    mocker.patch("browser_stealth.humanize.pointer._backends._ensure_playwright")
     move = mocker.patch(
-        "browser_stealth.humanize.pointer.actions.async_move_mouse", new_callable=AsyncMock
+        "browser_stealth.humanize.pointer.click.async_move_mouse", new_callable=AsyncMock
     )
     sleep = mocker.patch(
-        "browser_stealth.humanize.pointer.actions.asyncio.sleep", new_callable=AsyncMock
+        "browser_stealth.humanize.pointer.click.asyncio.sleep", new_callable=AsyncMock
     )
     return page, move, sleep
 
@@ -93,7 +93,7 @@ async def test_hit_test_allows_target_and_descendant(
         "top_element": "span#target-child",
     }
     resolver = mocker.patch(
-        "browser_stealth.humanize.pointer.actions._resolve_async_element_box_and_coordinates",
+        "browser_stealth.humanize.pointer.click._resolve_async_element_box_and_coordinates",
         new_callable=AsyncMock,
     )
 
@@ -130,7 +130,7 @@ async def test_hit_test_uses_resolved_coordinates(
 ) -> None:
     page, _, _ = playwright_click
     resolver = mocker.patch(
-        "browser_stealth.humanize.pointer.actions._resolve_async_element_box_and_coordinates",
+        "browser_stealth.humanize.pointer.click._resolve_async_element_box_and_coordinates",
         new_callable=AsyncMock,
         return_value=((91, 92), None),
     )
@@ -412,14 +412,14 @@ def nodriver_click(mocker: MockerFixture) -> tuple[MagicMock, AsyncMock, AsyncMo
             "nodriver.cdp.input_": mock_input,
         },
     )
-    mocker.patch("browser_stealth.humanize.pointer.actions._is_nodriver", return_value=True)
-    mocker.patch("browser_stealth.humanize.pointer.actions._is_playwright", return_value=False)
-    mocker.patch("browser_stealth.humanize.pointer.actions._ensure_nodriver")
+    mocker.patch("browser_stealth.humanize.pointer._backends._is_nodriver", return_value=True)
+    mocker.patch("browser_stealth.humanize.pointer._backends._is_playwright", return_value=False)
+    mocker.patch("browser_stealth.humanize.pointer._backends._ensure_nodriver")
     move = mocker.patch(
-        "browser_stealth.humanize.pointer.actions.async_move_mouse", new_callable=AsyncMock
+        "browser_stealth.humanize.pointer.click.async_move_mouse", new_callable=AsyncMock
     )
     sleep = mocker.patch(
-        "browser_stealth.humanize.pointer.actions.asyncio.sleep", new_callable=AsyncMock
+        "browser_stealth.humanize.pointer.click.asyncio.sleep", new_callable=AsyncMock
     )
     tab = MagicMock()
     tab.send = AsyncMock()

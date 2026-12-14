@@ -20,6 +20,13 @@ from browser_stealth.humanize.page.consent import (
 )
 
 
+def _silence_asyncio() -> MagicMock:
+    """Подменяет asyncio модуля движения: sleep не ждёт, всё остальное — AsyncMock."""
+    fake = MagicMock()
+    fake.sleep = AsyncMock()
+    return fake
+
+
 @pytest.mark.asyncio
 async def test_handle_consent_dialog_uses_async_click() -> None:
     """Проверяет, что _handle_consent_dialog выполняет физический async_click по координатам."""
@@ -157,10 +164,10 @@ async def test_async_click_hold_time_default() -> None:
     page.mouse = AsyncMock()
 
     with (
-        patch("browser_stealth.humanize.pointer.actions._is_nodriver", return_value=False),
-        patch("browser_stealth.humanize.pointer.actions._is_playwright", return_value=True),
-        patch("browser_stealth.humanize.pointer.actions._ensure_playwright"),
-        patch("browser_stealth.humanize.pointer.actions.async_move_mouse", new_callable=AsyncMock),
+        patch("browser_stealth.humanize.pointer._backends._is_nodriver", return_value=False),
+        patch("browser_stealth.humanize.pointer._backends._is_playwright", return_value=True),
+        patch("browser_stealth.humanize.pointer._backends._ensure_playwright"),
+        patch("browser_stealth.humanize.pointer.click.async_move_mouse", new_callable=AsyncMock),
         patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep,
     ):
         await async_click(page, x=100, y=100)
@@ -178,8 +185,8 @@ def test_move_mouse_starts_from_saved_position() -> None:
     driver._stealth_mouse_pos = (400, 300)
 
     with (
-        patch("browser_stealth.humanize.pointer.actions._ensure_selenium"),
-        patch("browser_stealth.humanize.pointer.actions.time.sleep"),
+        patch("browser_stealth.humanize.pointer.move._ensure_selenium"),
+        patch("browser_stealth.humanize.pointer.move.time.sleep"),
         patch("selenium.webdriver.common.action_chains.ActionChains") as mock_actions_cls,
     ):
         mock_actions = MagicMock()
@@ -200,8 +207,8 @@ def test_move_mouse_falls_back_to_origin_without_saved_position() -> None:
     driver = MagicMock()
 
     with (
-        patch("browser_stealth.humanize.pointer.actions._ensure_selenium"),
-        patch("browser_stealth.humanize.pointer.actions.time.sleep"),
+        patch("browser_stealth.humanize.pointer.move._ensure_selenium"),
+        patch("browser_stealth.humanize.pointer.move.time.sleep"),
         patch("selenium.webdriver.common.action_chains.ActionChains") as mock_actions_cls,
     ):
         mock_actions = MagicMock()
@@ -222,8 +229,8 @@ def test_move_mouse_explicit_start_overrides_saved_position() -> None:
     driver._stealth_mouse_pos = (400, 300)
 
     with (
-        patch("browser_stealth.humanize.pointer.actions._ensure_selenium"),
-        patch("browser_stealth.humanize.pointer.actions.time.sleep"),
+        patch("browser_stealth.humanize.pointer.move._ensure_selenium"),
+        patch("browser_stealth.humanize.pointer.move.time.sleep"),
         patch("selenium.webdriver.common.action_chains.ActionChains") as mock_actions_cls,
     ):
         mock_actions = MagicMock()
@@ -247,11 +254,11 @@ async def test_async_click_passes_bounds_to_move_mouse() -> None:
     bounds = (100.0, 135.0, 300.0, 165.0)
 
     with (
-        patch("browser_stealth.humanize.pointer.actions._is_playwright", return_value=True),
-        patch("browser_stealth.humanize.pointer.actions._is_nodriver", return_value=False),
-        patch("browser_stealth.humanize.pointer.actions.asyncio.sleep", new_callable=AsyncMock),
+        patch("browser_stealth.humanize.pointer._backends._is_playwright", return_value=True),
+        patch("browser_stealth.humanize.pointer._backends._is_nodriver", return_value=False),
+        patch("asyncio.sleep", new_callable=AsyncMock),
         patch(
-            "browser_stealth.humanize.pointer.actions.async_move_mouse", new_callable=AsyncMock
+            "browser_stealth.humanize.pointer.click.async_move_mouse", new_callable=AsyncMock
         ) as mock_move,
     ):
         await async_click(page, x=200, y=150, bounds=bounds)

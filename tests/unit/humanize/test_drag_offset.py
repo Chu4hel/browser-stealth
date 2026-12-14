@@ -8,7 +8,8 @@ import pytest
 
 from browser_stealth.humanize.pointer.actions import human_drag_offset
 
-_PATCH_TARGET = "browser_stealth.humanize.pointer.actions"
+_PATCH_TARGET = "browser_stealth.humanize.pointer.drag"
+_BACKENDS = "browser_stealth.humanize.pointer._backends"
 
 
 def _silence_sleep() -> MagicMock:
@@ -52,9 +53,9 @@ async def test_human_drag_offset_nodriver_sends_press_and_release() -> None:
     page = MagicMock()
     page.send = AsyncMock()
     with (
-        patch(f"{_PATCH_TARGET}._is_nodriver", return_value=True),
-        patch(f"{_PATCH_TARGET}._is_playwright", return_value=False),
-        patch(f"{_PATCH_TARGET}._ensure_nodriver"),
+        patch(f"{_BACKENDS}._is_nodriver", return_value=True),
+        patch(f"{_BACKENDS}._is_playwright", return_value=False),
+        patch(f"{_BACKENDS}._ensure_nodriver"),
         patch(f"{_PATCH_TARGET}.async_move_mouse", new=AsyncMock()),
         patch(f"{_PATCH_TARGET}.asyncio", new=_silence_sleep()),
         patch(f"{_PATCH_TARGET}.random.uniform", return_value=0.1),
@@ -99,8 +100,8 @@ async def test_human_drag_offset_rejects_bad_arguments() -> None:
 
     foreign = MagicMock()
     with (
-        patch(f"{_PATCH_TARGET}._is_nodriver", return_value=False),
-        patch(f"{_PATCH_TARGET}._is_playwright", return_value=False),
+        patch(f"{_BACKENDS}._is_nodriver", return_value=False),
+        patch(f"{_BACKENDS}._is_playwright", return_value=False),
         pytest.raises(ValueError, match="Playwright"),
     ):
         await human_drag_offset(foreign, 1, 1, 10)

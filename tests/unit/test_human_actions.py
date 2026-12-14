@@ -272,11 +272,11 @@ async def test_legacy_async_click_and_type_return_action_results() -> None:
     mock_page.mouse.up = AsyncMock()
 
     with (
-        patch("browser_stealth.humanize.pointer.actions._is_playwright", return_value=True),
-        patch("browser_stealth.humanize.pointer.actions._is_nodriver", return_value=False),
-        patch("browser_stealth.humanize.pointer.actions._ensure_playwright"),
+        patch("browser_stealth.humanize.pointer._backends._is_playwright", return_value=True),
+        patch("browser_stealth.humanize.pointer._backends._is_nodriver", return_value=False),
+        patch("browser_stealth.humanize.pointer._backends._ensure_playwright"),
         patch(
-            "browser_stealth.humanize.pointer.actions._resolve_async_element_box_and_coordinates",
+            "browser_stealth.humanize.pointer.click._resolve_async_element_box_and_coordinates",
             new=AsyncMock(return_value=((50, 60), None)),
         ),
     ):

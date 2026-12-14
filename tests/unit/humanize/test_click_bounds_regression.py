@@ -24,12 +24,12 @@ async def test_async_click_by_selector_resolves_and_passes_bounds() -> None:
     page.query_selector = AsyncMock(return_value=elem)
 
     with (
-        patch("browser_stealth.humanize.pointer.actions._is_nodriver", return_value=False),
-        patch("browser_stealth.humanize.pointer.actions._is_playwright", return_value=True),
+        patch("browser_stealth.humanize.pointer._backends._is_nodriver", return_value=False),
+        patch("browser_stealth.humanize.pointer._backends._is_playwright", return_value=True),
         patch("browser_stealth.humanize._actions_helpers._is_nodriver", return_value=False),
         patch("browser_stealth.humanize._actions_helpers._is_playwright", return_value=True),
         patch(
-            "browser_stealth.humanize.pointer.actions.async_move_mouse",
+            "browser_stealth.humanize.pointer.click.async_move_mouse",
             new_callable=AsyncMock,
         ) as mock_move,
         patch("asyncio.sleep", new_callable=AsyncMock),

@@ -235,3 +235,23 @@ assert (result.end_x, result.end_y) == (498, 318)
 ## 11. Асинхронный автообработчик диалогов (`async_enable_auto_dialog_handler`)
 
 `async_enable_auto_dialog_handler()` — асинхронная надстройка над `enable_auto_dialog_handler`: она сначала подключает обработчик, а затем для вкладки nodriver отправляет CDP-команду `Page.enable()`, чтобы диалоги перехватывались сразу. Для страниц Playwright и вкладок nodriver доступен и синхронный вариант. Возвращает `True`, если обработчик был установлен при этом вызове.
+
+---
+
+## 12. Структура пакета `humanize.pointer`
+
+Действия мыши разложены по подмодулям, чтобы протокол hit-test, бэкенды и сценарии менялись независимо:
+
+| Модуль | Ответственность |
+|---|---|
+| `move.py` | `async_move_mouse`, `async_scroll_to` и синхронные `move_mouse`, `scroll_to` |
+| `click.py` | `async_click`: наведение, hit-test, нажатие и удержание |
+| `drag.py` | `human_drag_offset`: перетаскивание на смещение |
+| `_hit_probe.py` | JavaScript hit-test и разбор его ответа |
+| `_backends.py` | Диспетчер Playwright/nodriver и низкоуровневые press/release/move/scroll |
+| `_trajectory.py` | Точки траектории WindMouse и Безье в форме (x, y, задержка) |
+| `_mouse_state.py` | Память позиции курсора между действиями |
+| `actions.py` | Фасад реэкспорта: публичные импорты не изменились |
+
+Новый бэкенд добавляется классом с интерфейсом `MouseBackend` в `_backends.py` и одной записью в реестре — сценарии клика и drag при этом не меняются.
+
