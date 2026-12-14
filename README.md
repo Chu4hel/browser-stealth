@@ -38,6 +38,9 @@
   * Семантические снимки страницы для ИИ-агентов, MHTML-снапшоты (`capture_page_snapshot_mhtml`), дерево фреймов, каскадный поиск (`async_find_cascade`), аудит селекторов и сбор контекста ошибок (`collect_page_failure_context`).
   * `ElementResolver` со стратегиями поиска и vision-локаторами (`VisionProvider`, `VisualQuery`).
   * Детекторы капчи (`detect_hh_captcha`, `detect_image_captcha`, `wait_for_manual_captcha_resolution`) и работа с формами (`extract_form_questions`, `fill_form`).
+* **Действие с наблюдением результата (`expect`)**:
+  * `change()` снимает отпечаток страницы, выполняет действие и быстро следит за DOM (`MutationObserver` плюс кадры), возвращая `{changed, what, transient, duration_ms}` для агентского цикла.
+  * Отклики длиной 250–300 мс (класс `verify-button-wrong` и подобные) не теряются: откат фиксируется как `transient=True` с реальной длительностью, навигация — как `navigation`.
 * **Конкурентность, безопасность логов и тестирование (`concurrency`, `redaction`, `testing`)**:
   * `WorkerPool`, `TabPool`, `RateLimiter`, `IdleReaper`, персистентные и Redis-очереди задач.
   * Secret-safe редактирование URL, сообщений и структур (`RedactionPolicy`, `redact`, `safe_url`, `safe_message`).

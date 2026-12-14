@@ -9,6 +9,7 @@ import time
 from collections.abc import Coroutine
 from typing import Any
 
+from browser_stealth._tab_url import current_url
 from browser_stealth.logging import get_logger as setup_logger
 
 from ._deps import (
@@ -126,38 +127,7 @@ async def _safe_get_async_url(page_or_tab: Any) -> str:
     Returns:
         Строка с текущим URL-адресом или пустая строка в случае неудачи.
     """
-    if page_or_tab is None:
-        return ""
-
-    # 1. Прямой атрибут .url (Playwright, некоторые версии nodriver)
-    url_attr = getattr(page_or_tab, "url", None)
-    if isinstance(url_attr, str) and url_attr:
-        return url_attr
-    if callable(url_attr):
-        try:
-            res = url_attr()
-            if isinstance(res, str) and res:
-                return res
-        except Exception:
-            pass
-
-    # 2. Атрибут .target.url (nodriver Tab.target)
-    target = getattr(page_or_tab, "target", None)
-    if target is not None:
-        target_url = getattr(target, "url", None)
-        if isinstance(target_url, str) and target_url:
-            return target_url
-
-    # 3. Fallback через evaluate JS
-    if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
-        try:
-            eval_res = await page_or_tab.evaluate("window.location.href")
-            if isinstance(eval_res, str) and eval_res:
-                return eval_res
-        except Exception:
-            pass
-
-    return ""
+    return await current_url(page_or_tab)
 
 
 def _get_lognormal_delay(min_seconds: float, max_seconds: float) -> float:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from browser_stealth._base_exceptions import (
     BrowserCancelledError,
     BrowserStealthError,
+    ChangeObservationError,
     InspectionError,
     OptionalDependencyError,
     ProxyError,
@@ -82,6 +83,7 @@ __all__ = [
     "BrowserSessionProfileError",
     "BrowserSessionTimeoutError",
     "BrowserStealthError",
+    "ChangeObservationError",
     "ClickInterceptedError",
     "ElementNotFoundError",
     "ElementObscuredError",

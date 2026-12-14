@@ -59,6 +59,18 @@ pip install "browser-stealth[fingerprint]"
   4. Общий каталог устройства (`get_default_fingerprint_chromium_dir()`: `%LOCALAPPDATA%/fingerprint-chromium` на Windows, `~/.local/share/fingerprint-chromium` на POSIX), а также `C:\fingerprint-chromium`, `D:\fingerprint-chromium`, `/opt/fingerprint-chromium` и `PATH`.
 * `install_fingerprint_chromium(target_dir=None, *, force=False, progress_callback=None, timeout=60.0)` скачивает последний релиз `adryfish/fingerprint-chromium` с GitHub Releases (поддерживаются Windows x64 `.zip` и Linux x86_64 `.tar.xz`) и распаковывает его в общий каталог устройства или указанную директорию.
 
+### Версии и управление сборками
+
+Каждая сборка ставится в отдельный каталог `<каталог>/<tag>` (например, `%LOCALAPPDATA%/fingerprint-chromium/v151.0.7862.0`), а сведения о ней — в `manifest.json` рядом: тег, имя архива, платформа, время установки, путь к бинарнику и SHA-256 архива. Поиск бинарника выбирает самую новую версию по манифесту, старые каталоги остаются рабочими; смешивания файлов разных версий нет. Архиви распаковываются в staging-каталог и подменяют целевой одной операцией rename, поэтому сбой установки не ломает прежнюю сборку.
+
+* `list_fingerprint_chromium_installations(directory=None)` — список `Installation` (`tag`, путь, размер, дата установки) от новой версии к старой.
+* `update_fingerprint_chromium(directory=None, *, target_tag=None, min_update="minor", timeout=60.0)` — единственная операция менеджера, которая обращается к GitHub. При `min_update="minor"` патч-версии не скачиваются, prerelease-теги без явного `target_tag` игнорируются. Старая версия остаётся на месте.
+* `auto_update_fingerprint_chromium_if_due(directory=None, *, timeout=60.0)` — автообновление только при `FINGERPRINT_CHROMIUM_AUTO_UPDATE=true` (EnvProvider, по умолчанию `false`) и не чаще раза в 24 часа; отметка `last_update_check` хранится в `manifest.json`. Без флага сетевых запросов нет.
+* `prune_fingerprint_chromium(directory=None, *, keep=2, older_than_days=None, dry_run=False)` — удаляет старые сборки, не трогая `keep` самых новых; занятые запущенным Chromium сборки попадают в `PruneResult.skipped`, `dry_run=True` только показывает план. Автоматически старые версии не удаляются.
+* `uninstall_fingerprint_chromium(directory=None, *, tag=None)` — удаляет одну сборку (по умолчанию самую новую) и возвращает `False`, если каталог занят.
+
+Поиск, запуск, `prune` и `list` работают полностью офлайн: сеть используется только в `update_fingerprint_chromium` (и в `install_fingerprint_chromium`, когда сборки ещё нет).
+
 ### Генерация CLI-флагов
 
 `build_fingerprint_chromium_args(seed, ...)` преобразует строковый или числовой `seed` через `seed_to_chromium_int(seed)` в детерминированный положительный `int32` (`1..2_147_483_646`) и формирует аргументы запуска:

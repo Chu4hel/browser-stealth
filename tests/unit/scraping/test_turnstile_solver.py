@@ -7,10 +7,18 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from browser_stealth.humanize.page.turnstile import (
+    TURNSTILE_INSPECT_JS,
     detect_cf_turnstile,
     is_cf_turnstile_solved,
     solve_cf_turnstile,
 )
+
+
+def test_turnstile_probe_is_vendor_specific() -> None:
+    """Проба не должна совпадать с чужими виджетами через общий data-sitekey."""
+    assert "[data-sitekey]" not in TURNSTILE_INSPECT_JS
+    assert ".cf-turnstile" in TURNSTILE_INSPECT_JS
+    assert "challenges.cloudflare.com" in TURNSTILE_INSPECT_JS
 
 
 @pytest.mark.asyncio

@@ -12,12 +12,14 @@ from . import (
     concurrency,
     connection,
     env,
+    expect,
     fingerprint,
     forms,
     humanize,
     inspect,
     launchers,
     locators,
+    permissions,
     profiles,
     proxy,
     session,
@@ -107,6 +109,7 @@ from .exceptions import (
     BrowserSessionProfileError,
     BrowserSessionTimeoutError,
     BrowserStealthError,
+    ChangeObservationError,
     ClickInterceptedError,
     ElementNotFoundError,
     ElementObscuredError,
@@ -126,10 +129,12 @@ from .exceptions import (
     UnsupportedProviderCapabilityError,
     is_retryable_error,
 )
+from .expect import ChangeEvent, ChangeResult, change
 from .forms import FormQuestion, extract_form_questions, fill_form
 from .humanize.actions import (
     ClickResult,
     ClickStatus,
+    DragOffsetResult,
     TouchGestureGenerator,
     TouchPoint,
     async_click,
@@ -143,6 +148,7 @@ from .humanize.actions import (
     async_type_text,
     click,
     estimate_typing_duration,
+    human_drag_offset,
     human_sleep,
     move_mouse,
     safe_dom_clear_text,
@@ -157,6 +163,7 @@ from .humanize.math_utils import (
     KeyboardTypoGenerator,
     WindMouseGenerator,
 )
+from .humanize.page.captcha import CaptchaInfo, CaptchaState, CaptchaVendor, detect_captcha
 from .humanize.page.dialogs import enable_auto_dialog_handler
 from .humanize.page.overlays import (
     OverlayDismissResult,
@@ -219,6 +226,15 @@ from .locators import (
     VisionProvider,
     VisualQuery,
 )
+from .permissions import (
+    Permission,
+    PermissionPolicy,
+    PermissionSetting,
+    apply_permissions,
+    async_apply_permissions,
+    build_permission_commands,
+    build_permission_prefs,
+)
 from .profiles import (
     ImportPolicy,
     PortabilityManifest,
@@ -266,7 +282,7 @@ from .session import (
 )
 from .session.models import CDPEndpoint
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 __all__ = [
     "ANTIDETECT_JS_SCRIPT",
@@ -311,7 +327,13 @@ __all__ = [
     "CandidateKind",
     "CapabilityOperation",
     "CapabilityReport",
+    "CaptchaInfo",
     "CaptchaSnapshot",
+    "CaptchaState",
+    "CaptchaVendor",
+    "ChangeEvent",
+    "ChangeObservationError",
+    "ChangeResult",
     "CleanupContext",
     "CleanupHook",
     "CleanupIssue",
@@ -320,6 +342,7 @@ __all__ = [
     "ClickStatus",
     "DocumentRef",
     "DownloadResult",
+    "DragOffsetResult",
     "ElementNotFoundError",
     "ElementObscuredError",
     "ElementRef",
@@ -352,6 +375,9 @@ __all__ = [
     "PageNodeInfo",
     "PageReadyResult",
     "PageSnapshot",
+    "Permission",
+    "PermissionPolicy",
+    "PermissionSetting",
     "PixelSpace",
     "PortabilityManifest",
     "PortableEnvelopeInfo",
@@ -411,6 +437,8 @@ __all__ = [
     "apply_antidetect_nodriver",
     "apply_antidetect_playwright",
     "apply_antidetect_selenium",
+    "apply_permissions",
+    "async_apply_permissions",
     "async_click",
     "async_dismiss_overlays",
     "async_find_cascade",
@@ -426,11 +454,14 @@ __all__ = [
     "bidi",
     "bidi_session",
     "build_antidetect_plan",
+    "build_permission_commands",
+    "build_permission_prefs",
     "camoufox",
     "captcha",
     "captcha_snapshot",
     "capture_captcha_snapshot",
     "capture_page_snapshot_mhtml",
+    "change",
     "check_browser_alive",
     "cleanup_duplicate_empty_tabs",
     "click",
@@ -440,6 +471,7 @@ __all__ = [
     "connection",
     "decrypt_portable",
     "detach_for_restart",
+    "detect_captcha",
     "detect_cf_turnstile",
     "detect_hh_captcha",
     "detect_image_captcha",
@@ -451,6 +483,7 @@ __all__ = [
     "ensure_local_no_proxy",
     "env",
     "estimate_typing_duration",
+    "expect",
     "extract_cdp_endpoint",
     "extract_form_questions",
     "fill_form",
@@ -463,6 +496,7 @@ __all__ = [
     "get_client_hints",
     "human_click",
     "human_drag",
+    "human_drag_offset",
     "human_hover",
     "human_scroll_to",
     "human_sleep",
@@ -482,6 +516,7 @@ __all__ = [
     "nodriver",
     "nodriver_session",
     "parse_proxy",
+    "permissions",
     "ping_browser_tab",
     "profiles",
     "proxy",

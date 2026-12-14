@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import struct
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -214,3 +215,90 @@ async def test_inspect_field_redaction_modes_e2e(
             parsed = urlsplit(hidden["url"])
             assert "token=" in parsed.query
             assert query_secret not in parsed.query
+
+
+_SHOT_HTML = """
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><title>Shot E2E</title>
+<style>
+  body { margin: 0; }
+  #badge { position: absolute; left: 30px; top: 40px; width: 100px; height: 50px;
+           background: linear-gradient(90deg, #000, #fff); }
+  #canvas { position: absolute; left: 200px; top: 40px; width: 60px; height: 60px; }
+</style></head>
+<body>
+  <div id="badge">1234</div>
+  <canvas id="canvas" width="60" height="60"></canvas>
+  <script>
+    const ctx = document.getElementById('canvas').getContext('2d');
+    let offset = 0;
+    function draw() {
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, 60, 60);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(offset % 60, 10, 10, 40);
+      offset += 4;
+      requestAnimationFrame(draw);
+    }
+    draw();
+  </script>
+</body>
+</html>
+"""
+
+
+def _png_size(path: Path) -> tuple[int, int]:
+    """Читает ширину и высоту PNG из заголовка IHDR."""
+    data = Path(path).read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    width, height = struct.unpack(">II", data[16:24])
+    return width, height
+
+
+@pytest.mark.e2e
+@pytest.mark.asyncio
+async def test_inspect_screenshot_selector_scale_burst_e2e(
+    tmp_path: Path,
+    e2e_proxy: str | None,
+    e2e_browser_args: list[str],
+) -> None:
+    """Проверяет обрезку, масштаб, заморозку и серию кадров в браузере."""
+    with LocalTestServer() as server:
+        page_url = server.serve_html("/shot", _SHOT_HTML)
+        config = AntidetectConfig.preset_stealth_nodriver()
+        async with nodriver_session(
+            config=config,
+            headless=True,
+            proxy=e2e_proxy,
+            browser_args=e2e_browser_args,
+        ) as browser:
+            tab = await safe_get_or_open_tab(browser, page_url, timeout=10.0)
+            await config.apply_to_nodriver(tab)
+            for _ in range(20):
+                if await inspect.find(tab, selector="#badge"):
+                    break
+                await asyncio.sleep(0.25)
+
+            badge = await inspect.screenshot(tab, tmp_path / "badge.png", selector="#badge")
+            assert _png_size(Path(badge)) == (104, 54)
+
+            doubled = await inspect.screenshot(
+                tab, tmp_path / "badge-2x.png", selector="#badge", scale=2
+            )
+            assert _png_size(Path(doubled)) == (208, 108)
+
+            await inspect.screenshot(
+                tab, tmp_path / "badge-frozen.png", selector="#badge", freeze=True
+            )
+            assert await tab.evaluate("typeof window.__browserStealthShotFreeze") == "undefined"
+
+            frames = await inspect.burst(
+                tab,
+                frames=3,
+                interval=0.1,
+                path=tmp_path / "canvas.png",
+                selector="#canvas",
+            )
+            assert [_png_size(Path(frame)) for frame in frames] == [(64, 64)] * 3
+            assert len({Path(frame).read_bytes() for frame in frames}) > 1

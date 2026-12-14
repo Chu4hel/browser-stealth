@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import shutil
 import subprocess
@@ -16,6 +17,7 @@ from browser_stealth.exceptions import InspectionError
 from browser_stealth.inspect import (
     async_find_cascade,
     audit_selectors,
+    burst,
     capture_page_snapshot_mhtml,
     collect_page_failure_context,
     find,
@@ -589,6 +591,331 @@ async def test_screenshot_timeout_is_wrapped() -> None:
 
     with pytest.raises(InspectionError, match="Таймаут"):
         await screenshot(SlowTab(), timeout=0.01)
+
+
+PNG = b"\x89PNG\r\n\x1a\npicture"
+PNG_B64 = base64.b64encode(PNG).decode("ascii")
+RECT = {"x": 10.0, "y": 20.0, "width": 120.0, "height": 40.0}
+
+
+def _fake_cdp_session() -> SimpleNamespace:
+    """Создаёт CDP-сессию Playwright с записью команд."""
+    sent: list[tuple[str, dict[str, object]]] = []
+    state = SimpleNamespace(sent=sent, detached=False)
+
+    async def send(method: str, params: dict[str, object]) -> dict[str, str]:
+        sent.append((method, params))
+        return {"data": PNG_B64}
+
+    async def detach() -> None:
+        state.detached = True
+
+    state.send = send
+    state.detach = detach
+    return state
+
+
+def _fake_context(session: SimpleNamespace) -> SimpleNamespace:
+    """Создаёт контекст Playwright с фабрикой CDP-сессий."""
+    pages: list[object] = []
+
+    async def new_cdp_session(page: object) -> SimpleNamespace:
+        pages.append(page)
+        return session
+
+    return SimpleNamespace(pages=pages, new_cdp_session=new_cdp_session)
+
+
+class FakeNodriverTab:
+    """nodriver-вкладка с подменой evaluate и записью CDP-команд."""
+
+    def __init__(
+        self,
+        *,
+        rect: dict[str, float] | None = None,
+        payload: str = PNG_B64,
+    ) -> None:
+        self.rect = rect
+        self.payload = payload
+        self.events: list[tuple[str, object]] = []
+
+    async def evaluate(self, expression: str) -> object:
+        """Отдаёт заранее заданные ответы и запоминает порядок вызовов."""
+        if "window.__browserStealthShotFreeze = " in expression:
+            self.events.append(("freeze", None))
+            return True
+        if "delete window.__browserStealthShotFreeze" in expression:
+            self.events.append(("thaw", None))
+            return True
+        if "document.querySelector" in expression:
+            self.events.append(("selector", expression))
+            return json.dumps(self.rect) if self.rect is not None else None
+        if "scrollWidth" in expression:
+            self.events.append(("document", None))
+            return json.dumps({"x": 0.0, "y": 0.0, "width": 1200.0, "height": 2400.0})
+        self.events.append(("viewport", None))
+        return json.dumps({"x": 0.0, "y": 0.0, "width": 1024.0, "height": 768.0})
+
+    async def send(self, command: object) -> str:
+        """Запоминает параметры CDP-команды и возвращает base64-снимок."""
+        payload = next(iter(command))
+        self.events.append(("cdp", payload["params"]))
+        return self.payload
+
+    async def save_screenshot(self, *args: object, **kwargs: object) -> str:
+        """Заглушка штатного снимка: тесты проверяют CDP-путь."""
+        raise AssertionError("штатный save_screenshot не должен вызываться")
+
+
+class FakePlaywrightPage:
+    """Страница Playwright с подменой evaluate и screenshot."""
+
+    def __init__(
+        self,
+        *,
+        rect: dict[str, float] | None = None,
+        image: bytes = PNG,
+        session: SimpleNamespace | None = None,
+        error: BaseException | None = None,
+        delay: float = 0.0,
+    ) -> None:
+        self.rect = rect
+        self.image = image
+        self.error = error
+        self.delay = delay
+        self.context = _fake_context(session) if session is not None else None
+        self.events: list[tuple[str, object]] = []
+
+    async def evaluate(self, expression: str, arg: object = None) -> object:
+        """Отдаёт заранее заданные ответы и запоминает порядок вызовов."""
+        if "window.__browserStealthShotFreeze = " in expression:
+            self.events.append(("freeze", None))
+            return True
+        if "delete window.__browserStealthShotFreeze" in expression:
+            self.events.append(("thaw", None))
+            return True
+        if "document.querySelector" in expression:
+            self.events.append(("selector", arg))
+            return json.dumps(self.rect) if self.rect is not None else None
+        if "scrollWidth" in expression:
+            self.events.append(("document", None))
+            return json.dumps({"x": 0.0, "y": 0.0, "width": 1200.0, "height": 2400.0})
+        self.events.append(("viewport", None))
+        return json.dumps({"x": 0.0, "y": 0.0, "width": 1024.0, "height": 768.0})
+
+    async def screenshot(self, **kwargs: object) -> bytes:
+        """Запоминает опции Playwright и отдаёт заранее заданные байты."""
+        self.events.append(("screenshot", kwargs))
+        if self.error is not None:
+            raise self.error
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        return self.image
+
+
+@pytest.mark.asyncio
+async def test_playwright_simple_screenshot_returns_base64() -> None:
+    """Проверяет снимок Playwright без пути: base64 и штатные опции."""
+    page = FakePlaywrightPage()
+
+    result = await screenshot(page)
+
+    assert result == PNG_B64
+    _, options = page.events[0]
+    assert options == {
+        "type": "png",
+        "full_page": False,
+        "caret": "hide",
+        "timeout": 15000.0,
+    }
+
+
+@pytest.mark.asyncio
+async def test_playwright_full_page_uses_document_rect() -> None:
+    """Проверяет полный кадр Playwright по границам документа."""
+    page = FakePlaywrightPage()
+
+    await screenshot(page, full_page=True)
+
+    _, options = next(event for event in page.events if event[0] == "screenshot")
+    assert options["clip"] == {"x": 0.0, "y": 0.0, "width": 1200.0, "height": 2400.0}
+    assert options["full_page"] is False
+
+
+@pytest.mark.asyncio
+async def test_playwright_selector_clip_writes_file(tmp_path) -> None:
+    """Проверяет обрезку по селектору и запись файла для Playwright."""
+    page = FakePlaywrightPage(rect=dict(RECT))
+    target = tmp_path / "shots" / "captcha.png"
+
+    saved = await screenshot(page, target, selector="#captcha", full_page=True)
+
+    assert saved == str(target)
+    assert target.read_bytes() == PNG
+    selector_event = next(event for event in page.events if event[0] == "selector")
+    assert selector_event[1] == "#captcha"
+    _, options = next(event for event in page.events if event[0] == "screenshot")
+    assert options["clip"] == RECT
+    assert options["full_page"] is False
+
+
+@pytest.mark.asyncio
+async def test_playwright_clip_validation() -> None:
+    """Проверяет отказ от некорректных прямоугольников и их сочетаний."""
+    page = FakePlaywrightPage(rect=dict(RECT))
+
+    with pytest.raises(ValueError, match="clip"):
+        await screenshot(page, clip=(-1, 0, 10, 10))
+    with pytest.raises(ValueError, match="Ширина и высота"):
+        await screenshot(page, clip=(0, 0, 0, 10))
+    with pytest.raises(ValueError, match="selector"):
+        await screenshot(page, selector="#captcha", clip=(0, 0, 10, 10))
+    with pytest.raises(ValueError, match="Формат"):
+        await screenshot(page, image_format="gif")
+    with pytest.raises(ValueError, match="Масштаб"):
+        await screenshot(page, scale=0)
+
+
+@pytest.mark.asyncio
+async def test_selector_missing_raises() -> None:
+    """Проверяет понятную ошибку, когда элемент не найден."""
+    page = FakePlaywrightPage(rect=None)
+
+    with pytest.raises(InspectionError, match="не найден"):
+        await screenshot(page, selector="#missing")
+
+
+@pytest.mark.asyncio
+async def test_playwright_scale_uses_cdp() -> None:
+    """Проверяет масштаб через CDP и закрытие сессии."""
+    session = _fake_cdp_session()
+    page = FakePlaywrightPage(session=session)
+
+    result = await screenshot(page, clip=(1, 2, 30, 40), scale=2)
+
+    assert result == PNG_B64
+    method, params = session.sent[0]
+    assert method == "Page.captureScreenshot"
+    assert params["captureBeyondViewport"] is True
+    assert params["clip"] == {"x": 1.0, "y": 2.0, "width": 30.0, "height": 40.0, "scale": 2.0}
+    assert session.detached is True
+    assert page.context.pages == [page]
+
+
+@pytest.mark.asyncio
+async def test_playwright_scale_without_cdp_raises() -> None:
+    """Проверяет ошибку масштаба, когда у страницы нет CDP-сессии."""
+    page = FakePlaywrightPage()
+
+    with pytest.raises(InspectionError, match="Chromium"):
+        await screenshot(page, clip=(0, 0, 10, 10), scale=2)
+
+
+@pytest.mark.asyncio
+async def test_nodriver_clip_uses_cdp() -> None:
+    """Проверяет обрезку nodriver-вкладки через CDP без записи на диск."""
+    tab = FakeNodriverTab(rect=dict(RECT))
+
+    result = await screenshot(tab, selector="#captcha")
+
+    assert result == PNG_B64
+    _, params = next(event for event in tab.events if event[0] == "cdp")
+    assert params["format"] == "png"
+    assert params["captureBeyondViewport"] is True
+    assert params["clip"] == {**RECT, "scale": 1.0}
+    assert "#captcha" in str(next(event for event in tab.events if event[0] == "selector")[1])
+
+
+@pytest.mark.asyncio
+async def test_nodriver_full_page_scale_uses_document_rect() -> None:
+    """Проверяет полный кадр с масштабом по размерам документа."""
+    tab = FakeNodriverTab()
+
+    result = await screenshot(tab, full_page=True, scale=2, as_base64=True)
+
+    assert result == PNG_B64
+    _, params = next(event for event in tab.events if event[0] == "cdp")
+    assert params["clip"] == {"x": 0.0, "y": 0.0, "width": 1200.0, "height": 2400.0, "scale": 2.0}
+    assert params["captureBeyondViewport"] is True
+
+
+@pytest.mark.asyncio
+async def test_freeze_runs_before_capture_and_thaws_after() -> None:
+    """Проверяет порядок заморозки и восстановления анимаций."""
+    page = FakePlaywrightPage()
+
+    await screenshot(page, freeze=True)
+
+    assert [event[0] for event in page.events] == ["freeze", "screenshot", "thaw"]
+
+
+@pytest.mark.asyncio
+async def test_freeze_thaws_when_capture_fails() -> None:
+    """Проверяет восстановление анимаций даже при ошибке снимка."""
+    page = FakePlaywrightPage(error=RuntimeError("boom"))
+
+    with pytest.raises(InspectionError, match="Не удалось сделать снимок"):
+        await screenshot(page, freeze=True)
+
+    assert [event[0] for event in page.events] == ["freeze", "screenshot", "thaw"]
+
+
+@pytest.mark.asyncio
+async def test_burst_writes_numbered_frames(tmp_path) -> None:
+    """Проверяет серию кадров с суффиксами и однократный расчёт границ."""
+    page = FakePlaywrightPage(rect=dict(RECT))
+    target = tmp_path / "captcha.png"
+
+    frames = await burst(page, frames=3, interval=0, path=target, selector="#captcha")
+
+    assert frames == [
+        str(tmp_path / "captcha-01.png"),
+        str(tmp_path / "captcha-02.png"),
+        str(tmp_path / "captcha-03.png"),
+    ]
+    assert [frame.read_bytes() for frame in tmp_path.glob("captcha-*.png")] == [PNG, PNG, PNG]
+    assert sum(1 for event in page.events if event[0] == "selector") == 1
+    assert sum(1 for event in page.events if event[0] == "screenshot") == 3
+
+
+@pytest.mark.asyncio
+async def test_burst_base64_and_freeze_once() -> None:
+    """Проверяет base64-кадры и однократную заморозку на всю серию."""
+    page = FakePlaywrightPage()
+
+    frames = await burst(page, frames=2, interval=0, clip=(0, 0, 10, 10), freeze=True)
+
+    assert frames == [PNG_B64, PNG_B64]
+    assert [event[0] for event in page.events] == [
+        "freeze",
+        "screenshot",
+        "screenshot",
+        "thaw",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_burst_validates_arguments() -> None:
+    """Проверяет границы количества кадров, интервала и масштаба."""
+    page = FakePlaywrightPage()
+
+    with pytest.raises(ValueError, match="Количество кадров"):
+        await burst(page, frames=0)
+    with pytest.raises(ValueError, match="Количество кадров"):
+        await burst(page, frames=101)
+    with pytest.raises(ValueError, match="Интервал"):
+        await burst(page, frames=2, interval=-1)
+    with pytest.raises(ValueError, match="Формат"):
+        await burst(page, frames=2, image_format="webp")
+
+
+@pytest.mark.asyncio
+async def test_playwright_screenshot_timeout_is_wrapped() -> None:
+    """Проверяет таймаут снимка Playwright."""
+    page = FakePlaywrightPage(delay=1)
+
+    with pytest.raises(InspectionError, match="Таймаут"):
+        await screenshot(page, timeout=0.01)
 
 
 class FakeMhtmlTab:

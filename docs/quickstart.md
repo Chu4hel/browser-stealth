@@ -23,10 +23,10 @@ pip install "browser-stealth[camoufox]"
 pip install "browser-stealth[all]"
 ```
 
-Текущий релиз — **0.6.0**: автоустановка fingerprint-chromium, GeoIP-резолвер
-прокси (`resolve_proxy_geo_online`), согласованные Client Hints, автообработка
-нативных диалогов. Обновление с 0.5.0 без ломающих изменений:
-`pip install -U browser-stealth`.
+Текущий релиз — **0.7.0**: ожидание изменения результата действия (`expect.change`),
+снимки инспекции с обрезкой по `selector`/`clip` и серией кадров (`burst`) и
+стабильное чтение URL вкладки при отставшем `TargetInfo`. Обновление с 0.6.0
+без ломающих изменений: `pip install -U browser-stealth`.
 
 ---
 

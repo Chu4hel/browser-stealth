@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import re
+import sys
+import tarfile
+import urllib.request
+import zipfile
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -13,6 +20,17 @@ from pytest_mock import MockerFixture
 
 from browser_stealth.antidetect.config import AntidetectConfig
 from browser_stealth.exceptions import OptionalDependencyError
+from browser_stealth.fingerprint import (
+    Installation,
+    PruneResult,
+    auto_update_fingerprint_chromium_if_due,
+    discover_fingerprint_chromium_executable,
+    install_fingerprint_chromium,
+    list_fingerprint_chromium_installations,
+    prune_fingerprint_chromium,
+    uninstall_fingerprint_chromium,
+    update_fingerprint_chromium,
+)
 from browser_stealth.fingerprint.external import BrowserForgeProvider
 from browser_stealth.fingerprint.models import (
     FingerprintProfile,
@@ -608,3 +626,315 @@ def test_install_fingerprint_chromium_defaults_to_device_dir_and_reuses_discover
     result = install_fingerprint_chromium()
     assert result == str(fake_device_exe)
     assert urlopen_mock.call_count == 0
+
+
+# --- Менеджер версий fingerprint-chromium ---------------------------------
+
+_INSTALL_MODULE = "browser_stealth.fingerprint.chromium_cpp"
+_AUTO_UPDATE_ENV = "FINGERPRINT_CHROMIUM_AUTO_UPDATE"
+_IS_WINDOWS = sys.platform.startswith("win")
+_EXE_NAME = "chrome.exe" if _IS_WINDOWS else "chrome"
+_ASSET_NAME = (
+    "fingerprint-chromium_windows_x64.zip"
+    if _IS_WINDOWS
+    else "fingerprint-chromium_x86_64_linux.tar.xz"
+)
+
+
+class _FakeResponse:
+    """Минимальная замена HTTP-ответа urllib с заголовком Content-Length."""
+
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+        self._offset = 0
+        self.headers = {"Content-Length": str(len(payload))}
+
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            chunk = self._payload[self._offset :]
+        else:
+            chunk = self._payload[self._offset : self._offset + size]
+        self._offset += len(chunk)
+        return chunk
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+
+def _build_archive(tag: str) -> bytes:
+    """Собирает архив релиза с бинарником внутри каталога ungoogled-chromium."""
+    member = f"ungoogled-chromium/{_EXE_NAME}"
+    payload = f"fake-chromium-binary-{tag}".encode()
+    buffer = io.BytesIO()
+    if _IS_WINDOWS:
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr(member, payload)
+        return buffer.getvalue()
+    with tarfile.open(fileobj=buffer, mode="w:xz") as tar:
+        info = tarfile.TarInfo(member)
+        info.size = len(payload)
+        tar.addfile(info, io.BytesIO(payload))
+    return buffer.getvalue()
+
+
+def _release_payload(tag: str) -> bytes:
+    return json.dumps(
+        {
+            "tag_name": tag,
+            "assets": [
+                {
+                    "name": _ASSET_NAME,
+                    "browser_download_url": f"https://example.test/{tag}/{_ASSET_NAME}",
+                }
+            ],
+        }
+    ).encode("utf-8")
+
+
+def _patch_network(
+    mocker: MockerFixture, release: bytes, archive: bytes | None = None
+) -> list[str]:
+    """Подменяет urlopen и возвращает журнал запрошенных URL."""
+    urls: list[str] = []
+
+    def _open(request: urllib.request.Request, timeout: float | None = None) -> _FakeResponse:
+        url = request.full_url if isinstance(request, urllib.request.Request) else str(request)
+        urls.append(url)
+        if "api.github.com" in url:
+            return _FakeResponse(release)
+        if archive is None:
+            raise AssertionError(f"Неожиданное скачивание архива: {url}")
+        return _FakeResponse(archive)
+
+    mocker.patch(f"{_INSTALL_MODULE}.urllib.request.urlopen", side_effect=_open)
+    return urls
+
+
+def _write_manifest(root: Path, tags: list[str], *, last_update_check: str | None = None) -> None:
+    entries = [
+        {
+            "tag": tag,
+            "asset": _ASSET_NAME,
+            "platform": "test",
+            "installed_at": datetime.now(UTC).isoformat(),
+            "exe_path": f"{tag}/ungoogled-chromium/{_EXE_NAME}",
+            "sha256": "0" * 64,
+        }
+        for tag in tags
+    ]
+    manifest = {"version": 1, "last_update_check": last_update_check, "installations": entries}
+    (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def _prepare_installations(root: Path, tags: list[str]) -> dict[str, Path]:
+    """Создаёт каталоги версий и manifest.json без сетевых запросов."""
+    root.mkdir(parents=True, exist_ok=True)
+    exes: dict[str, Path] = {}
+    for tag in tags:
+        exe = root / tag / "ungoogled-chromium" / _EXE_NAME
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.write_bytes(f"binary-{tag}".encode())
+        exes[tag] = exe
+    _write_manifest(root, tags)
+    return exes
+
+
+def _read_manifest(root: Path) -> dict[str, Any]:
+    return json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+
+
+def test_install_creates_versioned_layout_and_manifest(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Проверяет версионированную раскладку, manifest.json и повторный вызов без сети."""
+    monkeypatch.delenv(_AUTO_UPDATE_ENV, raising=False)
+    root = tmp_path / "chromium"
+    tag = "151.0.7862.0"
+    archive = _build_archive(tag)
+    urls = _patch_network(mocker, _release_payload(tag), archive)
+
+    exe_path = Path(install_fingerprint_chromium(root))
+
+    assert exe_path.is_file()
+    assert exe_path == root / tag / "ungoogled-chromium" / _EXE_NAME
+    manifest = _read_manifest(root)
+    installations = manifest["installations"]
+    assert isinstance(installations, list)
+    assert len(installations) == 1
+    entry = installations[0]
+    assert entry["tag"] == tag
+    assert entry["sha256"] == hashlib.sha256(archive).hexdigest()
+    assert (root / entry["exe_path"]).is_file()
+    assert manifest["last_update_check"] is not None
+    assert len(urls) == 2
+
+    assert install_fingerprint_chromium(root) == str(exe_path)
+    assert len(urls) == 2
+
+
+def test_offline_operations_do_not_touch_network(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Проверяет, что list/discover/prune/uninstall без флага не ходят в сеть."""
+    monkeypatch.setenv(_AUTO_UPDATE_ENV, "false")
+    root = tmp_path / "chromium"
+    newest = "151.0.7862.0"
+    older = "150.0.7778.0"
+    exes = _prepare_installations(root, [newest, older])
+    urls = _patch_network(mocker, _release_payload("152.0.8000.0"))
+
+    installations = list_fingerprint_chromium_installations(root)
+    assert [installation.tag for installation in installations] == [newest, older]
+    assert isinstance(installations[0], Installation)
+    assert installations[0].size_bytes > 0
+    assert installations[0].installed_at is not None
+
+    assert discover_fingerprint_chromium_executable(root) == str(exes[newest].resolve())
+    assert install_fingerprint_chromium(root) == str(exes[newest])
+    assert auto_update_fingerprint_chromium_if_due(root) is None
+    assert uninstall_fingerprint_chromium(root, tag="999.0.0.0") is False
+
+    result = prune_fingerprint_chromium(root, keep=1, dry_run=True)
+    assert isinstance(result, PruneResult)
+    assert result.removed == [older]
+    assert result.dry_run is True
+    assert urls == []
+
+
+def test_update_skips_patch_release_with_minor(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Проверяет, что при min_update='minor' патч-тег не скачивается."""
+    monkeypatch.delenv(_AUTO_UPDATE_ENV, raising=False)
+    root = tmp_path / "chromium"
+    current_tag = "151.0.7862.0"
+    exes = _prepare_installations(root, [current_tag])
+    urls = _patch_network(mocker, _release_payload("151.0.7862.1"))
+
+    result = update_fingerprint_chromium(root, min_update="minor")
+
+    assert result == str(exes[current_tag])
+    assert len(urls) == 1
+    assert not (root / "151.0.7862.1").exists()
+    assert [item.tag for item in list_fingerprint_chromium_installations(root)] == [current_tag]
+
+
+def test_update_installs_minor_bump_and_keeps_old(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Проверяет установку нового minor-релиза с сохранением прежней версии."""
+    monkeypatch.delenv(_AUTO_UPDATE_ENV, raising=False)
+    root = tmp_path / "chromium"
+    old_tag = "151.0.7862.0"
+    new_tag = "151.0.7863.0"
+    _prepare_installations(root, [old_tag])
+    urls = _patch_network(mocker, _release_payload(new_tag), _build_archive(new_tag))
+
+    result = Path(update_fingerprint_chromium(root, min_update="minor"))
+
+    assert result.is_file()
+    assert result == root / new_tag / "ungoogled-chromium" / _EXE_NAME
+    assert [installation.tag for installation in list_fingerprint_chromium_installations(root)] == [
+        new_tag,
+        old_tag,
+    ]
+    assert len(urls) == 2
+
+
+def test_update_ignores_prerelease_without_target_tag(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Проверяет, что prerelease-тег игнорируется без явного target_tag."""
+    monkeypatch.delenv(_AUTO_UPDATE_ENV, raising=False)
+    root = tmp_path / "chromium"
+    current_tag = "151.0.7862.0"
+    exes = _prepare_installations(root, [current_tag])
+    urls = _patch_network(mocker, _release_payload("151.0.7900.0-beta"))
+
+    result = update_fingerprint_chromium(root, min_update="patch")
+
+    assert result == str(exes[current_tag])
+    assert len(urls) == 1
+
+
+def test_auto_update_respects_flag_and_24h_cooldown(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Проверяет автообновление только по флагу и не чаще раза в 24 часа."""
+    root = tmp_path / "chromium"
+    current_tag = "151.0.7862.0"
+    new_tag = "151.0.7863.0"
+    _prepare_installations(root, [current_tag])
+
+    fresh_marker = datetime.now(UTC).isoformat()
+    _write_manifest(root, [current_tag], last_update_check=fresh_marker)
+    monkeypatch.setenv(_AUTO_UPDATE_ENV, "true")
+    urls = _patch_network(mocker, _release_payload(new_tag), _build_archive(new_tag))
+    assert auto_update_fingerprint_chromium_if_due(root) is None
+    assert urls == []
+
+    stale_marker = (datetime.now(UTC) - timedelta(days=2)).isoformat()
+    _write_manifest(root, [current_tag], last_update_check=stale_marker)
+    monkeypatch.setenv(_AUTO_UPDATE_ENV, "false")
+    assert auto_update_fingerprint_chromium_if_due(root) is None
+    assert urls == []
+
+    _write_manifest(root, [current_tag], last_update_check=stale_marker)
+    monkeypatch.setenv(_AUTO_UPDATE_ENV, "true")
+    updated = auto_update_fingerprint_chromium_if_due(root)
+    assert updated is not None
+    assert Path(updated) == root / new_tag / "ungoogled-chromium" / _EXE_NAME
+    assert len(urls) == 2
+
+    assert auto_update_fingerprint_chromium_if_due(root) is None
+    assert len(urls) == 2
+
+
+def test_prune_keeps_newest_versions(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Проверяет очистку старых сборок с сохранением самых новых и обновление manifest."""
+    monkeypatch.delenv(_AUTO_UPDATE_ENV, raising=False)
+    root = tmp_path / "chromium"
+    tags = ["151.0.7862.0", "151.0.7861.0", "150.0.7778.0"]
+    _prepare_installations(root, tags)
+    _patch_network(mocker, _release_payload("152.0.8000.0"))
+
+    dry_run = prune_fingerprint_chromium(root, keep=2, dry_run=True)
+    assert dry_run.removed == [tags[2]]
+    assert dry_run.freed_bytes > 0
+    assert dry_run.skipped == []
+    assert (root / tags[2]).exists()
+
+    result = prune_fingerprint_chromium(root, keep=1)
+    assert result.removed == [tags[1], tags[2]]
+    assert result.freed_bytes > 0
+    assert sorted(path.name for path in root.iterdir() if path.is_dir()) == [tags[0]]
+    assert [entry["tag"] for entry in _read_manifest(root)["installations"]] == [tags[0]]
+
+    with pytest.raises(ValueError):
+        prune_fingerprint_chromium(root, keep=0)
+
+
+def test_uninstall_removes_only_requested_version(
+    tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Проверяет удаление только выбранной сборки и обновление manifest."""
+    monkeypatch.delenv(_AUTO_UPDATE_ENV, raising=False)
+    root = tmp_path / "chromium"
+    newest = "151.0.7862.0"
+    older = "150.0.7778.0"
+    _prepare_installations(root, [newest, older])
+    _patch_network(mocker, _release_payload("152.0.8000.0"))
+
+    assert uninstall_fingerprint_chromium(root, tag=older) is True
+    assert not (root / older).exists()
+    assert (root / newest).exists()
+    assert [entry["tag"] for entry in _read_manifest(root)["installations"]] == [newest]
+
+    assert uninstall_fingerprint_chromium(root) is True
+    assert not (root / newest).exists()
+    assert _read_manifest(root)["installations"] == []

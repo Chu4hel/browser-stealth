@@ -6,7 +6,7 @@
 
 ## 1. Корневой фасад `browser_stealth`
 
-Корневой пакет реэкспортирует наиболее распространённые адаптеры, модели генераторов, запуск nodriver, профили, прокси, crypto и read-only функции инспекции. Версия дистрибутива доступна как `browser_stealth.__version__` (в текущем релизе — `0.6.0`). Например:
+Корневой пакет реэкспортирует наиболее распространённые адаптеры, модели генераторов, запуск nodriver, профили, прокси, crypto и read-only функции инспекции. Версия дистрибутива доступна как `browser_stealth.__version__` (в текущем релизе — `0.7.0`). Например:
 
 --8<-- "examples/api_facade.py"
 
@@ -61,7 +61,7 @@
 | `human_sleep`, `async_human_sleep` | Случайная пауза в заданном диапазоне |
 | `async_touch_tap`, `async_touch_swipe` | Эмуляция мобильных тач-событий |
 | `safe_dom_insert_text`, `async_safe_insert_text` | Вставка в controlled inputs React/Vue/Angular через нативный setter и InputEvent |
-| `wait_for_page_ready`, `PageReadyResult` | Ожидание готовности SPA-страницы (`readyState`, непустой `body`, селекторы, антибот-проверка) |
+| `wait_for_page_ready`, `PageReadyResult` | Ожидание готовности SPA-страницы (`readyState`, непустой `body`, селекторы, тишина DOM по `quiet_ms`, антибот-проверка) |
 | `dismiss_overlays`, `async_dismiss_overlays`, `OverlayPolicy`, `OverlayDismissResult` | Декларативное закрытие фоновых промо-диалогов и оверлеев с защитой целевых форм |
 | `solve_cf_turnstile` | Поиск и решение интерактивного чекбокса Cloudflare Turnstile |
 | `enable_auto_dialog_handler` | Автоматическая обработка нативных JS-диалогов (`alert`, `confirm`, `prompt`, `beforeunload`) в nodriver |
@@ -105,6 +105,10 @@
 | `await session.close()` | Идемпотентно освобождает owned-ресурсы; attached-браузер не завершается |
 
 Все встроенные провайдеры объявляют `new_page` и `pages`; возвращаемые объекты остаются provider-native (вкладки, страницы, window handles или BiDi contexts). `native` доступен всем провайдерам, `context` — Playwright и Camoufox.
+
+`NavigationResult.wait_exact` показывает, дождался ли провайдер запрошенного `wait_until` по-настоящему. У nodriver `tab.get()` возвращается сразу после `Page.navigate`, поэтому адаптер дополнительно поллит `document.readyState`: поддерживаются `domcontentloaded` и `load`, по истечении `timeout` выбрасывается `BrowserSessionTimeoutError`. Режим `network_idle` у nodriver не поддержан и отклоняется проверкой возможностей.
+
+`NavigationResult.final_url` — адрес, который вкладка фактически загрузила: провайдер читает его из `TargetInfo`/`Page.url`, а если значение пустое или отстало от навигации, дочитывает `window.location.href`. Пустая строка в `final_url` и `BrowserSessionStatus.current_url` не возвращается: при недоступности адреса поле равно `None`. У nodriver `TargetInfo` обновляется асинхронно, поэтому после `goto()` дополнительно выполняется ограниченный ре-поллинг `update_targets`, не удлиняющий навигацию при уже свежем адресе.
 
 `BrowserSessionStatus` содержит `state` (`new`, `opening`, `ready`, `disconnected`, `closing`, `closed`, `failed`), `connection_mode`, `ownership`, endpoint без секретов, proxy без credentials, capabilities, warnings и отчёты. `close_timeout` задаёт общий дедлайн cleanup. После закрытия `cleanup_issues` перечисляет структурированные сбои, `cleanup_complete=False` означает незавершённый cleanup (таймаут или отмену), а `possible_resource_leak=True` предупреждает о возможной утечке; обычные ошибки могут присутствовать и при `cleanup_complete=True`.
 
@@ -179,7 +183,12 @@
 | `build_fingerprint_chromium_args` | Генерация CLI-аргументов запуска для нативной сборки `adryfish/fingerprint-chromium` |
 | `discover_fingerprint_chromium_executable` | Автопоиск бинарника `fingerprint-chromium` в системе, `FINGERPRINT_CHROMIUM_PATH` и стандартных каталогах |
 | `get_default_fingerprint_chromium_dir` | Путь к общему каталогу установки `fingerprint-chromium` на устройстве |
-| `install_fingerprint_chromium` | Автоустановка последнего релиза `adryfish/fingerprint-chromium` с GitHub Releases |
+| `install_fingerprint_chromium` | Автоустановка последнего релиза `adryfish/fingerprint-chromium` с GitHub Releases в версионированный каталог `<каталог>/<tag>` |
+| `list_fingerprint_chromium_installations` | Список установленных сборок (`Installation`) без сетевых запросов |
+| `update_fingerprint_chromium` | Единственная операция с доступом к GitHub: проверка релиза и версионированная установка (`min_update`, `target_tag`, prerelease отфильтрованы) |
+| `auto_update_fingerprint_chromium_if_due` | Автообновление при `FINGERPRINT_CHROMIUM_AUTO_UPDATE=true`, не чаще раза в 24 часа (метка в `manifest.json`) |
+| `prune_fingerprint_chromium` | Удаление старых сборок с сохранением `keep` самых новых; `PruneResult` с пропущенными занятыми каталогами |
+| `uninstall_fingerprint_chromium` | Удаление одной сборки по тегу; возвращает `False`, если файлы заняты процессом |
 
 ---
 
@@ -191,7 +200,8 @@ Read-only инспекция страницы для ИИ-агентов и от
 |---|---|
 | `snapshot` | Компактный снимок страницы с безопасными defaults: значения полей скрыты, URL и распознанные секреты редактируются |
 | `find` | Поиск по исходным значениям с редактированием возвращаемых описаний; поддерживает `redaction_policy` |
-| `screenshot` | Снимок экрана (в том числе всей страницы) в файл или base64 |
+| `screenshot` | Снимок экрана с обрезкой по `selector`/`clip`, заморозкой анимаций и масштабом: в файл или base64 |
+| `burst` | Серия кадров одной области через интервал — для canvas-капч и анимаций |
 | `frames` | Плоское дерево фреймов с `id`, `parent_id`, `url` и глубиной |
 | `async_find_cascade` | Атомарный поиск по списку CSS-селекторов и текстовым маркерам |
 | `audit_selectors` | Selector Doctor: отчёт `ok`/`fallback`/`missing` с latency |
@@ -390,3 +400,14 @@ report = await get_bidi_capability_report(
 - `failed` — проверка проводилась, но завершилась ошибкой аргументов, frame/session, timeout, disconnect или протокола.
 
 `invalid argument`, `no such frame` и `invalid session id` не означают `unsupported`. Отчёт не содержит сырой WebSocket URL, `sessionId`, credentials, query, fragment, stacktrace и произвольных capabilities; declared metadata ограничена `browserName`, `browserVersion`, `platformName`.
+
+## 18. Подпакет `browser_stealth.expect`
+
+Действие с наблюдением результата: «нажатие сработало?». Полное руководство — [Наблюдение за результатом](expect.md).
+
+| Имя | Описание |
+|---|---|
+| `change` | Снимок отпечатка → действие → быстрое слежение (`MutationObserver` + кадры) → `{changed, what, transient, duration_ms}` |
+| `ChangeResult` | Итог наблюдения: метки изменений, откат, длительность, журнал событий |
+| `ChangeEvent` | Одно событие журнала: тип, узел, атрибут, значения «до/после» |
+| `ChangeObservationError` | Наблюдатель не установился или вкладка недоступна |

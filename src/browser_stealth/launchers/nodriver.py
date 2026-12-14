@@ -45,6 +45,7 @@ from browser_stealth.launchers._nodriver_tabs import (
     cleanup_duplicate_empty_tabs,
     close_tab,
     enable_auto_dialog_handler,
+    refresh_target_url,
     safe_get_or_open_tab,
 )
 from browser_stealth.lifecycle import register_cleanup
@@ -437,6 +438,7 @@ __all__ = [
     "is_profile_locked",
     "launch_nodriver",
     "nodriver_session",
+    "refresh_target_url",
     "resolve_profile_dir",
     "safe_extract_dict",
     "safe_get_or_open_tab",

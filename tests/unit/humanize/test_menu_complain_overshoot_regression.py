@@ -173,7 +173,7 @@ class TestMenuComplainOvershootRegression:
         page.mouse = MagicMock()
         page.mouse.move = AsyncMock()
         monkeypatch.setattr(
-            "browser_stealth.humanize.pointer.actions._is_playwright", lambda p: True
+            "browser_stealth.humanize.pointer._backends._is_playwright", lambda p: True
         )
 
         await async_move_mouse(page, x=200, y=150, start=None)
@@ -195,7 +195,7 @@ class TestMenuComplainOvershootRegression:
         page.mouse = MagicMock()
         page.mouse.move = AsyncMock()
         monkeypatch.setattr(
-            "browser_stealth.humanize.pointer.actions._is_playwright", lambda p: True
+            "browser_stealth.humanize.pointer._backends._is_playwright", lambda p: True
         )
 
         await async_move_mouse(page, x=200, y=150, start=(50, 60))

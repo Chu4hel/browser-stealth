@@ -166,6 +166,51 @@ async def cleanup_duplicate_empty_tabs(
     return closed
 
 
+async def refresh_target_url(
+    browser: Any,
+    tab: Any,
+    *,
+    previous_url: str = "",
+    attempts: int = 5,
+    delay: float = 0.02,
+) -> str:
+    """Догоняет TargetInfo после навигации, пока URL пуст или прежний.
+
+    Chrome обновляет ``TargetInfo`` асинхронно, а nodriver вызывает
+    ``update_targets()`` сразу после ``Page.navigate``. Ограниченный ре-поллинг
+    закрывает эту гонку и не удлиняет навигацию, если адрес уже обновился.
+
+    Args:
+        browser: Экземпляр nodriver Browser.
+        tab: Вкладка, чей TargetInfo нужно обновить.
+        previous_url: URL до навигации; пока он не сменился, опрос повторяется.
+        attempts: Максимальное число повторных опросов.
+        delay: Пауза между опросами в секундах.
+
+    Returns:
+        Наиболее свежий URL вкладки или пустая строка.
+    """
+    url = _tab_url(tab)
+    if url and url != previous_url:
+        return url
+    updater = getattr(browser, "update_targets", None)
+    if not callable(updater):
+        return url
+    for _ in range(attempts):
+        await asyncio.sleep(delay)
+        try:
+            result = updater()
+            if inspect.isawaitable(result):
+                await result
+        except Exception:
+            return _tab_url(tab) or url
+        refreshed = _tab_url(tab)
+        if refreshed and refreshed != previous_url:
+            return refreshed
+        url = refreshed or url
+    return url
+
+
 async def safe_get_or_open_tab(
     browser: Any,
     url: str,
@@ -184,7 +229,7 @@ async def safe_get_or_open_tab(
         timeout: Таймаут ожидания появления открытой страницы (сек).
 
     Returns:
-        Объект активной вкладки Tab.
+        Объект активной вкладки Tab с уже обновлённым после навигации URL.
     """
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -208,6 +253,7 @@ async def safe_get_or_open_tab(
             pass
         await asyncio.sleep(0.15)
 
+    previous_url = _tab_url(getattr(browser, "main_tab", None))
     try:
         tab = await browser.get(url)
     except (StopIteration, RuntimeError, Exception) as exc:
@@ -219,6 +265,8 @@ async def safe_get_or_open_tab(
             tab = await browser.get(url, new_tab=True)
         else:
             raise
+    if tab is not None:
+        await refresh_target_url(browser, tab, previous_url=previous_url)
     if auto_accept_dialogs and tab is not None:
         await async_enable_auto_dialog_handler(tab, browser=browser)
     return tab
@@ -228,5 +276,6 @@ __all__ = [
     "cleanup_duplicate_empty_tabs",
     "close_tab",
     "enable_auto_dialog_handler",
+    "refresh_target_url",
     "safe_get_or_open_tab",
 ]

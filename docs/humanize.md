@@ -95,6 +95,18 @@ Selenium `move_mouse` и `click`, поэтому защита работает �
 
 --8<-- "examples/humanize_turnstile.py"
 
+### Обобщённый детект капч (`detect_captcha`)
+
+`detect_captcha(tab)` возвращает `CaptchaInfo(vendor, state)` или `None`, если капчи
+нет. Поддерживаются Cloudflare Turnstile, hCaptcha, reCAPTCHA, GeeTest и BotDetect:
+Turnstile определяется существующим `detect_cf_turnstile`, остальные вендоры — по
+DOM-маркерам и заполненным response-токенам.
+
+--8<-- "examples/humanize_captcha_detect.py"
+
+Состояния: `present` — виджет на странице, `challenge` — открыт интерактивный
+челлендж (Turnstile), `solved` — токен решения уже заполнен.
+
 ---
 
 ## 7. Программный курсор внутри страницы (`VirtualCursor`)
@@ -166,6 +178,19 @@ overlay от страницы нельзя. `inspect.snapshot()` и `inspect.fin
 
 --8<-- "examples/humanize_locators.py"
 
+### Перетаскивание на смещение (`human_drag_offset`)
+
+`human_drag` требует target-элемент, а слайдер-пазл отпускается в точке, которой
+нет в DOM. Для таких задач используйте `human_drag_offset(page, x, y, dx, dy)`:
+курсор едет в точку нажатия, кнопка зажимается, WindMouse протаскивает её на
+`(dx, dy)`, затем пауза досыпания и отпускание. Возвращается `DragOffsetResult`
+с точкой нажатия, смещением, конечной точкой и фактическими задержками.
+
+--8<-- "examples/humanize_drag_offset.py"
+
+`hold_time` задаёт диапазон паузы между нажатием и началом движения, а
+`settle_ms` — паузу перед отпусканием.
+
 ### Поиск через `VisionProvider`
 
 При передаче `VisualQuery` резолвер снимает viewport, вызывает явный
@@ -178,11 +203,11 @@ overlay от страницы нельзя. `inspect.snapshot()` и `inspect.fin
 
 ## 9. Ожидание готовности SPA-страницы (`wait_for_page_ready`)
 
-`wait_for_page_ready()` поллит `document.readyState`, наличие непустого `document.body`, появление хотя бы одного из `expected_selectors` и при `check_anti_bot=True` периодически проверяет антибот-челленджи (включая Cloudflare Turnstile и image-капчи):
+`wait_for_page_ready()` поллит `document.readyState`, наличие непустого `document.body`, появление хотя бы одного из `expected_selectors` и при `check_anti_bot=True` периодически проверяет антибот-челленджи (включая Cloudflare Turnstile и image-капчи). Параметр `quiet_ms` добавляет ожидание тишины DOM: страница считается готовой только после того, как `MutationObserver` не видел изменений указанное число миллисекунд (0 — не ждать, поведение по умолчанию):
 
 --8<-- "examples/humanize_page_ready.py"
 
-Возвращаемая модель `PageReadyResult` поддерживает приведение к `bool` (`if await wait_for_page_ready(...):`) и содержит поля `ready`, `ready_state`, `has_body`, `matched_selector`, `anti_bot_detected`, `anti_bot_kind`, `timed_out`, `elapsed_ms`. Параметры `raise_on_timeout=True` и `raise_on_anti_bot=True` позволяют сразу прерывать ожидание исключением (`BrowserSessionTimeoutError` / `BrowserStealthError`).
+Возвращаемая модель `PageReadyResult` поддерживает приведение к `bool` (`if await wait_for_page_ready(...):`) и содержит поля `ready`, `ready_state`, `has_body`, `matched_selector`, `quiet_ms`, `anti_bot_detected`, `anti_bot_kind`, `timed_out`, `elapsed_ms`. Параметры `raise_on_timeout=True` и `raise_on_anti_bot=True` позволяют сразу прерывать ожидание исключением (`BrowserSessionTimeoutError` / `BrowserStealthError`).
 
 ---
 
@@ -199,3 +224,23 @@ overlay от страницы нельзя. `inspect.snapshot()` и `inspect.fin
 ## 11. Асинхронный автообработчик диалогов (`async_enable_auto_dialog_handler`)
 
 `async_enable_auto_dialog_handler()` — асинхронная надстройка над `enable_auto_dialog_handler`: она сначала подключает обработчик, а затем для вкладки nodriver отправляет CDP-команду `Page.enable()`, чтобы диалоги перехватывались сразу. Для страниц Playwright и вкладок nodriver доступен и синхронный вариант. Возвращает `True`, если обработчик был установлен при этом вызове.
+
+---
+
+## 12. Структура пакета `humanize.pointer`
+
+Действия мыши разложены по подмодулям, чтобы протокол hit-test, бэкенды и сценарии менялись независимо:
+
+| Модуль | Ответственность |
+|---|---|
+| `move.py` | `async_move_mouse`, `async_scroll_to` и синхронные `move_mouse`, `scroll_to` |
+| `click.py` | `async_click`: наведение, hit-test, нажатие и удержание |
+| `drag.py` | `human_drag_offset`: перетаскивание на смещение |
+| `_hit_probe.py` | JavaScript hit-test и разбор его ответа |
+| `_backends.py` | Диспетчер Playwright/nodriver и низкоуровневые press/release/move/scroll |
+| `_trajectory.py` | Точки траектории WindMouse и Безье в форме (x, y, задержка) |
+| `_mouse_state.py` | Память позиции курсора между действиями |
+| `actions.py` | Фасад реэкспорта: публичные импорты не изменились |
+
+Новый бэкенд добавляется классом с интерфейсом `MouseBackend` в `_backends.py` и одной записью в реестре — сценарии клика и drag при этом не меняются.
+

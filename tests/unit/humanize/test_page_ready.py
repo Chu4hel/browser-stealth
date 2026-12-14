@@ -257,3 +257,58 @@ async def test_wait_for_page_ready_detects_image_captcha_and_recovers() -> None:
 
     assert res.ready is True
     assert res.anti_bot_detected is False
+
+
+@pytest.mark.asyncio
+async def test_wait_for_page_ready_waits_for_dom_quiet() -> None:
+    """quiet_ms удерживает ожидание, пока DOM не перестанет меняться на заданный срок."""
+    tab = AsyncMock()
+    tab.evaluate = AsyncMock(
+        side_effect=[
+            {"readyState": "complete", "hasBody": True, "matchedSelector": "#app", "quietMs": 0},
+            {"readyState": "complete", "hasBody": True, "matchedSelector": "#app", "quietMs": 120},
+            {"readyState": "complete", "hasBody": True, "matchedSelector": "#app", "quietMs": 620},
+        ]
+    )
+
+    result = await wait_for_page_ready(
+        tab,
+        expected_selectors="#app",
+        check_anti_bot=False,
+        timeout=2.0,
+        poll_interval=0.01,
+        quiet_ms=500,
+    )
+
+    assert result.ready is True
+    assert result.timed_out is False
+    assert result.quiet_ms == 620.0
+    assert tab.evaluate.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_wait_for_page_ready_quiet_timeout() -> None:
+    """Если DOM не успокаивается за quiet_ms до таймаута, возвращается timed_out=True."""
+    tab = AsyncMock()
+    tab.evaluate = AsyncMock(
+        return_value={
+            "readyState": "complete",
+            "hasBody": True,
+            "matchedSelector": "#app",
+            "quietMs": 0,
+        }
+    )
+
+    result = await wait_for_page_ready(
+        tab,
+        expected_selectors="#app",
+        check_anti_bot=False,
+        timeout=0.05,
+        poll_interval=0.01,
+        quiet_ms=500,
+    )
+
+    assert result.ready is False
+    assert bool(result) is False
+    assert result.timed_out is True
+    assert result.quiet_ms == 0.0

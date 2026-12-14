@@ -177,11 +177,10 @@ class FingerprintProfile(BaseModel):
                 raise ValueError(
                     f"Неконсистентный профиль: для ОС {self.os} ожидается platform 'Linux' в client_hints, получено '{platform_ch}'."
                 )
-        elif os_lower in ("windows", "win"):
-            if platform_ch and platform_ch != "Windows":
-                raise ValueError(
-                    f"Неконсистентный профиль: для ОС {self.os} ожидается platform 'Windows' в client_hints, получено '{platform_ch}'."
-                )
+        elif os_lower in ("windows", "win") and platform_ch and platform_ch != "Windows":
+            raise ValueError(
+                f"Неконсистентный профиль: для ОС {self.os} ожидается platform 'Windows' в client_hints, получено '{platform_ch}'."
+            )
 
         self._validate_fonts_consistency(os_lower)
         return self

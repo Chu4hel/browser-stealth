@@ -152,6 +152,17 @@ class InspectionError(BrowserStealthError):
     """
 
 
+class ChangeObservationError(BrowserStealthError):
+    """Исключение, возникающее при неудачном наблюдении за результатом действия.
+
+    Поднимается :func:`browser_stealth.expect.change`, когда вкладка не
+    поддерживает ``evaluate``, наблюдатель не установился или страница стала
+    недоступна во время слежения.
+    """
+
+    CODE: str = "change_observation_error"
+
+
 class OptionalDependencyError(BrowserStealthError, ImportError):
     """Исключение, возникающее при отсутствии опциональной зависимости библиотеки.
 
@@ -217,6 +228,7 @@ class BrowserCancelledError(BrowserStealthError):
 __all__ = [
     "BrowserCancelledError",
     "BrowserStealthError",
+    "ChangeObservationError",
     "InspectionError",
     "OptionalDependencyError",
     "ProxyError",

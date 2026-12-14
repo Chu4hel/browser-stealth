@@ -59,7 +59,8 @@ TURNSTILE_INSPECT_JS = """(function() {
 
     // 3. Поиск кандидатов: интерактивный iframe или контейнер Turnstile
     const iframes = findElementsDeep(document, 'iframe[src*="challenges.cloudflare.com"], iframe[src*="turnstile"]');
-    const containers = findElementsDeep(document, '.cf-turnstile, #turnstile-wrapper, [data-sitekey]');
+    // Общий атрибут sitekey здесь недопустим: он есть у hCaptcha и reCAPTCHA.
+    const containers = findElementsDeep(document, '.cf-turnstile, #turnstile-wrapper');
     const candidates = iframes.concat(containers);
 
     for (let i = 0; i < candidates.length; i++) {
