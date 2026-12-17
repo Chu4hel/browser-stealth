@@ -11,9 +11,26 @@ from browser_stealth.antidetect.flags import FlagPolicy, sanitize_browser_args
 from browser_stealth.launchers._browser_paths import resolve_profile_dir
 from browser_stealth.launchers._nodriver_tabs import close_tab
 from browser_stealth.logging import get_logger as setup_logger
-from browser_stealth.profiles.hygiene import is_profile_locked, sanitize_profile_crash_state
+from browser_stealth.profiles.hygiene import (
+    is_profile_locked,
+    sanitize_profile,
+    sanitize_profile_crash_state,
+)
 
 logger = setup_logger(__name__)
+
+
+def _sanitize_profile_state(profile_path: Path, *, preserve_session_tabs: bool) -> None:
+    """Сбрасывает флаги краша профиля с сохранением или очисткой сессионных вкладок."""
+    if preserve_session_tabs:
+        sanitize_profile(
+            profile_path,
+            reset_crash_flags=True,
+            clear_sessions=False,
+            restore_on_startup=4,
+        )
+        return
+    sanitize_profile_crash_state(profile_path)
 
 
 class ChromiumProcessManager:
@@ -33,6 +50,7 @@ class ChromiumProcessManager:
         browser_executable_path: Path | str | None = None,
         sandbox: bool = True,
         flag_policy: FlagPolicy | str = FlagPolicy.SANITIZE,
+        preserve_session_tabs: bool = False,
     ) -> tuple[Any, Any | None]:
         """Запускает процесс Chromium через nodriver с изоляцией профиля и поддержкой прокси.
 
@@ -47,6 +65,8 @@ class ChromiumProcessManager:
             sandbox: Использовать ли песочницу Chrome (по умолчанию True).
             flag_policy: Политика обработки неподдерживаемых флагов Chromium.
                 По умолчанию опасные флаги удаляются с предупреждением в лог.
+            preserve_session_tabs: Не удалять сохранённые вкладки прошлой сессии и не
+                закрывать дополнительные вкладки при запуске (для ручного режима).
 
         Returns:
             Кортеж из (nodriver.Browser, AsyncProxyTunnel | None).
@@ -60,19 +80,24 @@ class ChromiumProcessManager:
             browser_executable_path = _nd.discover_browser_executable()
 
         recommended_args = get_browser_launch_args()
+        excluded_args = {"--disable-blink-features=AutomationControlled", "--no-sandbox"}
+        if preserve_session_tabs:
+            excluded_args.add("--restore-last-session=false")
         browser_args: list[str] = [
             arg
             for arg in recommended_args
-            if arg not in ("--disable-blink-features=AutomationControlled", "--no-sandbox")
+            if arg not in excluded_args
         ]
 
-        for flag in (
+        startup_flags = [
             "--disable-session-crashed-bubble",
             "--hide-crash-restore-bubble",
-            "--restore-last-session=false",
             "--no-first-run",
             "--no-default-browser-check",
-        ):
+        ]
+        if not preserve_session_tabs:
+            startup_flags.append("--restore-last-session=false")
+        for flag in startup_flags:
             if flag not in browser_args:
                 browser_args.append(flag)
 
@@ -103,7 +128,7 @@ class ChromiumProcessManager:
                 "Каталог профиля '%s' заблокирован существующим процессом Chromium. Санитизация...",
                 profile_name or p_path.name,
             )
-        sanitize_profile_crash_state(p_path)
+        _sanitize_profile_state(p_path, preserve_session_tabs=preserve_session_tabs)
 
         logger.info(
             "Запуск Chromium через nodriver (профиль: %s, headless=%s)...",
@@ -134,18 +159,19 @@ class ChromiumProcessManager:
                     pass
                 await asyncio.sleep(0.1)
 
-            current_tabs = [t for t in getattr(browser, "tabs", []) if hasattr(t, "close")]
-            if len(current_tabs) > 1:
-                logger.info(
-                    "Обнаружено %d открытых вкладок при запуске. Очистка старых сессионных вкладок...",
-                    len(current_tabs),
-                )
-                for extra_tab in current_tabs[1:]:
-                    await close_tab(extra_tab, timeout=3.0)
+            if not preserve_session_tabs:
+                current_tabs = [t for t in getattr(browser, "tabs", []) if hasattr(t, "close")]
+                if len(current_tabs) > 1:
+                    logger.info(
+                        "Обнаружено %d открытых вкладок при запуске. Очистка старых сессионных вкладок...",
+                        len(current_tabs),
+                    )
+                    for extra_tab in current_tabs[1:]:
+                        await close_tab(extra_tab, timeout=3.0)
 
             return browser, proxy_tunnel
         except Exception:
-            sanitize_profile_crash_state(p_path)
+            _sanitize_profile_state(p_path, preserve_session_tabs=preserve_session_tabs)
             if proxy_tunnel is not None:
                 try:
                     await proxy_tunnel.stop()
@@ -158,6 +184,8 @@ class ChromiumProcessManager:
         browser: Any | None,
         proxy_tunnel: Any | None = None,
         profile_path: Path | str | None = None,
+        *,
+        preserve_session_tabs: bool = False,
     ) -> None:
         """Корректно завершает работу процесса Chromium и сопутствующего прокси-туннеля.
 
@@ -165,6 +193,7 @@ class ChromiumProcessManager:
             browser: Активный экземпляр nodriver Browser.
             proxy_tunnel: Активный туннель прокси (если использовался).
             profile_path: Директория профиля для пост-санитизации состояния краша.
+            preserve_session_tabs: Не удалять сохранённые вкладки сессии при остановке.
         """
         p_path = Path(profile_path).resolve() if profile_path is not None else None
         if browser is not None:
@@ -202,7 +231,10 @@ class ChromiumProcessManager:
                 logger.debug("Ошибка при вызове browser.stop(): %s", exc)
             finally:
                 if p_path is not None:
-                    sanitize_profile_crash_state(p_path)
+                    _sanitize_profile_state(
+                        p_path,
+                        preserve_session_tabs=preserve_session_tabs,
+                    )
                 await asyncio.sleep(0.1)
 
         if proxy_tunnel is not None:

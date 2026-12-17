@@ -47,3 +47,49 @@ async def test_chromium_process_manager_launch_and_stop(tmp_path: Path) -> None:
     assert mock_browser.aclose.called
     assert mock_browser.stop.called
     assert mock_proc.stdin.close.called
+
+
+@pytest.mark.asyncio
+async def test_chromium_process_manager_preserves_session_tabs(tmp_path: Path) -> None:
+    """При preserve_session_tabs=True вкладки и файлы сессии сохраняются."""
+    profile_dir = tmp_path / "test_prof_preserve"
+    sessions_dir = profile_dir / "Default" / "Sessions"
+    sessions_dir.mkdir(parents=True)
+    session_file = sessions_dir / "Session_1"
+    session_file.write_text("tabs", encoding="utf-8")
+
+    mgr = ChromiumProcessManager()
+
+    tab1 = MagicMock()
+    tab1.close = AsyncMock()
+    tab2 = MagicMock()
+    tab2.close = AsyncMock()
+
+    mock_browser = MagicMock()
+    mock_browser.tabs = [tab1, tab2]
+    mock_browser.update_targets = AsyncMock()
+    mock_browser.aclose = AsyncMock()
+    mock_browser.stop = MagicMock()
+    mock_browser._process = None
+
+    with (
+        patch("nodriver.start", new=AsyncMock(return_value=mock_browser)) as mock_start,
+        patch("browser_stealth.launchers.nodriver.ensure_local_no_proxy"),
+    ):
+        await mgr.launch(
+            profile_path=profile_dir,
+            headless=False,
+            profile_name="test_prof_preserve",
+            preserve_session_tabs=True,
+        )
+        args = mock_start.call_args.kwargs.get("browser_args", [])
+        assert "--restore-last-session=false" not in args
+        assert not tab2.close.called
+        assert session_file.exists()
+
+    await mgr.stop(
+        browser=mock_browser,
+        profile_path=profile_dir,
+        preserve_session_tabs=True,
+    )
+    assert session_file.exists()
