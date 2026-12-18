@@ -24,10 +24,37 @@ _JS_SURFACE_PART = """    // 1. Скрытие и очистка navigator.webdr
 
     const isMinimal = {minimal_js};
 
-    if (!isMinimal) {{
-        // 2. Рандомизация отпечатка Canvas с детерминированным шумом
+    // 2. Подмена WebGL параметров видеокарты (WebGL 1 и WebGL 2).
+    // Выполняется всегда, независимо от stealth_minimal: это часть сгенерированного
+    // профиля, а не синтетический шум; без неё реальный GPU попадает в отпечаток.
+    const webglContexts = [];
+    if (typeof WebGLRenderingContext !== 'undefined') webglContexts.push(WebGLRenderingContext);
+    if (typeof WebGL2RenderingContext !== 'undefined') webglContexts.push(WebGL2RenderingContext);
+
+    for (const ctx of webglContexts) {{
         try {{
-            const originalGetImageData = CanvasRenderingContext2D.prototype.getImageData;
+            const originalGetParameter = ctx.prototype.getParameter;
+            const patchedGetParameter = function getParameter(parameter) {{
+                // UNMASKED_VENDOR_WEBGL
+                if (parameter === 37445) {{
+                    return {vendor_js};
+                }}
+                // UNMASKED_RENDERER_WEBGL
+                if (parameter === 37446) {{
+                    return {renderer_js};
+                }}
+                return originalGetParameter.apply(this, arguments);
+            }};
+            ctx.prototype.getParameter = makeNative(patchedGetParameter, 'getParameter');
+        }} catch (e) {{}}
+    }}
+
+    if (!isMinimal) {{
+        // 3. Рандомизация отпечатка Canvas с детерминированным шумом
+        let nativeGetImageData = null;
+        try {{
+            nativeGetImageData = CanvasRenderingContext2D.prototype.getImageData;
+            const originalGetImageData = nativeGetImageData;
             const patchedGetImageData = function getImageData(x, y, w, h) {{
                 const imageData = originalGetImageData.apply(this, arguments);
                 if (imageData && imageData.data && imageData.data.length >= 4) {{
@@ -39,30 +66,47 @@ _JS_SURFACE_PART = """    // 1. Скрытие и очистка navigator.webdr
             CanvasRenderingContext2D.prototype.getImageData = makeNative(patchedGetImageData, 'getImageData');
         }} catch (e) {{}}
 
-        // 3. Подмена WebGL параметров видеокарты (WebGL 1 и WebGL 2)
-        const webglContexts = [];
-        if (typeof WebGLRenderingContext !== 'undefined') webglContexts.push(WebGLRenderingContext);
-        if (typeof WebGL2RenderingContext !== 'undefined') webglContexts.push(WebGL2RenderingContext);
+        // 3.1. Шум для toDataURL/toBlob: FingerprintJS хэширует сериализованный canvas
+        // (toDataURL), поэтому шума только в getImageData недостаточно.
+        try {{
+            const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+            const origToBlob = HTMLCanvasElement.prototype.toBlob;
+            const makeNoisyClone = function makeNoisyClone(canvas) {{
+                if (!canvas || !canvas.width || !canvas.height) return canvas;
+                const clone = document.createElement('canvas');
+                clone.width = canvas.width;
+                clone.height = canvas.height;
+                const ctx = clone.getContext('2d');
+                if (!ctx) return canvas;
+                ctx.drawImage(canvas, 0, 0);
+                if (nativeGetImageData) {{
+                    try {{
+                        const w = Math.min(clone.width, 16);
+                        const h = Math.min(clone.height, 16);
+                        const img = nativeGetImageData.call(ctx, 0, 0, w, h);
+                        if (img && img.data && img.data.length >= 4) {{
+                            const delta = pseudoRandom(13) > 0.5 ? 1 : -1;
+                            img.data[0] = (img.data[0] + delta + 256) % 256;
+                            // PNG-энкодер обнуляет RGB у полностью прозрачных пикселей:
+                            // поднимаем альфу на 1, чтобы шум попал в сериализацию
+                            if (img.data[3] === 0) img.data[3] = 1;
+                            ctx.putImageData(img, 0, 0);
+                        }}
+                    }} catch (e) {{}}
+                }}
+                return clone;
+            }};
+            HTMLCanvasElement.prototype.toDataURL = makeNative(function toDataURL() {{
+                return origToDataURL.apply(makeNoisyClone(this), arguments);
+            }}, 'toDataURL');
+            if (typeof origToBlob === 'function') {{
+                HTMLCanvasElement.prototype.toBlob = makeNative(function toBlob() {{
+                    return origToBlob.apply(makeNoisyClone(this), arguments);
+                }}, 'toBlob');
+            }}
+        }} catch (e) {{}}
 
-        for (const ctx of webglContexts) {{
-            try {{
-                const originalGetParameter = ctx.prototype.getParameter;
-                const patchedGetParameter = function getParameter(parameter) {{
-                    // UNMASKED_VENDOR_WEBGL
-                    if (parameter === 37445) {{
-                        return {vendor_js};
-                    }}
-                    // UNMASKED_RENDERER_WEBGL
-                    if (parameter === 37446) {{
-                        return {renderer_js};
-                    }}
-                    return originalGetParameter.apply(this, arguments);
-                }};
-                ctx.prototype.getParameter = makeNative(patchedGetParameter, 'getParameter');
-            }} catch (e) {{}}
-        }}
-
-        // 3.1. Детерминированный микрошум для AudioContext / OfflineAudioContext
+        // 3.2. Детерминированный микрошум для AudioContext / OfflineAudioContext
         try {{
             const AudioBufferProto = typeof AudioBuffer !== 'undefined' ? AudioBuffer.prototype : null;
             if (AudioBufferProto && AudioBufferProto.getChannelData) {{

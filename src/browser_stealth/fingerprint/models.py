@@ -219,7 +219,8 @@ class FingerprintProfile(BaseModel):
         """Конвертирует профиль в AntidetectConfig для браузерных движков.
 
         Args:
-            stealth_minimal: Если True, не накладывать синтетический шум на Canvas.
+            stealth_minimal: Если True, не накладывать синтетический шум на Canvas
+                и AudioContext. WebGL vendor/renderer из профиля подменяются всегда.
 
         Returns:
             Экземпляр AntidetectConfig с параметрами профиля.

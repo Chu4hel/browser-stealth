@@ -361,7 +361,8 @@ class AntidetectConfig(BaseModel):
 
         Args:
             profile: Экземпляр FingerprintProfile.
-            stealth_minimal: Если True, не накладывать синтетический шум на Canvas.
+            stealth_minimal: Если True, не накладывать синтетический шум на Canvas
+                и AudioContext. WebGL vendor/renderer из профиля подменяются всегда.
 
         Returns:
             Сконфигурированный экземпляр AntidetectConfig.
@@ -385,7 +386,8 @@ class AntidetectConfig(BaseModel):
 
         Args:
             seed: Сид профиля или имя учетной записи.
-            stealth_minimal: Если True, сохраняет чистый отпечаток без искажения Canvas.
+            stealth_minimal: Если True, не накладывать синтетический шум на Canvas
+                и AudioContext. WebGL vendor/renderer из профиля подменяются всегда.
             os_target: Целевая ОС ('windows').
             locale: Локаль ('ru-RU', 'en-US').
 
