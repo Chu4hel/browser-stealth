@@ -9,13 +9,13 @@ from typing import Literal
 from browser_stealth.fs import ensure_dir
 from browser_stealth.logging import get_logger
 
-from .external import BrowserForgeProvider
+from .external import BrowserForgeProvider, FpgenProvider
 from .models import FingerprintProfile
 from .procedural import ProceduralSynthesizer
 
 logger = get_logger(__name__)
 
-_SUPPORTED_MODES = ("auto", "procedural", "browserforge")
+_SUPPORTED_MODES = ("auto", "procedural", "browserforge", "fpgen")
 
 
 class FingerprintSynthesizer:
@@ -44,15 +44,10 @@ class FingerprintSynthesizer:
 
     def _validate_mode(self) -> None:
         """Проверяет режим до генерации или чтения сохраненного профиля."""
-        if self.mode == "fpgen":
-            raise NotImplementedError(
-                "Режим 'fpgen' пока не реализован. "
-                "Доступные режимы: 'procedural', 'browserforge', 'auto'."
-            )
         if self.mode not in _SUPPORTED_MODES:
             raise ValueError(
                 f"Неизвестный режим синтеза: {self.mode!r}. "
-                "Доступные режимы: 'procedural', 'browserforge', 'auto'."
+                "Доступные режимы: 'procedural', 'browserforge', 'fpgen', 'auto'."
             )
 
     def synthesize(self, seed: int | str | None = None) -> FingerprintProfile:
@@ -71,6 +66,10 @@ class FingerprintSynthesizer:
         if self.mode == "browserforge":
             provider = BrowserForgeProvider(browser="chrome", os=self.os_target)
             return provider.generate(seed)
+
+        if self.mode == "fpgen":
+            fpgen_provider = FpgenProvider(browser="chrome", os=self.os_target, locale=self.locale)
+            return fpgen_provider.generate(seed)
 
         try:
             browserforge_available = importlib.util.find_spec("browserforge") is not None
@@ -104,7 +103,7 @@ class FingerprintSynthesizer:
     def is_fpgen_available() -> bool:
         """Проверяет, установлена ли библиотека fpgen.
 
-        Наличие пакета не означает поддержку режима 'fpgen': провайдер пока не реализован.
+        Для режима 'fpgen' также требуется скачанная модель (``python -m fpgen``).
 
         Returns:
             True, если библиотека найдена и доступна для импорта, иначе False.
