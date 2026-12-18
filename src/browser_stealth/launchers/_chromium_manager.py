@@ -83,11 +83,7 @@ class ChromiumProcessManager:
         excluded_args = {"--disable-blink-features=AutomationControlled", "--no-sandbox"}
         if preserve_session_tabs:
             excluded_args.add("--restore-last-session=false")
-        browser_args: list[str] = [
-            arg
-            for arg in recommended_args
-            if arg not in excluded_args
-        ]
+        browser_args: list[str] = [arg for arg in recommended_args if arg not in excluded_args]
 
         startup_flags = [
             "--disable-session-crashed-bubble",
