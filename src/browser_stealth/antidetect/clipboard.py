@@ -342,6 +342,115 @@ INSTALL_CLIPBOARD_HOOK_JS = """
                 writable: false
             });
         } catch (err) {}
+
+        const enableSystemCopyMenu = (options) => {
+            if (window.__bsSystemCopyMenuInstalled) {
+                return true;
+            }
+            window.__bsSystemCopyMenuInstalled = true;
+            const opts = options && typeof options === 'object' ? options : {};
+            const systemLabel = typeof opts.label === 'string' && opts.label
+                ? opts.label
+                : 'Копировать в системный буфер';
+            const isolatedLabel = typeof opts.isolatedLabel === 'string' && opts.isolatedLabel
+                ? opts.isolatedLabel
+                : 'Копировать в изолированный буфер';
+            let host = null;
+
+            const closeMenu = () => {
+                if (host && host.parentNode) {
+                    host.parentNode.removeChild(host);
+                }
+                host = null;
+                document.removeEventListener('mousedown', onOutside, true);
+                document.removeEventListener('keydown', onKey, true);
+                window.removeEventListener('scroll', closeMenu, true);
+                window.removeEventListener('resize', closeMenu, true);
+            };
+            const onOutside = (e) => {
+                if (host && !host.contains(e.target)) {
+                    closeMenu();
+                }
+            };
+            const onKey = (e) => {
+                if (e.key === 'Escape') {
+                    closeMenu();
+                }
+            };
+            const selectedText = () => {
+                try {
+                    const el = document.activeElement;
+                    if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT')) {
+                        const start = el.selectionStart;
+                        const end = el.selectionEnd;
+                        if (typeof start === 'number' && typeof end === 'number' && end > start) {
+                            return el.value.substring(start, end);
+                        }
+                    }
+                    if (window.getSelection) {
+                        return window.getSelection().toString();
+                    }
+                } catch (err) {}
+                return '';
+            };
+            const makeItem = (text, handler) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.textContent = text;
+                btn.style.cssText = 'display:block;width:100%;padding:8px 14px;border:0;background:transparent;color:#1f1f1f;font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:left;cursor:pointer;white-space:nowrap;';
+                btn.addEventListener('mouseenter', () => {
+                    btn.style.background = '#e9e9e9';
+                });
+                btn.addEventListener('mouseleave', () => {
+                    btn.style.background = 'transparent';
+                });
+                btn.addEventListener('click', (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    handler();
+                    closeMenu();
+                });
+                return btn;
+            };
+            const onContextMenu = (e) => {
+                const text = selectedText();
+                if (!text) {
+                    return;
+                }
+                e.preventDefault();
+                closeMenu();
+                host = document.createElement('div');
+                host.setAttribute('data-bs-context-menu', '');
+                host.style.cssText = 'position:fixed;z-index:2147483647;min-width:220px;padding:4px 0;background:#ffffff;border:1px solid rgba(0,0,0,0.16);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.18);';
+                host.appendChild(makeItem(systemLabel, () => {
+                    copyToSystemClipboard(text);
+                }));
+                host.appendChild(makeItem(isolatedLabel, () => {
+                    saveIsolatedText(text);
+                }));
+                document.documentElement.appendChild(host);
+                const rect = host.getBoundingClientRect();
+                const x = Math.min(e.clientX, Math.max(0, window.innerWidth - rect.width - 4));
+                const y = Math.min(e.clientY, Math.max(0, window.innerHeight - rect.height - 4));
+                host.style.left = x + 'px';
+                host.style.top = y + 'px';
+                document.addEventListener('mousedown', onOutside, true);
+                document.addEventListener('keydown', onKey, true);
+                window.addEventListener('scroll', closeMenu, true);
+                window.addEventListener('resize', closeMenu, true);
+            };
+            document.addEventListener('contextmenu', onContextMenu, true);
+            return true;
+        };
+
+        try {
+            Object.defineProperty(window, '__bsEnableSystemCopyMenu', {
+                value: enableSystemCopyMenu,
+                configurable: true,
+                enumerable: false,
+                writable: false
+            });
+        } catch (err) {}
     }
     return true;
 })();
@@ -563,13 +672,66 @@ async def copy_to_system_clipboard(page_or_tab: Any, text: str) -> bool:
     return False
 
 
+ENABLE_SYSTEM_COPY_MENU_JS = """
+(options) => {
+    try {
+        if (typeof window !== 'undefined' && typeof window.__bsEnableSystemCopyMenu === 'function') {
+            return !!window.__bsEnableSystemCopyMenu(options || {});
+        }
+    } catch (err) {}
+    return false;
+}
+"""
+
+
+async def enable_system_copy_menu(
+    page_or_tab: Any,
+    *,
+    label: str = "Копировать в системный буфер",
+    isolated_label: str = "Копировать в изолированный буфер",
+) -> bool:
+    """Включает собственное контекстное меню копирования при выделенном тексте.
+
+    Меню открывается по ПКМ только при наличии выделения и заменяет нативное
+    меню на этой странице; без выделения нативное меню ПКМ остаётся прежним.
+    Требует предварительно установленной изоляции буфера обмена.
+
+    Args:
+        page_or_tab: Объект страницы Playwright, вкладки nodriver или драйвера Selenium.
+        label: Текст пункта для копирования в системный буфер.
+        isolated_label: Текст пункта для копирования в изолированный буфер.
+
+    Returns:
+        True, если меню включено, иначе False.
+    """
+    if page_or_tab is None:
+        return False
+
+    options = json.dumps({"label": label, "isolatedLabel": isolated_label}, ensure_ascii=False)
+    script = f"({ENABLE_SYSTEM_COPY_MENU_JS})({options})"
+    try:
+        if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
+            res = page_or_tab.evaluate(script)
+            if inspect.isawaitable(res):
+                res = await res
+            return bool(res)
+        if hasattr(page_or_tab, "execute_script") and callable(page_or_tab.execute_script):
+            return bool(page_or_tab.execute_script(script))
+    except Exception as exc:
+        logger.debug("Не удалось включить меню копирования буфера обмена: %s", exc)
+
+    return False
+
+
 __all__ = [
     "COPY_TO_SYSTEM_CLIPBOARD_JS",
+    "ENABLE_SYSTEM_COPY_MENU_JS",
     "GET_COPIED_CLIPBOARD_JS",
     "INSTALL_CLIPBOARD_HOOK_JS",
     "SET_COPIED_CLIPBOARD_JS",
     "apply_clipboard_isolation",
     "copy_to_system_clipboard",
+    "enable_system_copy_menu",
     "get_isolated_clipboard_text",
     "set_isolated_clipboard_text",
 ]

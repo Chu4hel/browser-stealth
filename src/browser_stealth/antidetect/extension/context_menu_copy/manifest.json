@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "System Clipboard Copy Menu",
+  "version": "1.0.0",
+  "description": "Добавляет в нативное контекстное меню Chrome пункт копирования выделенного текста в системный буфер обмена в обход изоляции.",
+  "permissions": ["contextMenus", "scripting", "clipboardWrite"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  }
+}
