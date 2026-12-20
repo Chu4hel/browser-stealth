@@ -4,8 +4,10 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from browser_stealth.antidetect.clipboard import (
+    COPY_TO_SYSTEM_CLIPBOARD_JS,
     INSTALL_CLIPBOARD_HOOK_JS,
     apply_clipboard_isolation,
+    copy_to_system_clipboard,
     get_isolated_clipboard_text,
 )
 
@@ -53,3 +55,51 @@ async def test_get_isolated_clipboard_text() -> None:
     tab.evaluate = AsyncMock(return_value="copied text content")
     text = await get_isolated_clipboard_text(tab)
     assert text == "copied text content"
+
+
+def test_clipboard_hook_blocks_cut_and_paste_leaks() -> None:
+    assert "addEventListener('cut', cutHandler, true)" in INSTALL_CLIPBOARD_HOOK_JS
+    assert "command === 'cut'" in INSTALL_CLIPBOARD_HOOK_JS
+    assert "command === 'paste'" in INSTALL_CLIPBOARD_HOOK_JS
+    assert "clearSelectionWithoutClipboard" in INSTALL_CLIPBOARD_HOOK_JS
+    assert "__bsCopyToSystemClipboard" in INSTALL_CLIPBOARD_HOOK_JS
+
+
+@pytest.mark.asyncio
+async def test_copy_to_system_clipboard_none() -> None:
+    assert await copy_to_system_clipboard(None, "текст") is False
+
+
+@pytest.mark.asyncio
+async def test_copy_to_system_clipboard_playwright() -> None:
+    page = MagicMock()
+    page.evaluate = AsyncMock(return_value=True)
+
+    result = await copy_to_system_clipboard(page, 'привет "мир"')
+    assert result is True
+    script = page.evaluate.await_args.args[0]
+    assert COPY_TO_SYSTEM_CLIPBOARD_JS in script
+    assert '"привет \\"мир\\""' in script
+
+
+@pytest.mark.asyncio
+async def test_copy_to_system_clipboard_selenium() -> None:
+    driver = MagicMock()
+    del driver.evaluate
+    driver.execute_async_script = MagicMock(return_value=True)
+
+    result = await copy_to_system_clipboard(driver, "текст")
+    assert result is True
+    driver.execute_async_script.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_copy_to_system_clipboard_fallback_execute_script() -> None:
+    driver = MagicMock()
+    del driver.evaluate
+    del driver.execute_async_script
+    driver.execute_script = MagicMock(return_value=False)
+
+    result = await copy_to_system_clipboard(driver, "текст")
+    assert result is False
+    driver.execute_script.assert_called_once()

@@ -18,6 +18,56 @@ INSTALL_CLIPBOARD_HOOK_JS = """
     if (!window.__clipboardHookInstalled) {
         window.__clipboardHookInstalled = true;
 
+        let systemCopyAllowed = false;
+        const nativeClipboard = (() => {
+            try {
+                return navigator.clipboard || null;
+            } catch (err) {
+                return null;
+            }
+        })();
+        const nativeWriteText = (nativeClipboard && typeof nativeClipboard.writeText === 'function')
+            ? nativeClipboard.writeText.bind(nativeClipboard)
+            : null;
+        const nativeExecCommand = (() => {
+            try {
+                if (typeof Document !== 'undefined' && Document.prototype && Document.prototype.execCommand) {
+                    return Document.prototype.execCommand;
+                }
+                if (typeof document !== 'undefined' && document && document.execCommand) {
+                    return document.execCommand;
+                }
+            } catch (err) {}
+            return null;
+        })();
+
+        function clearSelectionWithoutClipboard() {
+            try {
+                const el = document.activeElement;
+                if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT')) {
+                    const start = el.selectionStart;
+                    const end = el.selectionEnd;
+                    if (typeof start === 'number' && typeof end === 'number' && end > start) {
+                        if (typeof el.setRangeText === 'function') {
+                            el.setRangeText('', start, end, 'end');
+                        } else {
+                            el.value = el.value.substring(0, start) + el.value.substring(end);
+                        }
+                        try {
+                            el.dispatchEvent(new Event('input', { bubbles: true }));
+                        } catch (err) {}
+                        return;
+                    }
+                }
+                if (window.getSelection) {
+                    const sel = window.getSelection();
+                    if (sel && sel.rangeCount > 0 && sel.deleteFromDocument) {
+                        sel.deleteFromDocument();
+                    }
+                }
+            } catch (err) {}
+        }
+
         function saveIsolatedText(text) {
             if (typeof text === 'string' && text.length > 0) {
                 window.__lastCopiedText = text.trim();
@@ -156,9 +206,18 @@ INSTALL_CLIPBOARD_HOOK_JS = """
                 if (target && target.execCommand) {
                     const origExec = target.execCommand;
                     target.execCommand = function(cmd, ...args) {
-                        if (String(cmd).toLowerCase() === 'copy') {
+                        const command = String(cmd).toLowerCase();
+                        if (command === 'copy') {
                             extractAndSaveCopiedText();
                             return true;
+                        }
+                        if (command === 'cut') {
+                            extractAndSaveCopiedText();
+                            clearSelectionWithoutClipboard();
+                            return true;
+                        }
+                        if (command === 'paste') {
+                            return false;
                         }
                         return origExec ? origExec.apply(this, [cmd, ...args]) : false;
                     };
@@ -174,6 +233,12 @@ INSTALL_CLIPBOARD_HOOK_JS = """
 
         const copyHandler = (e) => {
             try {
+                if (systemCopyAllowed) {
+                    if (e.stopImmediatePropagation) {
+                        e.stopImmediatePropagation();
+                    }
+                    return;
+                }
                 extractAndSaveCopiedText(e);
                 if (e.preventDefault) {
                     e.preventDefault();
@@ -189,12 +254,94 @@ INSTALL_CLIPBOARD_HOOK_JS = """
             } catch (err) {}
         };
 
+        const cutHandler = (e) => {
+            try {
+                if (systemCopyAllowed) {
+                    if (e.stopImmediatePropagation) {
+                        e.stopImmediatePropagation();
+                    }
+                    return;
+                }
+                extractAndSaveCopiedText(e);
+                if (e.preventDefault) {
+                    e.preventDefault();
+                }
+                if (e.clipboardData && e.clipboardData.clearData) {
+                    try {
+                        e.clipboardData.clearData();
+                    } catch (err) {}
+                }
+                if (e.stopImmediatePropagation) {
+                    e.stopImmediatePropagation();
+                }
+                clearSelectionWithoutClipboard();
+            } catch (err) {}
+        };
+
         if (typeof document !== 'undefined' && document.addEventListener) {
             document.addEventListener('copy', copyHandler, true);
+            document.addEventListener('cut', cutHandler, true);
         }
         if (typeof window !== 'undefined' && window.addEventListener) {
             window.addEventListener('copy', copyHandler, true);
+            window.addEventListener('cut', cutHandler, true);
         }
+
+        const copyToSystemClipboard = async (text) => {
+            const value = String(text === null || typeof text === 'undefined' ? '' : text);
+            let ok = false;
+            try {
+                if (nativeWriteText) {
+                    await nativeWriteText(value);
+                    ok = true;
+                }
+            } catch (err) {}
+            if (!ok) {
+                let area = null;
+                try {
+                    if (typeof document !== 'undefined' && document && document.body) {
+                        area = document.createElement('textarea');
+                        area.value = value;
+                        area.setAttribute('readonly', '');
+                        area.style.position = 'fixed';
+                        area.style.top = '-9999px';
+                        area.style.left = '-9999px';
+                        document.body.appendChild(area);
+                        area.focus();
+                        area.select();
+                        if (nativeExecCommand) {
+                            systemCopyAllowed = true;
+                            try {
+                                ok = !!nativeExecCommand.call(document, 'copy');
+                            } finally {
+                                systemCopyAllowed = false;
+                            }
+                        }
+                    }
+                } catch (err) {
+                    systemCopyAllowed = false;
+                } finally {
+                    if (area) {
+                        try {
+                            area.remove();
+                        } catch (err) {}
+                    }
+                }
+            }
+            if (ok) {
+                saveIsolatedText(value);
+            }
+            return ok;
+        };
+
+        try {
+            Object.defineProperty(window, '__bsCopyToSystemClipboard', {
+                value: copyToSystemClipboard,
+                configurable: true,
+                enumerable: false,
+                writable: false
+            });
+        } catch (err) {}
     }
     return true;
 })();
@@ -363,11 +510,66 @@ async def set_isolated_clipboard_text(page_or_tab: Any, text: str) -> bool:
     return False
 
 
+COPY_TO_SYSTEM_CLIPBOARD_JS = """
+(async (text) => {
+    try {
+        if (typeof window !== 'undefined' && typeof window.__bsCopyToSystemClipboard === 'function') {
+            return await window.__bsCopyToSystemClipboard(text);
+        }
+        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            return true;
+        }
+    } catch (err) {}
+    return false;
+})
+"""
+
+
+async def copy_to_system_clipboard(page_or_tab: Any, text: str) -> bool:
+    """Явно копирует текст в системный буфер обмена ОС в обход изоляции.
+
+    Args:
+        page_or_tab: Объект страницы Playwright, вкладки nodriver или драйвера Selenium.
+        text: Текст для копирования в системный буфер.
+
+    Returns:
+        True, если копирование выполнено, иначе False.
+    """
+    if page_or_tab is None:
+        return False
+
+    script = f"({COPY_TO_SYSTEM_CLIPBOARD_JS})({json.dumps(text, ensure_ascii=False)})"
+    try:
+        if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
+            res = page_or_tab.evaluate(script)
+            if inspect.isawaitable(res):
+                res = await res
+            return bool(res)
+        if hasattr(page_or_tab, "execute_async_script") and callable(
+            page_or_tab.execute_async_script
+        ):
+            wrapper = (
+                "const cb = arguments[arguments.length - 1];"
+                f"Promise.resolve({script}).then((v) => cb(!!v), () => cb(false));"
+            )
+            return bool(page_or_tab.execute_async_script(wrapper))
+        if hasattr(page_or_tab, "execute_script") and callable(page_or_tab.execute_script):
+            res = page_or_tab.execute_script(script)
+            return bool(res)
+    except Exception as exc:
+        logger.debug("Не удалось скопировать текст в системный буфер: %s", exc)
+
+    return False
+
+
 __all__ = [
+    "COPY_TO_SYSTEM_CLIPBOARD_JS",
     "GET_COPIED_CLIPBOARD_JS",
     "INSTALL_CLIPBOARD_HOOK_JS",
     "SET_COPIED_CLIPBOARD_JS",
     "apply_clipboard_isolation",
+    "copy_to_system_clipboard",
     "get_isolated_clipboard_text",
     "set_isolated_clipboard_text",
 ]

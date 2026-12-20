@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from .clipboard import (
+    COPY_TO_SYSTEM_CLIPBOARD_JS,
     GET_COPIED_CLIPBOARD_JS,
     INSTALL_CLIPBOARD_HOOK_JS,
     apply_clipboard_isolation,
+    copy_to_system_clipboard,
     get_isolated_clipboard_text,
 )
 from .config import AntidetectConfig
@@ -41,6 +43,7 @@ from .scripts import (
 
 __all__ = [
     "ANTIDETECT_JS_SCRIPT",
+    "COPY_TO_SYSTEM_CLIPBOARD_JS",
     "DEFAULT_DEVICE_MEMORY",
     "DEFAULT_HARDWARE_CONCURRENCY",
     "DEFAULT_WEBGL_RENDERER",
@@ -63,6 +66,7 @@ __all__ = [
     "apply_antidetect_selenium",
     "apply_clipboard_isolation",
     "build_antidetect_plan",
+    "copy_to_system_clipboard",
     "extract_clearance_cookies",
     "find_unsupported_flags",
     "get_browser_launch_args",
