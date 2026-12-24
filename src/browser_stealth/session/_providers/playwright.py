@@ -45,6 +45,7 @@ _WAIT_MAP: dict[WaitUntil, str] = {
 
 # Ключи provider_options, которые могут обойти санитизацию запуска или
 # переопределить управляемые библиотекой поля.
+
 _RESERVED_LAUNCH_OPTIONS = frozenset(
     {
         "args",
