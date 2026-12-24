@@ -16,6 +16,7 @@ logger = setup_logger(__name__)
 CleanupCallback = Callable[[], Any] | Callable[[], Awaitable[Any]]
 
 _callbacks: list[CleanupCallback] = []
+_pending_tasks: set[asyncio.Task[Any]] = set()
 _atexit_registered = False
 
 
@@ -43,7 +44,9 @@ def _run_cleanups() -> None:
                 except RuntimeError:
                     loop = None
                 if loop and loop.is_running():
-                    loop.create_task(_await(res))
+                    task = loop.create_task(_await(res))
+                    _pending_tasks.add(task)
+                    task.add_done_callback(_pending_tasks.discard)
                 else:
                     asyncio.run(_await(res))
         except Exception as exc:
