@@ -60,21 +60,15 @@ def test_safe_extract_zip_rejects_sibling_prefix_traversal(tmp_path: Path) -> No
         _safe_extract_zip(archive, dest)
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason=(
-        "P0 proxy/extension.py:131-140 — обратный слэш пароля не экранируется "
-        "в JS-строке background.js"
-    ),
-)
-def test_proxy_extension_escapes_password_backslash(tmp_path: Path) -> None:
-    """Обратный слэш в пароле должен попадать в JS-строку как экранированная пара."""
+def test_proxy_extension_escapes_password_special_chars(tmp_path: Path) -> None:
+    """Пароль со слэшем, кавычкой и переводом строки экранируется в JS-строке."""
+    password = 'a\\b"c\nd'
     proxy = ProxyConfig(
         protocol="http",
         host="127.0.0.1",
         port=8080,
-        username="user",
-        password="a\\b",
+        username='us"er',
+        password=password,
     )
     extension = ChromeProxyExtension(
         proxy,
@@ -85,7 +79,8 @@ def test_proxy_extension_escapes_password_backslash(tmp_path: Path) -> None:
     extension.generate()
     background = (tmp_path / "ext" / "background.js").read_text(encoding="utf-8")
 
-    assert 'password: "a\\\\b"' in background
+    assert f"      password: {json.dumps(password)}" in background
+    assert '      username: "us\\"er"' in background
 
 
 @pytest.mark.xfail(
