@@ -288,7 +288,9 @@ def load_profile_from_file(
         FileNotFoundError: Если файл профиля не найден.
         ValueError: Если архив повреждён, превышены лимиты или пароль неверен.
     """
-    target_path = _normalize_save_path(filepath)
+    target_path = Path(filepath)
+    if not target_path.exists():
+        target_path = _normalize_save_path(target_path)
     payload = _read_archive_payload(target_path)
     content = _decode_payload_text(payload, password)
     return BrowserProfile.model_validate(_parse_profile_object(content))
