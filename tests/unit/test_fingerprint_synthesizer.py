@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import io
 import json
 import re
@@ -332,14 +333,25 @@ def test_fpgen_mode_uses_provider_when_package_available(
     )
 
     if package_available:
+        fake_provider = MagicMock()
+        fake_profile = MagicMock(source="fpgen")
+        fake_provider.generate.return_value = fake_profile
+        mocker.patch(
+            "browser_stealth.fingerprint.synthesizer.FpgenProvider",
+            return_value=fake_provider,
+        )
         synthesizer = FingerprintSynthesizer(mode="fpgen")
         profile = synthesizer.synthesize("seed-fpgen-1")
         assert profile.source == "fpgen"
+        fake_provider.generate.assert_called_once_with("seed-fpgen-1")
     else:
         with pytest.raises(OptionalDependencyError, match="fpgen"):
             FingerprintSynthesizer(mode="fpgen").synthesize("seed-fpgen-1")
 
 
+@pytest.mark.skipif(
+    importlib.util.find_spec("fpgen") is None, reason="необязательный пакет fpgen не установлен"
+)
 def test_fpgen_seed_determinism() -> None:
     """Проверяет детерминированность FpgenProvider по сиду и изоляцию PRNG."""
     import random
@@ -365,6 +377,9 @@ def test_fpgen_seed_determinism() -> None:
     )
 
 
+@pytest.mark.skipif(
+    importlib.util.find_spec("fpgen") is None, reason="необязательный пакет fpgen не установлен"
+)
 def test_fpgen_os_mismatch_raises_value_error() -> None:
     """Неподдерживаемая моделью fpgen ОС даёт понятную ошибку валидации."""
     provider = FpgenProvider(browser="chrome", os="android")
@@ -372,6 +387,9 @@ def test_fpgen_os_mismatch_raises_value_error() -> None:
         provider.generate("seed")
 
 
+@pytest.mark.skipif(
+    importlib.util.find_spec("fpgen") is None, reason="необязательный пакет fpgen не установлен"
+)
 def test_fpgen_locale_fallback_keeps_profile_valid() -> None:
     """Несовместимая с моделью локаль не должна ломать генерацию профиля."""
     provider = FpgenProvider(browser="chrome", os="windows", locale="ru-RU")
