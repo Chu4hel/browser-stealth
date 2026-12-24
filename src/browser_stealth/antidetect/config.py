@@ -423,9 +423,9 @@ class AntidetectConfig(BaseModel):
         """
         from browser_stealth.fingerprint import FingerprintSynthesizer
 
-        fp = FingerprintSynthesizer(
-            mode="browserforge", os_target=os, browser=browser
-        ).synthesize(seed)
+        fp = FingerprintSynthesizer(mode="browserforge", os_target=os, browser=browser).synthesize(
+            seed
+        )
         return fp.to_antidetect_config(stealth_minimal=stealth_minimal)
 
     @classmethod
