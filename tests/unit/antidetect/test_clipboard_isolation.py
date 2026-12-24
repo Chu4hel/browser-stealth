@@ -35,8 +35,10 @@ async def test_apply_clipboard_isolation_playwright() -> None:
 
     result = await apply_clipboard_isolation(page)
     assert result is True
-    page.add_init_script.assert_awaited_once_with(INSTALL_CLIPBOARD_HOOK_JS)
-    page.evaluate.assert_awaited_once_with(INSTALL_CLIPBOARD_HOOK_JS)
+    script = page.add_init_script.await_args.args[0]
+    assert "__BS_SYSTEM_COPY_GRANT__" not in script
+    assert script.startswith(INSTALL_CLIPBOARD_HOOK_JS.split("__BS_SYSTEM_COPY_GRANT__")[0])
+    page.evaluate.assert_awaited_once_with(script)
 
 
 @pytest.mark.asyncio
@@ -71,6 +73,8 @@ def test_clipboard_hook_blocks_cut_and_paste_leaks() -> None:
     assert "command === 'paste'" in INSTALL_CLIPBOARD_HOOK_JS
     assert "clearSelectionWithoutClipboard" in INSTALL_CLIPBOARD_HOOK_JS
     assert "__bsCopyToSystemClipboard" in INSTALL_CLIPBOARD_HOOK_JS
+    assert "__BS_SYSTEM_COPY_GRANT__" in INSTALL_CLIPBOARD_HOOK_JS
+    assert "anchorEl.isContentEditable" in INSTALL_CLIPBOARD_HOOK_JS
 
 
 @pytest.mark.asyncio
@@ -81,6 +85,7 @@ async def test_copy_to_system_clipboard_none() -> None:
 @pytest.mark.asyncio
 async def test_copy_to_system_clipboard_playwright() -> None:
     page = MagicMock()
+    del page.send
     page.evaluate = AsyncMock(return_value=True)
 
     result = await copy_to_system_clipboard(page, 'привет "мир"')
@@ -88,6 +93,32 @@ async def test_copy_to_system_clipboard_playwright() -> None:
     script = page.evaluate.await_args.args[0]
     assert COPY_TO_SYSTEM_CLIPBOARD_JS in script
     assert '"привет \\"мир\\""' in script
+
+
+@pytest.mark.asyncio
+async def test_copy_to_system_clipboard_nodriver_awaits_promise() -> None:
+    tab = MagicMock()
+    tab.send = AsyncMock()
+    tab.evaluate = AsyncMock(return_value=True)
+
+    result = await copy_to_system_clipboard(tab, "текст")
+    assert result is True
+    tab.evaluate.assert_awaited_once()
+    assert tab.evaluate.await_args.kwargs.get("await_promise") is True
+
+
+@pytest.mark.asyncio
+async def test_copy_to_system_clipboard_uses_token_after_isolation() -> None:
+    page = MagicMock()
+    del page.send
+    page.add_init_script = AsyncMock()
+    page.evaluate = AsyncMock(return_value=True)
+
+    await apply_clipboard_isolation(page)
+    page.evaluate.reset_mock()
+    await copy_to_system_clipboard(page, "секрет")
+    script = page.evaluate.await_args.args[0]
+    assert "null, " not in script
 
 
 @pytest.mark.asyncio
@@ -111,6 +142,7 @@ async def test_copy_to_system_clipboard_fallback_execute_script() -> None:
     result = await copy_to_system_clipboard(driver, "текст")
     assert result is False
     driver.execute_script.assert_called_once()
+    assert driver.execute_script.call_args.args[0].startswith("return ")
 
 
 def test_system_copy_menu_installed_in_hook() -> None:
@@ -154,18 +186,22 @@ def test_native_context_menu_extension_files() -> None:
     manifest = json.loads((ext_dir / "manifest.json").read_text(encoding="utf-8"))
     background = (ext_dir / "background.js").read_text(encoding="utf-8")
 
+    offscreen = (ext_dir / "offscreen.js").read_text(encoding="utf-8")
+
     assert manifest["manifest_version"] == 3
     assert "contextMenus" in manifest["permissions"]
-    assert "scripting" in manifest["permissions"]
     assert "clipboardWrite" in manifest["permissions"]
-    assert "<all_urls>" in manifest["host_permissions"]
+    assert "offscreen" in manifest["permissions"]
+    assert "scripting" not in manifest["permissions"]
+    assert (ext_dir / "offscreen.html").is_file()
     assert manifest["background"]["service_worker"] == "background.js"
     assert NATIVE_COPY_MENU_ID in background
     assert 'contexts: ["selection"]' in background
     assert "chrome.contextMenus.create" in background
     assert "chrome.contextMenus.onClicked" in background
-    assert "chrome.scripting" in background
-    assert "navigator.clipboard" in background
+    assert "chrome.offscreen" in background
+    assert "chrome.runtime.sendMessage" in background
+    assert "navigator.clipboard" in offscreen
 
 
 def test_native_context_menu_launch_args() -> None:

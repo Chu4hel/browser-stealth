@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import inspect
 import json
+import secrets
+import weakref
 from typing import Any
 
 from browser_stealth.antidetect._clipboard_scripts import (
@@ -16,6 +18,28 @@ from browser_stealth.antidetect._clipboard_scripts import (
 from browser_stealth.logging import get_logger
 
 logger = get_logger(__name__)
+
+_CLIPBOARD_TOKENS: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
+_CLIPBOARD_FALLBACK_TOKENS: dict[int, str] = {}
+
+
+def _remember_clipboard_token(target: Any, token: str) -> None:
+    """Сохраняет токен доверенной записи в системный буфер для страницы/вкладки."""
+    try:
+        _CLIPBOARD_TOKENS[target] = token
+    except TypeError:
+        _CLIPBOARD_FALLBACK_TOKENS[id(target)] = token
+
+
+def _get_clipboard_token(target: Any) -> str | None:
+    """Возвращает токен доверенной записи в системный буфер или None."""
+    try:
+        token = _CLIPBOARD_TOKENS.get(target)
+    except TypeError:
+        token = None
+    if token is None:
+        token = _CLIPBOARD_FALLBACK_TOKENS.get(id(target))
+    return token
 
 
 async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
@@ -33,6 +57,8 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
         return False
 
     success = False
+    token = secrets.token_hex(16)
+    hook_js = INSTALL_CLIPBOARD_HOOK_JS.replace("__BS_SYSTEM_COPY_GRANT__", token)
 
     # 1. nodriver (CDP tab with send)
     if hasattr(page_or_tab, "send") and callable(page_or_tab.send):
@@ -40,14 +66,15 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
             from nodriver.cdp import page as cdp_page
 
             res_send = page_or_tab.send(
-                cdp_page.add_script_to_evaluate_on_new_document(source=INSTALL_CLIPBOARD_HOOK_JS)
+                cdp_page.add_script_to_evaluate_on_new_document(source=hook_js)
             )
             if inspect.isawaitable(res_send):
                 await res_send
             if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
-                res_eval = page_or_tab.evaluate(INSTALL_CLIPBOARD_HOOK_JS)
+                res_eval = page_or_tab.evaluate(hook_js)
                 if inspect.isawaitable(res_eval):
                     await res_eval
+            _remember_clipboard_token(page_or_tab, token)
             return True
         except Exception as exc:
             logger.debug("Сбой установки изоляции буфера обмена в nodriver: %s", exc)
@@ -55,13 +82,14 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
     # 2. Playwright (Page / BrowserContext)
     if hasattr(page_or_tab, "add_init_script") and callable(page_or_tab.add_init_script):
         try:
-            res_init = page_or_tab.add_init_script(INSTALL_CLIPBOARD_HOOK_JS)
+            res_init = page_or_tab.add_init_script(hook_js)
             if inspect.isawaitable(res_init):
                 await res_init
             if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
-                res_eval = page_or_tab.evaluate(INSTALL_CLIPBOARD_HOOK_JS)
+                res_eval = page_or_tab.evaluate(hook_js)
                 if inspect.isawaitable(res_eval):
                     await res_eval
+            _remember_clipboard_token(page_or_tab, token)
             return True
         except Exception as exc:
             logger.debug("Сбой установки изоляции буфера обмена в Playwright: %s", exc)
@@ -71,10 +99,11 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
         try:
             page_or_tab.execute_cdp_cmd(
                 "Page.addScriptToEvaluateOnNewDocument",
-                {"source": INSTALL_CLIPBOARD_HOOK_JS},
+                {"source": hook_js},
             )
             if hasattr(page_or_tab, "execute_script") and callable(page_or_tab.execute_script):
-                page_or_tab.execute_script(INSTALL_CLIPBOARD_HOOK_JS)
+                page_or_tab.execute_script(hook_js)
+            _remember_clipboard_token(page_or_tab, token)
             return True
         except Exception as exc:
             logger.debug("Сбой установки изоляции буфера обмена в Selenium CDP: %s", exc)
@@ -82,9 +111,10 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
     # Fallback evaluate/execute_script
     if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
         try:
-            res_eval = page_or_tab.evaluate(INSTALL_CLIPBOARD_HOOK_JS)
+            res_eval = page_or_tab.evaluate(hook_js)
             if inspect.isawaitable(res_eval):
                 await res_eval
+            _remember_clipboard_token(page_or_tab, token)
             success = True
         except Exception as exc:
             logger.debug("Сбой установки изоляции буфера обмена через evaluate: %s", exc)
@@ -161,10 +191,16 @@ async def copy_to_system_clipboard(page_or_tab: Any, text: str) -> bool:
     if page_or_tab is None:
         return False
 
-    script = f"({COPY_TO_SYSTEM_CLIPBOARD_JS})({json.dumps(text, ensure_ascii=False)})"
+    token = _get_clipboard_token(page_or_tab)
+    token_js = json.dumps(token) if token else "null"
+    script = f"({COPY_TO_SYSTEM_CLIPBOARD_JS})({token_js}, {json.dumps(text, ensure_ascii=False)})"
     try:
         if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
-            res = page_or_tab.evaluate(script)
+            if hasattr(page_or_tab, "send") and callable(page_or_tab.send):
+                # nodriver Tab.evaluate по умолчанию не ожидает Promise.
+                res = page_or_tab.evaluate(script, await_promise=True)
+            else:
+                res = page_or_tab.evaluate(script)
             if inspect.isawaitable(res):
                 res = await res
             return bool(res)
@@ -177,7 +213,7 @@ async def copy_to_system_clipboard(page_or_tab: Any, text: str) -> bool:
             )
             return bool(page_or_tab.execute_async_script(wrapper))
         if hasattr(page_or_tab, "execute_script") and callable(page_or_tab.execute_script):
-            res = page_or_tab.execute_script(script)
+            res = page_or_tab.execute_script(f"return {script};")
             return bool(res)
     except Exception as exc:
         logger.debug("Не удалось скопировать текст в системный буфер: %s", exc)
@@ -217,7 +253,7 @@ async def enable_system_copy_menu(
                 res = await res
             return bool(res)
         if hasattr(page_or_tab, "execute_script") and callable(page_or_tab.execute_script):
-            return bool(page_or_tab.execute_script(script))
+            return bool(page_or_tab.execute_script(f"return {script};"))
     except Exception as exc:
         logger.debug("Не удалось включить меню копирования буфера обмена: %s", exc)
 

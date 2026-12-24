@@ -1,5 +1,6 @@
 const MENU_ID = "bs-copy-to-system";
 const MENU_TITLE = "Копировать в системный буфер";
+const OFFSCREEN_DOCUMENT_PATH = "offscreen.html";
 
 function createMenu() {
   chrome.contextMenus.removeAll(() => {
@@ -11,56 +12,51 @@ function createMenu() {
   });
 }
 
+async function ensureOffscreenDocument() {
+  if (chrome.runtime && typeof chrome.runtime.getContexts === "function") {
+    const contexts = await chrome.runtime.getContexts({
+      contextTypes: ["OFFSCREEN_DOCUMENT"],
+      documentUrls: [chrome.runtime.getURL(OFFSCREEN_DOCUMENT_PATH)],
+    });
+    if (contexts.length > 0) {
+      return;
+    }
+  }
+  if (chrome.offscreen && typeof chrome.offscreen.createDocument === "function") {
+    try {
+      await chrome.offscreen.createDocument({
+        url: OFFSCREEN_DOCUMENT_PATH,
+        reasons: ["CLIPBOARD"],
+        justification: "Запись выделенного текста в системный буфер обмена",
+      });
+    } catch (err) {
+      // Документ уже существует или недоступен — запись ниже вернёт false.
+    }
+  }
+}
+
+async function writeTextViaOffscreen(text) {
+  await ensureOffscreenDocument();
+  if (!chrome.runtime || typeof chrome.runtime.sendMessage !== "function") {
+    return false;
+  }
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "bs-write-clipboard", text });
+    return Boolean(result && result.ok);
+  } catch (err) {
+    return false;
+  }
+}
+
 chrome.runtime.onInstalled.addListener(createMenu);
 chrome.runtime.onStartup.addListener(createMenu);
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId !== MENU_ID || !tab || typeof tab.id !== "number") {
+  if (info.menuItemId !== MENU_ID) {
     return;
   }
   const text = typeof info.selectionText === "string" ? info.selectionText : "";
-  chrome.scripting
-    .executeScript({
-      target: { tabId: tab.id },
-      func: copyToSystemClipboardInPage,
-      args: [text],
-    })
-    .catch(() => {});
+  // Запись выполняется в offscreen-документе расширения: хуки страницы
+  // и подмена navigator.clipboard в DOM страницы на него не действуют.
+  writeTextViaOffscreen(text).catch(() => {});
 });
-
-// Выполняется в изолированном мире content script: хуки страницы на него не действуют.
-function copyToSystemClipboardInPage(text) {
-  const value = String(text === null || typeof text === "undefined" ? "" : text);
-
-  function execCommandCopy() {
-    let area = null;
-    try {
-      area = document.createElement("textarea");
-      area.value = value;
-      area.setAttribute("readonly", "");
-      area.style.position = "fixed";
-      area.style.top = "-9999px";
-      area.style.left = "-9999px";
-      document.documentElement.appendChild(area);
-      area.focus();
-      area.select();
-      return document.execCommand("copy");
-    } catch (err) {
-      return false;
-    } finally {
-      if (area && area.parentNode) {
-        area.parentNode.removeChild(area);
-      }
-    }
-  }
-
-  try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-      return navigator.clipboard
-        .writeText(value)
-        .then(() => true)
-        .catch(() => execCommandCopy());
-    }
-  } catch (err) {}
-  return execCommandCopy();
-}
