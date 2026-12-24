@@ -28,10 +28,6 @@ from browser_stealth.testing.session import LiveBrowserSession
 from browser_stealth.testing.snapshot import SnapshotRecorder
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="P1 antidetect/core.py:40-47 — iPhone UA матчится раньше как macOS",
-)
 def test_client_hints_detects_ios_platform() -> None:
     """iPhone User-Agent должен давать platform='iOS' и mobile=True."""
     ua = (
@@ -80,10 +76,6 @@ def test_proxy_extension_escapes_password_special_chars(tmp_path: Path) -> None:
     assert '      username: "us\\"er"' in background
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="P1 profiles/storage.py:91-95 — with_suffix подменяет расширение чужого файла",
-)
 def test_normalize_save_path_does_not_replace_foreign_extension() -> None:
     """Суффикс .chprofile дописывается, а не подменяет чужое расширение."""
     normalized = _normalize_save_path(Path("backup/profile.old"))
@@ -91,19 +83,12 @@ def test_normalize_save_path_does_not_replace_foreign_extension() -> None:
     assert normalized == Path("backup/profile.old.chprofile")
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="P2 testing/assertions.py:120-127 — формат 1.499,50 разбирается как 1.499",
-)
 def test_assert_valid_price_parses_european_thousands() -> None:
     """Европейская запись 1.499,50 — это 1499.50 и проходит порог 1000."""
     assert_valid_price("1.499,50", min_value=1000.0)
+    assert_valid_price("1,499.50", min_value=1000.0)
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="P1 proxy/models.py:18 — пароль ProxyConfig попадает в repr/str",
-)
 def test_proxy_config_repr_hides_password() -> None:
     """repr и str ProxyConfig не должны раскрывать пароль."""
     proxy = ProxyConfig(host="127.0.0.1", port=8080, username="u", password="s3cr3t-value")
@@ -112,17 +97,14 @@ def test_proxy_config_repr_hides_password() -> None:
     assert "s3cr3t-value" not in str(proxy)
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="P3 testing/snapshot.py:56-57 — имя снапшота с .. выходит из snapshot_dir",
-)
 def test_snapshot_recorder_rejects_path_traversal(tmp_path: Path) -> None:
-    """Путь снапшота с '..' не должен разрешаться за пределами snapshot_dir."""
+    """Имя снапшота с '..' не должно выходить за пределы snapshot_dir."""
     recorder = SnapshotRecorder(tmp_path / "snaps")
 
-    resolved = recorder._resolve_path("../../outside").resolve()
+    with pytest.raises(ValueError):
+        recorder._resolve_path("../../outside")
 
-    assert resolved.is_relative_to(recorder.snapshot_dir)
+    assert recorder._resolve_path("page").is_relative_to(recorder.snapshot_dir)
 
 
 def test_live_session_keeps_custom_user_data_dir(tmp_path: Path) -> None:

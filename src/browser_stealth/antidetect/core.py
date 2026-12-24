@@ -37,14 +37,14 @@ def get_client_hints(user_agent: str | None = None) -> dict[str, Any]:
     )
 
     platform = "Windows"
-    if "Macintosh" in ua or "Mac OS X" in ua:
+    if "iPhone" in ua or "iPad" in ua:
+        platform = "iOS"
+    elif "Macintosh" in ua or "Mac OS X" in ua:
         platform = "macOS"
     elif "Android" in ua:
         platform = "Android"
     elif "Linux" in ua:
         platform = "Linux"
-    elif "iPhone" in ua or "iPad" in ua:
-        platform = "iOS"
 
     mobile = platform in ("Android", "iOS") or "Mobile" in ua
 

@@ -96,6 +96,27 @@ def assert_valid_url(
         raise AssertionError(f"Отсутствует сетевой хост (domain/netloc) в URL: {url!r}")
 
 
+def _normalize_price_number(raw: str) -> str:
+    """Приводит числовую запись цены к строке формата float с точкой.
+
+    Поддерживает европейский формат ``1.499,50``, американский ``1,499.50``
+    и обычные записи вроде ``19,99`` или ``19.99``.
+    """
+    has_dot = "." in raw
+    has_comma = "," in raw
+    if has_dot and has_comma:
+        if raw.rfind(",") > raw.rfind("."):
+            return raw.replace(".", "").replace(",", ".")
+        return raw.replace(",", "")
+    if has_comma:
+        if raw.count(",") > 1 or len(raw.rsplit(",", 1)[1]) == 3:
+            return raw.replace(",", "")
+        return raw.replace(",", ".")
+    if has_dot and raw.count(".") > 1:
+        return raw.replace(".", "")
+    return raw
+
+
 def assert_valid_price(
     price: float | Decimal | str,
     min_value: float = 0.0,
@@ -116,15 +137,15 @@ def assert_valid_price(
     if isinstance(price, (int, float, Decimal)):
         numeric_price = float(price)
     elif isinstance(price, str):
-        # Удаляем неразрывные пробелы и пробелы
-        clean_str = price.replace("\xa0", " ").replace(" ", "")
-        # Ищем числовой паттерн
-        match = re.search(r"[-+]?\d+(?:[.,]\d+)?", clean_str)
+        # Удаляем пробелы-разделители тысяч (обычные, неразрывные, узкие)
+        clean_str = re.sub(r"[\s\u00a0\u202f]", "", price)
+        # Ищем числовой паттерн с разделителями тысяч и дробной части
+        match = re.search(r"[-+]?\d[\d.,]*", clean_str)
         if not match:
             raise AssertionError(
                 f"Не удалось распознать числовое значение цены из строки: {price!r}"
             )
-        raw_num = match.group(0).replace(",", ".")
+        raw_num = _normalize_price_number(match.group(0))
         try:
             numeric_price = float(raw_num)
         except ValueError:
