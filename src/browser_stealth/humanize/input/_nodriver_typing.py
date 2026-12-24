@@ -301,8 +301,19 @@ async def _async_type_nodriver_focused(
         delayed_fix_rate=delayed_fix_rate,
     )
     for action in sequence:
-        if action.action in {"type", "key"}:
+        if action.action == "type":
             await page.send(cdp_input.insert_text(text=action.char))
+        elif action.action == "key":
+            k = action.char
+            await _dispatch_cdp_key(
+                page,
+                cdp_input,
+                key=k,
+                code=k,
+                vk_code=_VK_MAP.get(k, 0),
+                commands=["deleteContentBackward"] if k == "Backspace" else None,
+                hold_time=key_hold_time,
+            )
         elif action.action == "backspace":
             await _dispatch_cdp_key(
                 page,
