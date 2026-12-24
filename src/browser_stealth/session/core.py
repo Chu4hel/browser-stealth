@@ -37,6 +37,7 @@ from browser_stealth.session._errors import translate_backend_error
 from browser_stealth.session._helpers import (
     SessionTargetSnapshot,
     build_safe_cause,
+    coerce_profile_dir,
     ensure_profile_lease_active,
     prepare_temporary_profile_dir,
     safe_cdp_endpoint,
@@ -296,7 +297,7 @@ class BrowserSession:
             ownership=lease.ownership,
             endpoint=self._safe_endpoint(lease.endpoint),
             proxy=lease.proxy_status,
-            profile_dir=self._coerce_profile_dir(lease.provider_state.get("profile_dir")),
+            profile_dir=coerce_profile_dir(lease.provider_state.get("profile_dir")),
             capabilities=lease.capabilities,
             warnings=request.warnings,
         )
@@ -691,10 +692,6 @@ class BrowserSession:
     @staticmethod
     def _safe_endpoint(endpoint: CDPEndpoint | None) -> CDPEndpoint | None:
         return safe_cdp_endpoint(endpoint)
-
-    @staticmethod
-    def _coerce_profile_dir(value: object) -> Path | None:
-        return Path(value) if isinstance(value, (str, Path)) else None
 
     def _update(self, **changes: Any) -> None:
         self._status = self._status.model_copy(update=changes)

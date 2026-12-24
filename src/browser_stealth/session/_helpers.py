@@ -190,9 +190,22 @@ def prepare_temporary_profile_dir(
     return path
 
 
+def coerce_profile_dir(value: object) -> Path | None:
+    """Приводит значение из provider_state к ``Path``.
+
+    Args:
+        value: Значение поля ``profile_dir`` из состояния провайдера.
+
+    Returns:
+        Путь к директории профиля или ``None``, если значение не является путём.
+    """
+    return Path(value) if isinstance(value, (str, Path)) else None
+
+
 __all__ = [
     "SessionTargetSnapshot",
     "build_safe_cause",
+    "coerce_profile_dir",
     "ensure_profile_lease_active",
     "prepare_temporary_profile_dir",
     "safe_cdp_endpoint",
