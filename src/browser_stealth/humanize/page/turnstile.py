@@ -206,8 +206,12 @@ async def _detect_cf_turnstile_cdp_fallback(tab: Any) -> dict[str, Any] | None:
                 js = (
                     "(function(sel) {"
                     "  var el = document.querySelector(sel);"
-                    "  if (!el) return null;"
+                    "  if (!el || !el.isConnected) return null;"
+                    "  var cs = window.getComputedStyle ? window.getComputedStyle(el) : null;"
+                    "  if (cs && (cs.display === 'none' || cs.visibility === 'hidden'"
+                    "      || parseFloat(cs.opacity || '1') < 0.1 || cs.pointerEvents === 'none')) return null;"
                     "  var r = el.getBoundingClientRect();"
+                    "  if (r.width < 20 || r.height < 20) return null;"
                     "  return { x: r.left, y: r.top, width: r.width, height: r.height };"
                     "})"
                 )

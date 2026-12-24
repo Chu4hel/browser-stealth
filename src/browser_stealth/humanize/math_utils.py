@@ -394,7 +394,10 @@ class BezierCurveGenerator:
             # Удерживаем поперечный дрейф внутри целевого элемента, чтобы
             # контрольные точки Безье не уводили курсор в соседний пункт
             # компактного меню (ISSUE-20261120-B7A1).
-            if bounds is not None:
+            if bounds is not None and (
+                i < steps - 1
+                or not (bounds_left <= x3 <= bounds_right and bounds_top <= y3 <= bounds_bottom)
+            ):
                 if bounds_right - bounds_left > 2.0 and bounds_left <= x0 <= bounds_right:
                     x = int(min(max(x, bounds_left + 1.0), bounds_right - 1.0))
                 if bounds_bottom - bounds_top > 2.0 and bounds_top <= y0 <= bounds_bottom:
