@@ -45,7 +45,7 @@ class LiveBrowserSession:
             browser_name: Название браузера (например, "chromium", "chrome", "firefox").
             user_data_dir: Пользовательский путь к каталогу профиля. Если None,
                 создается временный каталог с префиксом `chutils_live_browser_`.
-            auto_cleanup_dir: Автоматически удалять каталог профиля при очистке.
+            auto_cleanup_dir: Автоматически удалять созданный сессией временный каталог профиля при очистке. Пользовательский каталог из ``user_data_dir`` не удаляется никогда.
             keep_profile_on_failure: Не удалять профиль при возникновении исключения
                 в контекстном менеджере (для отладки упавших тестов).
         """
@@ -91,8 +91,9 @@ class LiveBrowserSession:
             self._terminate_process(proc)
         self._tracked_processes.clear()
 
-        # 2. Удаляем каталог профиля при необходимости
-        if self.auto_cleanup_dir and self.user_data_dir.exists():
+        # 2. Удаляем только временный каталог, созданный самой сессией,
+        # пользовательский user_data_dir не трогаем
+        if self.auto_cleanup_dir and not self._custom_dir and self.user_data_dir.exists():
             self._remove_directory(self.user_data_dir)
 
         # 3. Снимаем регистрацию в chutils.lifecycle

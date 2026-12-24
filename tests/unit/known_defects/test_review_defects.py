@@ -133,10 +133,6 @@ def test_snapshot_recorder_rejects_path_traversal(tmp_path: Path) -> None:
     assert resolved.is_relative_to(recorder.snapshot_dir)
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="P0 testing/session.py:95-96 — cleanup удаляет пользовательский user_data_dir",
-)
 def test_live_session_keeps_custom_user_data_dir(tmp_path: Path) -> None:
     """Каталог, переданный пользователем, не должен удаляться при cleanup."""
     profile_dir = tmp_path / "my-profile"
@@ -151,6 +147,18 @@ def test_live_session_keeps_custom_user_data_dir(tmp_path: Path) -> None:
     session.cleanup()
 
     assert profile_dir.exists()
+    assert (profile_dir / "marker.txt").read_text(encoding="utf-8") == "keep"
+
+
+def test_live_session_removes_own_temp_user_data_dir() -> None:
+    """Временный каталог, созданный сессией, удаляется при cleanup."""
+    session = LiveBrowserSession(browser_name="chromium")
+    profile_dir = session.user_data_dir
+    assert profile_dir.exists()
+
+    session.cleanup()
+
+    assert not profile_dir.exists()
 
 
 class _MissingElementPage:
