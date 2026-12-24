@@ -270,11 +270,11 @@ def _safe_extract_tar_xz(archive_path: Path, dest_dir: Path) -> None:
         for member in tf.getmembers():
             target = (dest_resolved / member.name).resolve()
             if member.isdir():
-                target.mkdir(parents=True, exist_ok=True)
+                ensure_dir(target)
                 continue
             if not member.isfile():
                 continue
-            target.parent.mkdir(parents=True, exist_ok=True)
+            ensure_dir(target.parent)
             source = tf.extractfile(member)
             if source is None:
                 continue
