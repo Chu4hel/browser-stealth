@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import sys
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -49,6 +51,10 @@ async def test_async_type_nodriver_focused_dispatches_key_actions(
     )
     monkeypatch.setattr(nd, "_dispatch_cdp_key", fake_dispatch)
     monkeypatch.setattr(nd, "_ensure_nodriver", lambda: None)
+    mock_cdp = MagicMock()
+    mock_cdp.input_ = MagicMock()
+    monkeypatch.setitem(sys.modules, "nodriver", MagicMock())
+    monkeypatch.setitem(sys.modules, "nodriver.cdp", mock_cdp)
 
     await nd._async_type_nodriver_focused(FakePage(), "a")
 
