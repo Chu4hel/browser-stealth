@@ -8,6 +8,7 @@ CDP и page.mouse.
 from __future__ import annotations
 
 import asyncio
+import weakref
 from typing import Any, Protocol
 
 from .._actions_helpers import (
@@ -321,7 +322,35 @@ def _cdp_buttons_mask(button: str) -> int:
     return {"left": 1, "right": 2, "middle": 4}.get(button, 1)
 
 
-_ASYNC_BACKENDS: tuple[MouseBackend, ...] = (NodriverMouse(), PlaywrightMouse())
+_ASYNC_BACKENDS: tuple[MouseBackend, ...] = (PlaywrightMouse(),)
+_NODRIVER_BACKENDS: weakref.WeakKeyDictionary[Any, NodriverMouse] = weakref.WeakKeyDictionary()
+_NODRIVER_FALLBACK_BACKENDS: dict[int, NodriverMouse] = {}
+
+
+def _nodriver_backend_for(page: Any) -> NodriverMouse:
+    """Возвращает отдельный бэкенд NodriverMouse для конкретной вкладки.
+
+    Состояние зажатых кнопок хранится по вкладке, чтобы действия в разных
+    вкладках не смешивали маску кнопок.
+
+    Args:
+        page: Вкладка nodriver Tab.
+
+    Returns:
+        Экземпляр NodriverMouse, привязанный к этой вкладке.
+    """
+    try:
+        backend = _NODRIVER_BACKENDS.get(page)
+        if backend is None:
+            backend = NodriverMouse()
+            _NODRIVER_BACKENDS[page] = backend
+        return backend
+    except TypeError:
+        backend = _NODRIVER_FALLBACK_BACKENDS.get(id(page))
+        if backend is None:
+            backend = NodriverMouse()
+            _NODRIVER_FALLBACK_BACKENDS[id(page)] = backend
+        return backend
 
 
 def is_nodriver_page(page: Any) -> bool:
@@ -348,6 +377,8 @@ def resolve_async_backend(page: Any) -> MouseBackend:
     Raises:
         ValueError: Если объект не принадлежит ни одному поддерживаемому бэкенду.
     """
+    if _is_nodriver(page):
+        return _nodriver_backend_for(page)
     for backend in _ASYNC_BACKENDS:
         if backend.matches(page):
             return backend
