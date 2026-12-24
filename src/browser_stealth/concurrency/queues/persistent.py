@@ -50,6 +50,7 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
         lease_ttl: float = 30.0,
         dedup_ttl: float = 3600.0,
         max_pending: int | None = 1000,
+        finished_retention_seconds: float | None = None,
     ) -> None:
         _validate_options(lease_ttl, dedup_ttl, max_pending)
         super().__init__()
@@ -63,6 +64,11 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
         self._lease_ttl = lease_ttl
         self._dedup_ttl = dedup_ttl
         self._max_pending = max_pending
+        self._finished_retention = (
+            finished_retention_seconds if finished_retention_seconds is not None else dedup_ttl
+        )
+        if self._finished_retention < 0:
+            raise ValueError("finished_retention_seconds не может быть отрицательным")
         self.metrics = QueueMetricsCollector(
             queue_name=name, queue_type="sqlite", enabled=enable_metrics
         )
@@ -222,6 +228,17 @@ class PersistentTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue)
             )
             """,
             (now + self._dedup_ttl,),
+        )
+        # Удаляем старые завершённые и мёртвые задания, чтобы таблица jobs не росла
+        # неограниченно; свежие dead-letter записи сохраняются на срок хранения.
+        self._conn.execute(
+            """
+            DELETE FROM jobs
+            WHERE status IN ('completed', 'dead')
+              AND finished_at IS NOT NULL
+              AND finished_at <= ?
+            """,
+            (now - self._finished_retention,),
         )
 
     def _select_claim(self, now: float) -> _SQLiteRecord | None:

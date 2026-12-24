@@ -4,8 +4,23 @@ from __future__ import annotations
 
 import base64
 from typing import Any, Literal
+from urllib.parse import quote
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
+
+
+def _bracketed_host(host: str) -> str:
+    """Оборачивает IPv6-хост в квадратные скобки для URL.
+
+    Args:
+        host: Хост в виде имени, IPv4 или IPv6.
+
+    Returns:
+        Хост, пригодный для подстановки в URL.
+    """
+    if ":" in host and not (host.startswith("[") and host.endswith("]")):
+        return f"[{host}]"
+    return host
 
 
 class ProxyConfig(BaseModel):
@@ -21,6 +36,22 @@ class ProxyConfig(BaseModel):
     locale: str | None = None
     metadata: dict[str, str] = Field(default_factory=dict)
 
+    @field_serializer("password")
+    def _serialize_password(self, value: str | None) -> str | None:
+        """Маскирует пароль при сериализации модели."""
+        return "***" if value is not None else None
+
+    def __repr__(self) -> str:
+        """Не раскрывает пароль в repr."""
+        return (
+            f"ProxyConfig(protocol={self.protocol!r}, host={self.host!r}, port={self.port!r}, "
+            f"username={self.username!r}, password={'***' if self.password is not None else None!r})"
+        )
+
+    def __str__(self) -> str:
+        """Не раскрывает пароль в str."""
+        return self.__repr__()
+
     @property
     def has_auth(self) -> bool:
         """Проверяет наличие учетных данных аутентификации."""
@@ -34,22 +65,30 @@ class ProxyConfig(BaseModel):
         return None
 
     @property
+    def _netloc_host(self) -> str:
+        """Возвращает хост с корректными скобками для IPv6."""
+        return _bracketed_host(self.host)
+
+    @property
     def server_url(self) -> str:
         """Возвращает базовый URL прокси-сервера без учетных данных."""
-        return f"{self.protocol}://{self.host}:{self.port}"
+        return f"{self.protocol}://{self._netloc_host}:{self.port}"
 
     @property
     def url(self) -> str:
         """Возвращает полный URL прокси с учетными данными, если они есть."""
-        if self.has_auth:
-            return f"{self.protocol}://{self.username}:{self.password}@{self.host}:{self.port}"
+        if self.has_auth and self.username is not None and self.password is not None:
+            user = quote(self.username, safe="")
+            pwd = quote(self.password, safe="")
+            return f"{self.protocol}://{user}:{pwd}@{self._netloc_host}:{self.port}"
         return self.server_url
 
     @property
     def masked_url(self) -> str:
         """Возвращает безопасный URL для логирования со скрытым паролем."""
-        if self.has_auth:
-            return f"{self.protocol}://{self.username}:***@{self.host}:{self.port}"
+        if self.has_auth and self.username is not None:
+            user = quote(self.username, safe="")
+            return f"{self.protocol}://{user}:***@{self._netloc_host}:{self.port}"
         return self.server_url
 
     @property
@@ -87,7 +126,7 @@ class ProxyConfig(BaseModel):
         Returns:
             Словарь с proxyType=MANUAL и host:port для http/ssl прокси.
         """
-        host_port = f"{self.host}:{self.port}"
+        host_port = f"{self._netloc_host}:{self.port}"
         return {
             "proxyType": "MANUAL",
             "httpProxy": host_port,
@@ -107,11 +146,11 @@ class ProxyConfig(BaseModel):
             case "url":
                 return self.url
             case "host:port":
-                return f"{self.host}:{self.port}"
+                return f"{self._netloc_host}:{self.port}"
             case "host:port:user:pass":
                 u = self.username or ""
                 p = self.password or ""
-                return f"{self.host}:{self.port}:{u}:{p}"
+                return f"{self._netloc_host}:{self.port}:{u}:{p}"
             case "server":
                 return self.server_url
             case _:

@@ -1,7 +1,7 @@
 """Парсер строковых представлений и параметров прокси."""
 
 from collections.abc import Mapping
-from typing import Literal
+from typing import Literal, cast
 from urllib.parse import unquote, urlsplit
 
 from chutils.logger import register_secret_mask
@@ -9,6 +9,24 @@ from chutils.logger import register_secret_mask
 from browser_stealth.proxy.models import ProxyConfig
 
 ProxyProtocol = Literal["http", "https", "socks5", "socks4", "socks5h", "socks4a"]
+_ALLOWED_PROTOCOLS: frozenset[str] = frozenset(
+    {"http", "https", "socks5", "socks4", "socks5h", "socks4a"}
+)
+
+
+def _normalize_protocol(value: str) -> ProxyProtocol | None:
+    """Возвращает допустимый протокол прокси в нижнем регистре.
+
+    Args:
+        value: Схема протокола из строки прокси.
+
+    Returns:
+        Нормализованный протокол или None, если схема не поддерживается.
+    """
+    normalized = value.lower()
+    if normalized in _ALLOWED_PROTOCOLS:
+        return cast(ProxyProtocol, normalized)
+    return None
 
 
 def _register_password_mask(password: str | None) -> None:
@@ -77,7 +95,10 @@ def parse_proxy(
             parsed = urlsplit(clean_str)
             if not parsed.scheme or not parsed.hostname or parsed.port is None:
                 raise ValueError("Некорректный URL прокси")
-            protocol = parsed.scheme.lower()
+            normalized_protocol = _normalize_protocol(parsed.scheme)
+            if normalized_protocol is None:
+                raise ValueError("Неподдерживаемый протокол прокси")
+            protocol = normalized_protocol
             host = parsed.hostname
             port = parsed.port
             if parsed.username is not None:
@@ -85,7 +106,7 @@ def parse_proxy(
             if parsed.password is not None:
                 password = unquote(parsed.password)
         elif "@" in clean_str:
-            auth_part, host_part = clean_str.split("@", 1)
+            auth_part, host_part = clean_str.rsplit("@", 1)
             if ":" in auth_part:
                 u_part, p_part = auth_part.split(":", 1)
                 username = unquote(u_part)
@@ -107,11 +128,11 @@ def parse_proxy(
                 if parts[1].isdigit():
                     host = parts[0]
                     port = int(parts[1])
-                    username = parts[2]
-                    password = parts[3]
+                    username = unquote(parts[2])
+                    password = unquote(parts[3])
                 elif parts[3].isdigit():
-                    username = parts[0]
-                    password = parts[1]
+                    username = unquote(parts[0])
+                    password = unquote(parts[1])
                     host = parts[2]
                     port = int(parts[3])
                 else:
@@ -119,12 +140,15 @@ def parse_proxy(
             elif len(parts) == 3 and parts[1].isdigit():
                 host = parts[0]
                 port = int(parts[1])
-                username = parts[2]
+                username = unquote(parts[2])
             else:
                 raise ValueError("Не удалось распознать формат прокси")
 
+        normalized_protocol = _normalize_protocol(protocol)
+        if normalized_protocol is None:
+            raise ValueError("Неподдерживаемый протокол прокси")
         config = ProxyConfig(
-            protocol=protocol,  # type: ignore[arg-type]
+            protocol=normalized_protocol,
             host=host,
             port=port,
             username=username,

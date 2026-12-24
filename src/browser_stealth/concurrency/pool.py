@@ -9,7 +9,7 @@ import random
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, cast
 
 from chutils.exceptions import BulkheadLimitExceeded
 
@@ -337,16 +337,29 @@ TWorker = TypeVar("TWorker")
 
 
 class _WorkerLock(asyncio.Lock):
-    """Асинхронный lock воркера с колбэком при освобождении."""
+    """Асинхронный lock воркера с колбэками при захвате и освобождении."""
 
-    def __init__(self, on_release: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        on_release: Callable[[], None],
+        on_acquire: Callable[[], None] | None = None,
+    ) -> None:
         """Инициализирует lock воркера.
 
         Args:
             on_release: Колбэк, вызываемый после освобождения блокировки.
+            on_acquire: Колбэк, вызываемый после успешного захвата блокировки.
         """
         super().__init__()
         self._on_release = on_release
+        self._on_acquire = on_acquire
+
+    async def acquire(self) -> Literal[True]:
+        """Захватывает блокировку и сообщает пулу об успешном захвате."""
+        await super().acquire()
+        if self._on_acquire is not None:
+            self._on_acquire()
+        return True
 
     def release(self) -> None:
         """Освобождает блокировку и уведомляет пул через колбэк."""
@@ -393,6 +406,7 @@ class BrowserProcessPool(Generic[TKey, TWorker]):
         self._workers: dict[TKey, TWorker] = {}
         self._worker_locks: dict[TKey, asyncio.Lock] = {}
         self._worker_last_used: dict[TKey, float] = {}
+        self._reservations: dict[TKey, int] = {}
         self._creating: dict[TKey, asyncio.Task[TWorker]] = {}
         self._closing: set[TKey] = set()
         self._condition = asyncio.Condition()
@@ -443,7 +457,10 @@ class BrowserProcessPool(Generic[TKey, TWorker]):
             Экземпляр `asyncio.Lock` для указанного воркера.
         """
         if key not in self._worker_locks:
-            self._worker_locks[key] = _WorkerLock(self._schedule_condition_notify)
+            self._worker_locks[key] = _WorkerLock(
+                self._schedule_condition_notify,
+                lambda: self._clear_reservations(key),
+            )
         return self._worker_locks[key]
 
     def _schedule_condition_notify(self) -> None:
@@ -455,17 +472,47 @@ class BrowserProcessPool(Generic[TKey, TWorker]):
         async with self._condition:
             self._condition.notify_all()
 
+    def _is_lock_held(self, key: TKey) -> bool:
+        """Проверяет, захвачен ли пользовательский lock воркера."""
+        lock = self._worker_locks.get(key)
+        return lock.locked() if lock is not None else False
+
+    def _reserve_worker(self, key: TKey) -> None:
+        """Резервирует воркер до захвата lock или следующего тика цикла.
+
+        Args:
+            key: Идентификатор воркера.
+        """
+        if key not in self._workers:
+            return
+        self._reservations[key] = self._reservations.get(key, 0) + 1
+        loop = asyncio.get_running_loop()
+        loop.call_soon(self._release_reservation, key)
+
+    def _release_reservation(self, key: TKey) -> None:
+        """Освобождает одну резервацию воркера и будит ожидающих."""
+        count = self._reservations.get(key, 0)
+        if count <= 1:
+            if self._reservations.pop(key, None) is not None:
+                self._schedule_condition_notify()
+        else:
+            self._reservations[key] = count - 1
+
+    def _clear_reservations(self, key: TKey) -> None:
+        """Снимает все резервации воркера после захвата его lock."""
+        if self._reservations.pop(key, None) is not None:
+            self._schedule_condition_notify()
+
     def is_worker_busy(self, key: TKey) -> bool:
-        """Проверяет, захвачен ли индивидуальный lock.
+        """Проверяет, занят ли воркер lock или активной резервацией.
 
         Args:
             key: Идентификатор воркера.
 
         Returns:
-            True, если lock воркера в данный момент занят; иначе False.
+            True, если воркер в данный момент занят или зарезервирован; иначе False.
         """
-        lock = self._worker_locks.get(key)
-        return lock.locked() if lock is not None else False
+        return self._is_lock_held(key) or self._reservations.get(key, 0) > 0
 
     def touch_worker(self, key: TKey) -> None:
         """Обновляет метку последнего использования.
@@ -504,9 +551,11 @@ class BrowserProcessPool(Generic[TKey, TWorker]):
                 if self._closed:
                     raise BulkheadLimitExceeded("Пул браузерных воркеров закрыт")
                 if key in self._workers:
-                    if not self.is_worker_busy(key):
+                    if not self._is_lock_held(key):
                         self.touch_worker(key)
-                        return self._workers[key]
+                        worker = self._workers[key]
+                        self._reserve_worker(key)
+                        return worker
                     pending = None
                 else:
                     pending = self._creating.get(key)
@@ -548,18 +597,23 @@ class BrowserProcessPool(Generic[TKey, TWorker]):
         if factory_waiter:
             try:
                 if deadline is None:
-                    return await asyncio.shield(task)
-                remaining = deadline - loop.time()
-                if remaining <= 0:
-                    raise BulkheadLimitExceeded("Таймаут ожидания слота")
-                return await asyncio.wait_for(asyncio.shield(task), remaining)
+                    worker = await asyncio.shield(task)
+                else:
+                    remaining = deadline - loop.time()
+                    if remaining <= 0:
+                        raise BulkheadLimitExceeded("Таймаут ожидания слота")
+                    worker = await asyncio.wait_for(asyncio.shield(task), remaining)
             except TimeoutError:
                 raise BulkheadLimitExceeded("Таймаут ожидания слота") from None
             finally:
                 async with self._condition:
                     self._waiting -= 1
                     self._condition.notify_all()
-        return await asyncio.shield(task)
+            self._reserve_worker(key)
+            return worker
+        worker_result = await asyncio.shield(task)
+        self._reserve_worker(key)
+        return worker_result
 
     @staticmethod
     def _consume_creation_result(task: asyncio.Task[Any]) -> None:
