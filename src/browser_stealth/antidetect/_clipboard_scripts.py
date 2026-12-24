@@ -9,6 +9,7 @@ INSTALL_CLIPBOARD_HOOK_JS = """
         window.__clipboardHookInstalled = true;
 
         let systemCopyAllowed = false;
+        const __bsSystemCopyGrant = "__BS_SYSTEM_COPY_GRANT__";
         const nativeClipboard = (() => {
             try {
                 return navigator.clipboard || null;
@@ -35,6 +36,8 @@ INSTALL_CLIPBOARD_HOOK_JS = """
             try {
                 const el = document.activeElement;
                 if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT')) {
+                    // Вырезание допустимо только в редактируемом поле.
+                    if (el.readOnly || el.disabled) return;
                     const start = el.selectionStart;
                     const end = el.selectionEnd;
                     if (typeof start === 'number' && typeof end === 'number' && end > start) {
@@ -51,7 +54,10 @@ INSTALL_CLIPBOARD_HOOK_JS = """
                 }
                 if (window.getSelection) {
                     const sel = window.getSelection();
-                    if (sel && sel.rangeCount > 0 && sel.deleteFromDocument) {
+                    const node = sel && sel.anchorNode;
+                    const anchorEl = node && (node.nodeType === 1 ? node : node.parentElement);
+                    // Удаляем только выделение внутри contenteditable, не трогая обычный текст страницы.
+                    if (anchorEl && anchorEl.isContentEditable && sel.rangeCount > 0 && sel.deleteFromDocument) {
                         sel.deleteFromDocument();
                     }
                 }
@@ -277,7 +283,10 @@ INSTALL_CLIPBOARD_HOOK_JS = """
             window.addEventListener('cut', cutHandler, true);
         }
 
-        const copyToSystemClipboard = async (text) => {
+        const copyToSystemClipboard = async (token, text) => {
+            if (token !== __bsSystemCopyGrant) {
+                return false;
+            }
             const value = String(text === null || typeof text === 'undefined' ? '' : text);
             let ok = false;
             try {
@@ -413,7 +422,7 @@ INSTALL_CLIPBOARD_HOOK_JS = """
                 host.setAttribute('data-bs-context-menu', '');
                 host.style.cssText = 'position:fixed;z-index:2147483647;min-width:220px;padding:4px 0;background:#ffffff;border:1px solid rgba(0,0,0,0.16);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.18);';
                 host.appendChild(makeItem(systemLabel, () => {
-                    copyToSystemClipboard(text);
+                    copyToSystemClipboard(__bsSystemCopyGrant, text);
                 }));
                 host.appendChild(makeItem(isolatedLabel, () => {
                     saveIsolatedText(text);
@@ -480,10 +489,10 @@ SET_COPIED_CLIPBOARD_JS = """
 
 
 COPY_TO_SYSTEM_CLIPBOARD_JS = """
-(async (text) => {
+(async (token, text) => {
     try {
         if (typeof window !== 'undefined' && typeof window.__bsCopyToSystemClipboard === 'function') {
-            return await window.__bsCopyToSystemClipboard(text);
+            return await window.__bsCopyToSystemClipboard(token, text);
         }
         if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
             await navigator.clipboard.writeText(text);
