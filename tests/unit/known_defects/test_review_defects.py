@@ -45,10 +45,6 @@ def test_client_hints_detects_ios_platform() -> None:
     assert hints["mobile"] is True
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="P1 fingerprint/chromium_cpp.py:249-252 — проверка префикса обходится соседним каталогом",
-)
 def test_safe_extract_zip_rejects_sibling_prefix_traversal(tmp_path: Path) -> None:
     """Архив с путём ../staging-evil/evil.txt выходит из dest и должен отклоняться."""
     archive = tmp_path / "payload.zip"

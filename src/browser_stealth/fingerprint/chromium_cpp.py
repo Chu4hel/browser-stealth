@@ -6,6 +6,8 @@ import hashlib
 import json
 import os
 import platform
+import shutil
+import stat
 import sys
 import tarfile
 import tempfile
@@ -242,25 +244,42 @@ def _select_release_asset(assets: list[dict[str, object]]) -> tuple[str, str]:
 
 
 def _safe_extract_zip(archive_path: Path, dest_dir: Path) -> None:
-    """Безопасно распаковывает zip-архив с защитой от path traversal."""
+    """Безопасно распаковывает zip-архив с защитой от path traversal и симлинков."""
     dest_resolved = dest_dir.resolve()
     with zipfile.ZipFile(archive_path, "r") as zf:
         for member in zf.infolist():
             member_path = (dest_resolved / member.filename).resolve()
-            if not str(member_path).startswith(str(dest_resolved)):
+            if not member_path.is_relative_to(dest_resolved):
                 raise RuntimeError(f"Небезопасный путь в архиве: {member.filename}")
+            mode = member.external_attr >> 16
+            if stat.S_ISLNK(mode):
+                raise RuntimeError(f"Символическая ссылка запрещена в архиве: {member.filename}")
         zf.extractall(dest_resolved)
 
 
 def _safe_extract_tar_xz(archive_path: Path, dest_dir: Path) -> None:
-    """Безопасно распаковывает tar.xz-архив с защитой от path traversal."""
+    """Безопасно распаковывает tar.xz-архив: только обычные файлы внутри dest_dir."""
     dest_resolved = dest_dir.resolve()
     with tarfile.open(archive_path, "r:xz") as tf:
         for member in tf.getmembers():
             member_path = (dest_resolved / member.name).resolve()
-            if not str(member_path).startswith(str(dest_resolved)):
+            if not member_path.is_relative_to(dest_resolved):
                 raise RuntimeError(f"Небезопасный путь в архиве: {member.name}")
-        tf.extractall(dest_resolved)
+            if member.issym() or member.islnk() or member.isdev():
+                raise RuntimeError(f"Ссылка или устройство запрещены в архиве: {member.name}")
+        for member in tf.getmembers():
+            target = (dest_resolved / member.name).resolve()
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            if not member.isfile():
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source = tf.extractfile(member)
+            if source is None:
+                continue
+            with source, target.open("wb") as destination:
+                shutil.copyfileobj(source, destination)
 
 
 def _download_archive(

@@ -139,7 +139,7 @@ def test_iframe_content_window_synchronous_isolation_node() -> None:
 
     // Проверяем согласованность аппаратных параметров
     assert.strictEqual(win.navigator.hardwareConcurrency, 14, 'hardwareConcurrency в iframe должен быть 14');
-    assert.strictEqual(win.navigator.deviceMemory, 32, 'deviceMemory в iframe должен быть 32');
+    assert.strictEqual(win.navigator.deviceMemory, 8, 'deviceMemory в iframe должен быть ограничен 8');
     assert.ok(win.navigator.userAgent.includes('Macintosh'), 'userAgent в iframe должен соответствовать профилю');
 
     // ТЕСТ 2: Доступ через contentDocument.defaultView

@@ -47,6 +47,50 @@ _FPGEN_BROWSER_MAP = {"chrome": "Chrome", "firefox": "Firefox", "safari": "Safar
 _FPGEN_OS_MAP = {"windows": "Windows", "macos": "macOS", "linux": "Linux"}
 
 
+def _parse_client_hints_headers(headers: object) -> dict[str, Any]:
+    """Строит словарь ``{brands, platform, mobile}`` из HTTP-заголовков Client Hints.
+
+    ``browserforge`` возвращает заголовки в исходном виде (``sec-ch-ua``,
+    ``sec-ch-ua-platform``, ``sec-ch-ua-mobile``), тогда как
+    :class:`~browser_stealth.fingerprint.models.FingerprintProfile` и JS-шаблоны
+    ожидают нормализованную структуру ``navigator.userAgentData``.
+
+    Args:
+        headers: Словарь HTTP-заголовков от генератора browserforge.
+
+    Returns:
+        Нормализованный словарь Client Hints. Пустой словарь, если заголовки
+        отсутствуют или не являются словарём.
+    """
+    if not isinstance(headers, dict):
+        return {}
+
+    lowered = {str(key).lower(): str(value) for key, value in headers.items()}
+    brands: list[dict[str, str]] = []
+    raw_brands = lowered.get("sec-ch-ua", "")
+    if raw_brands:
+        for chunk in raw_brands.split(","):
+            parts = [part.strip() for part in chunk.split(";")]
+            if not parts or not parts[0]:
+                continue
+            brand = parts[0].strip('"')
+            version = ""
+            for extra in parts[1:]:
+                if extra.startswith("v="):
+                    version = extra[2:].strip('"')
+                    break
+            brands.append({"brand": brand, "version": version})
+
+    platform = lowered.get("sec-ch-ua-platform", "").strip('"')
+    mobile = lowered.get("sec-ch-ua-mobile", "") in {"?1", "true", "True"}
+    result: dict[str, Any] = {"mobile": mobile}
+    if brands:
+        result["brands"] = brands
+    if platform:
+        result["platform"] = platform
+    return result
+
+
 def _ensure_fpgen() -> Any:
     """Проверяет доступность библиотеки fpgen и скачанной модели.
 
@@ -168,7 +212,7 @@ class BrowserForgeProvider:
             ),
             audio=AudioFingerprint(),
             media_devices=[],
-            client_hints=getattr(raw_fp, "headers", {}),
+            client_hints=_parse_client_hints_headers(getattr(raw_fp, "headers", {})),
             source="browserforge",
         )
 

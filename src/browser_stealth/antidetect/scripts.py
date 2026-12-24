@@ -71,7 +71,8 @@ def _get_antidetect_js(
     vendor_js = json.dumps(webgl_vendor)
     renderer_js = json.dumps(webgl_renderer)
     concurrency_js = int(hardware_concurrency)
-    memory_js = int(device_memory)
+    # navigator.deviceMemory в Chrome ограничен значением 8 ГиБ
+    memory_js = min(int(device_memory), 8)
     minimal_js = "true" if stealth_minimal else "false"
     seed_js = json.dumps(str(session_seed))
     hints_js = json.dumps(client_hints) if client_hints is not None else "null"

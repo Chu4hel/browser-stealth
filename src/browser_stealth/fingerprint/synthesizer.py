@@ -26,6 +26,7 @@ class FingerprintSynthesizer:
         mode: Literal["auto", "procedural", "browserforge", "fpgen"] = "auto",
         os_target: str = "windows",
         locale: str = "ru-RU",
+        browser: str = "chrome",
     ) -> None:
         """Инициализирует синтезатор.
 
@@ -35,11 +36,13 @@ class FingerprintSynthesizer:
                 генерацию по сиду), иначе используется процедурный генератор.
             os_target: Целевая операционная система ('windows', 'macos', 'linux').
             locale: Локаль системы для подбора периферийных устройств.
+            browser: Эмулируемый браузер ('chrome', 'firefox', 'safari').
         """
         self.mode = mode
         self._validate_mode()
         self.os_target = os_target
         self.locale = locale
+        self.browser = browser
         self._procedural = ProceduralSynthesizer(os_target=os_target, locale=locale)
 
     def _validate_mode(self) -> None:
@@ -64,11 +67,13 @@ class FingerprintSynthesizer:
             return self._procedural.synthesize(seed)
 
         if self.mode == "browserforge":
-            provider = BrowserForgeProvider(browser="chrome", os=self.os_target)
+            provider = BrowserForgeProvider(browser=self.browser, os=self.os_target)
             return provider.generate(seed)
 
         if self.mode == "fpgen":
-            fpgen_provider = FpgenProvider(browser="chrome", os=self.os_target, locale=self.locale)
+            fpgen_provider = FpgenProvider(
+                browser=self.browser, os=self.os_target, locale=self.locale
+            )
             return fpgen_provider.generate(seed)
 
         try:
@@ -82,7 +87,7 @@ class FingerprintSynthesizer:
             return self._procedural.synthesize(seed)
 
         try:
-            provider = BrowserForgeProvider(browser="chrome", os=self.os_target)
+            provider = BrowserForgeProvider(browser=self.browser, os=self.os_target)
             return provider.generate(seed)
         except Exception as exc:
             logger.warning(
@@ -173,4 +178,4 @@ class FingerprintSynthesizer:
         Returns:
             Экземпляр FingerprintProfile, созданный обученной байесовской сетью.
         """
-        return cls(mode="browserforge", os_target=os_target).synthesize(seed)
+        return cls(mode="browserforge", os_target=os_target, browser=browser).synthesize(seed)

@@ -80,7 +80,7 @@ def _assert_runtime(runtime: object) -> None:
     """Проверяет runtime-отпечаок и исполнение страничного JavaScript до body."""
     assert isinstance(runtime, dict), f"Неожиданный runtime-результат: {runtime!r}"
     assert runtime["hardwareConcurrency"] == 12
-    assert runtime["deviceMemory"] == 16
+    assert runtime["deviceMemory"] == 8
     assert runtime.get("webdriver") is False or runtime.get("webdriver") is None
     assert runtime["pageScript"] == "executed"
 
