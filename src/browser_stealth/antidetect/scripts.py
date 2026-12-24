@@ -43,8 +43,8 @@ _JS_MINIMAL_CORE_PART = """(function() {{
 
 
 def _get_antidetect_js(
-    webgl_vendor: str = DEFAULT_WEBGL_VENDOR,
-    webgl_renderer: str = DEFAULT_WEBGL_RENDERER,
+    webgl_vendor: str | None = DEFAULT_WEBGL_VENDOR,
+    webgl_renderer: str | None = DEFAULT_WEBGL_RENDERER,
     hardware_concurrency: int = DEFAULT_HARDWARE_CONCURRENCY,
     device_memory: int = DEFAULT_DEVICE_MEMORY,
     stealth_minimal: bool = False,
@@ -68,8 +68,8 @@ def _get_antidetect_js(
     timezone: str | None = None,
 ) -> str:
     """Генерирует JavaScript-инъекцию для скрытия признаков автоматизации браузера с заданными параметрами."""
-    vendor_js = json.dumps(webgl_vendor)
-    renderer_js = json.dumps(webgl_renderer)
+    vendor_js = json.dumps(webgl_vendor) if webgl_vendor is not None else "null"
+    renderer_js = json.dumps(webgl_renderer) if webgl_renderer is not None else "null"
     concurrency_js = int(hardware_concurrency)
     # navigator.deviceMemory в Chrome ограничен значением 8 ГиБ
     memory_js = min(int(device_memory), 8)

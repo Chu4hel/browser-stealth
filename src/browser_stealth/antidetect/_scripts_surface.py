@@ -25,28 +25,37 @@ _JS_SURFACE_PART = """    // 1. Скрытие и очистка navigator.webdr
     const isMinimal = {minimal_js};
 
     // 2. Подмена WebGL параметров видеокарты (WebGL 1 и WebGL 2).
-    // Выполняется всегда, независимо от stealth_minimal: это часть сгенерированного
-    // профиля, а не синтетический шум; без неё реальный GPU попадает в отпечаток.
-    const webglContexts = [];
-    if (typeof WebGLRenderingContext !== 'undefined') webglContexts.push(WebGLRenderingContext);
-    if (typeof WebGL2RenderingContext !== 'undefined') webglContexts.push(WebGL2RenderingContext);
+    // Применяется только для явно заданного GPU профиля; без профиля сохраняется
+    // настоящий GPU (минимальный пресет не навязывает Windows-renderer на других ОС).
+    const configuredWebGlVendor = {vendor_js};
+    const configuredWebGlRenderer = {renderer_js};
+    if (configuredWebGlVendor !== null || configuredWebGlRenderer !== null) {{
+        const webglContexts = [];
+        if (typeof WebGLRenderingContext !== 'undefined') webglContexts.push(WebGLRenderingContext);
+        if (typeof WebGL2RenderingContext !== 'undefined') webglContexts.push(WebGL2RenderingContext);
 
-    for (const ctx of webglContexts) {{
-        try {{
-            const originalGetParameter = ctx.prototype.getParameter;
-            const patchedGetParameter = function getParameter(parameter) {{
-                // UNMASKED_VENDOR_WEBGL
-                if (parameter === 37445) {{
-                    return {vendor_js};
-                }}
-                // UNMASKED_RENDERER_WEBGL
-                if (parameter === 37446) {{
-                    return {renderer_js};
-                }}
-                return originalGetParameter.apply(this, arguments);
-            }};
-            ctx.prototype.getParameter = makeNative(patchedGetParameter, 'getParameter');
-        }} catch (e) {{}}
+        for (const ctx of webglContexts) {{
+            try {{
+                const originalGetParameter = ctx.prototype.getParameter;
+                // Proxy поверх нативной функции сохраняет [native code] в toString()
+                // даже в минимальном режиме без глобальной подмены toString.
+                const patchedGetParameter = new Proxy(originalGetParameter, {{
+                    apply(target, thisArg, args) {{
+                        const parameter = args[0];
+                        // UNMASKED_VENDOR_WEBGL
+                        if (parameter === 37445 && configuredWebGlVendor !== null) {{
+                            return configuredWebGlVendor;
+                        }}
+                        // UNMASKED_RENDERER_WEBGL
+                        if (parameter === 37446 && configuredWebGlRenderer !== null) {{
+                            return configuredWebGlRenderer;
+                        }}
+                        return Reflect.apply(target, thisArg, args);
+                    }}
+                }});
+                ctx.prototype.getParameter = makeNative(patchedGetParameter, 'getParameter');
+            }} catch (e) {{}}
+        }}
     }}
 
     if (!isMinimal) {{
