@@ -89,6 +89,38 @@ async def _probe_vision_point(
     return probe
 
 
+async def _resolve_vision_frame(
+    backend: LocatorBackend,
+    frame_path: tuple[str, ...],
+    deadline: Deadline,
+) -> tuple[Any, tuple[str, ...], str]:
+    """Разрешает frame контекст для ``VisionMatchSource.frame_path``.
+
+    Args:
+        backend: Адаптер бэкенда локаторов.
+        frame_path: Сохранённый путь фреймов из источника vision-снимка.
+        deadline: Единый дедлайн операции.
+
+    Returns:
+        Кортеж ``(frame_ctx, frame_path, frame_id)``.
+
+    Raises:
+        StaleTargetError: Если фрейм из источника больше не найден.
+    """
+    if not frame_path:
+        return await backend.resolve_frame_path((), deadline)
+    resolver = getattr(backend, "resolve_frame_by_path", None)
+    if callable(resolver):
+        resolved: tuple[Any, tuple[str, ...], str] = await resolver(frame_path, deadline)
+        return resolved
+    frame_ctx, current_path, frame_id = await backend.resolve_frame_path((), deadline)
+    if current_path == frame_path:
+        return frame_ctx, current_path, frame_id
+    # Бэкенд не умеет искать frame по идентификаторам — используем путь из источника
+    # с контекстом, полученным от бэкенда.
+    return frame_ctx, frame_path, frame_path[-1]
+
+
 async def resolve_vision_match(
     backend: LocatorBackend,
     match: VisionMatch,
@@ -127,7 +159,7 @@ async def resolve_vision_match(
     ):
         raise StaleTargetError("VisionMatch ссылается на устаревший снимок", operation="vision")
 
-    frame_ctx, frame_path, frame_id = await backend.resolve_frame_path((), deadline)
+    frame_ctx, frame_path, frame_id = await _resolve_vision_frame(backend, src.frame_path, deadline)
     identity = await backend.get_document_identity(frame_ctx, frame_path, frame_id)
     if not validate_vision_source(
         match,
@@ -223,10 +255,25 @@ async def probe_vision_step(
         cid = backend.registry.register_vision_capture(src)
         src = src.model_copy(update={"capture_id": cid})
 
-    matches = await asyncio.wait_for(
-        vision_provider.locate(shot.image, step.spec.vision),
-        timeout=max(0.01, deadline.remaining()),
-    )
+    if deadline.expired():
+        raise ElementNotFoundError(
+            "Истёк общий таймаут vision-разрешения локатора",
+            code="resolution_timeout",
+            retryable=True,
+            operation="vision",
+        )
+    try:
+        matches = await asyncio.wait_for(
+            vision_provider.locate(shot.image, step.spec.vision),
+            timeout=max(0.01, deadline.remaining()),
+        )
+    except TimeoutError as exc:
+        raise ElementNotFoundError(
+            "Истёк таймаут ожидания vision-провайдера",
+            code="resolution_timeout",
+            retryable=True,
+            operation="vision",
+        ) from exc
     qualified = [
         bind_vision_match(m, src)
         for m in matches

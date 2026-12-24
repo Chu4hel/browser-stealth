@@ -38,6 +38,45 @@ from .dom_scripts import (
 logger = get_logger(__name__)
 
 
+def _filter_model_fields(model_cls: Any, raw: dict[str, Any]) -> dict[str, Any]:
+    """Оставляет только объявленные поля Pydantic-модели.
+
+    Args:
+        model_cls: Класс Pydantic-модели.
+        raw: Сырой словарь из браузера.
+
+    Returns:
+        Отфильтрованный словарь с допустимыми ключами.
+    """
+    allowed = getattr(model_cls, "model_fields", {})
+    if not isinstance(allowed, dict):
+        return dict(raw)
+    return {key: value for key, value in raw.items() if key in allowed}
+
+
+def _filter_model_items(model_cls: Any, raw_items: Any) -> list[Any]:
+    """Строит список моделей, пропуская некорректные и лишние поля.
+
+    Args:
+        model_cls: Класс Pydantic-модели.
+        raw_items: Сырой список словарей из браузера.
+
+    Returns:
+        Список валидных экземпляров модели.
+    """
+    if not isinstance(raw_items, list):
+        return []
+    result: list[Any] = []
+    for raw in raw_items:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            result.append(model_cls(**_filter_model_fields(model_cls, raw)))
+        except Exception as exc:
+            logger.debug("Запись пропущена при построении отчета: %s", exc)
+    return result
+
+
 def _safe_extract_dict(val: Any) -> dict[str, Any]:
     """Безопасно распаковывает результат вызова evaluate в Python-словарь.
 
@@ -175,11 +214,10 @@ class DOMActionRecorder:
         Returns:
             Структурированный Pydantic-объект отчета.
         """
-        actions_raw = raw_data.get("actions", [])
-        checklist_raw = raw_data.get("checklist", [])
-
-        actions = [RecordedAction(**a) for a in actions_raw]
-        checklist = [RecordedChecklistItem(**c) for c in checklist_raw]
+        raw_actions = raw_data.get("actions", []) if isinstance(raw_data, dict) else []
+        raw_checklist = raw_data.get("checklist", []) if isinstance(raw_data, dict) else []
+        actions = _filter_model_items(RecordedAction, raw_actions)
+        checklist = _filter_model_items(RecordedChecklistItem, raw_checklist)
 
         discovered: dict[str, list[str]] = {}
         for a in actions:
@@ -188,17 +226,24 @@ class DOMActionRecorder:
             if a.computed_selector not in discovered[cat]:
                 discovered[cat].append(a.computed_selector)
 
-        session_vp = raw_data.get("session_viewport")
-        viewport_obj = (
-            ViewportInfo(**session_vp) if session_vp and isinstance(session_vp, dict) else None
-        )
+        session_vp = raw_data.get("session_viewport") if isinstance(raw_data, dict) else None
+        viewport_obj: ViewportInfo | None = None
+        if isinstance(session_vp, dict):
+            filtered_vp = _filter_model_fields(ViewportInfo, session_vp)
+            if filtered_vp:
+                try:
+                    viewport_obj = ViewportInfo(**filtered_vp)
+                except Exception as exc:
+                    logger.debug("Некорректные поля session_viewport пропущены: %s", exc)
+        page_url = raw_data.get("page_url", "") if isinstance(raw_data, dict) else ""
+        page_title = raw_data.get("page_title", "") if isinstance(raw_data, dict) else ""
 
         report = DOMActionSessionReport(
             timestamp=utc_now().isoformat(timespec="seconds"),
             session_name=session_name,
             target_name=target_name,
-            page_url=raw_data.get("page_url", ""),
-            page_title=raw_data.get("page_title", ""),
+            page_url=str(page_url) if page_url is not None else "",
+            page_title=str(page_title) if page_title is not None else "",
             total_actions=len(actions),
             session_viewport=viewport_obj,
             actions=actions,
@@ -396,6 +441,7 @@ class DOMActionRecorder:
         on_action: Callable[[RecordedAction], None] | None = None,
         session_name: str = "default",
         target_name: str = "web",
+        max_poll_errors: int = 5,
     ) -> DOMActionSessionReport:
         """Асинхронно ожидает нажатия кнопки завершения в HUD виджете браузера.
 
@@ -406,15 +452,18 @@ class DOMActionRecorder:
             on_action: Опциональный колбэк при фиксации нового действия.
             session_name: Имя сессии для итогового отчета.
             target_name: Имя цели для итогового отчета.
+            max_poll_errors: Максимум подряд неудачных (пустых) опросов до ошибки.
 
         Returns:
             Итоговый объект отчета DOMActionSessionReport.
 
         Raises:
-            asyncio.TimeoutError: При истечении таймаута до завершения пользователем.
+            TimeoutError: При истечении таймаута до завершения пользователем.
+            RuntimeError: При превышении лимита подряд неудачных опросов.
         """
         start_time = asyncio.get_running_loop().time()
         seen_action_ids: set[int] = set()
+        consecutive_errors = 0
 
         while True:
             if timeout is not None:
@@ -423,13 +472,26 @@ class DOMActionRecorder:
                     raise TimeoutError(f"Превышен таймаут ожидания записи ({timeout}с)")
 
             data = await self.poll(tab)
-            if on_action and "actions" in data:
+            if not data:
+                consecutive_errors += 1
+                if consecutive_errors >= max(1, max_poll_errors):
+                    raise RuntimeError(
+                        f"Опрос состояния рекордера не удался {consecutive_errors} раз подряд"
+                    )
+            else:
+                consecutive_errors = 0
+            if on_action and "actions" in data and isinstance(data["actions"], list):
                 for a_raw in data["actions"]:
+                    if not isinstance(a_raw, dict):
+                        continue
                     a_id = a_raw.get("action_id", 0)
+                    if not isinstance(a_id, int):
+                        continue
                     if a_id not in seen_action_ids:
                         seen_action_ids.add(a_id)
                         try:
-                            action_obj = RecordedAction(**a_raw)
+                            filtered = _filter_model_fields(RecordedAction, a_raw)
+                            action_obj = RecordedAction(**filtered)
                             on_action(action_obj)
                         except Exception as exc:
                             logger.debug("Ошибка в on_action колбэке: %s", exc)

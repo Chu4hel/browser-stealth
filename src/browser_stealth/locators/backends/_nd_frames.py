@@ -166,25 +166,51 @@ async def resolve_nd_frame_path(
     for step in steps:
         children = getattr(current_node, "child_frames", None) or []
         matched: list[Any] = []
-        for ch in children:
-            fr = getattr(ch, "frame", ch)
-            if (step.name is not None and getattr(fr, "name", None) == step.name) or (
-                step.url is not None and getattr(fr, "url", None) == step.url
-            ):
-                matched.append(ch)
-            elif step.selector is not None:
-                matched_ids = await eval_json(
-                    f"Array.from(document.querySelectorAll({json.dumps(step.selector)})).length"
+        if step.selector is not None:
+            iframe_infos = await eval_json(
+                "Array.from(document.querySelectorAll("
+                f"{json.dumps(step.selector)})).filter("
+                "(el) => el.tagName === 'IFRAME' || el.tagName === 'FRAME').map("
+                "(el) => ({ name: el.getAttribute('name') || el.name || '', "
+                "src: el.src || el.getAttribute('src') || '' }))"
+            )
+            if not isinstance(iframe_infos, list):
+                iframe_infos = []
+            if len(iframe_infos) == 0:
+                raise ElementNotFoundError(
+                    "Целевой iframe по селектору не найден", operation="resolve"
                 )
-                if int(matched_ids or 0) > 1:
-                    raise AmbiguousElementError(
-                        candidate_count=int(matched_ids),
-                        safe_message="Найдено несколько iframe по селектору",
-                        operation="resolve",
-                    )
-                if int(matched_ids or 0) == 1:
+            if len(iframe_infos) > 1:
+                raise AmbiguousElementError(
+                    candidate_count=len(iframe_infos),
+                    safe_message="Найдено несколько iframe по селектору",
+                    operation="resolve",
+                )
+            info = iframe_infos[0] if isinstance(iframe_infos[0], dict) else {}
+            iframe_name = str(info.get("name") or "")
+            iframe_src = str(info.get("src") or "")
+            # Сопоставляем iframe из DOM с дочерним frame по name/src.
+            for ch in children:
+                fr = getattr(ch, "frame", ch)
+                frame_name = str(getattr(fr, "name", "") or "")
+                frame_url = str(getattr(fr, "url", "") or "")
+                if (iframe_name and frame_name == iframe_name) or (
+                    iframe_src and frame_url == iframe_src
+                ):
                     matched.append(ch)
-                    break
+            if not matched and len(children) == 1:
+                only_frame = getattr(children[0], "frame", children[0])
+                only_name = str(getattr(only_frame, "name", "") or "")
+                only_url = str(getattr(only_frame, "url", "") or "")
+                if not iframe_name and not iframe_src or not only_name and not only_url:
+                    matched.append(children[0])
+        else:
+            for ch in children:
+                fr = getattr(ch, "frame", ch)
+                if (step.name is not None and getattr(fr, "name", None) == step.name) or (
+                    step.url is not None and getattr(fr, "url", None) == step.url
+                ):
+                    matched.append(ch)
 
         if len(matched) == 0:
             raise ElementNotFoundError("Целевой frame не найден", operation="resolve")

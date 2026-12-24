@@ -10,13 +10,14 @@
 
 from __future__ import annotations
 
-import logging  # chutils: ignore[ChutilsIntegrationRule]
 import re
 from decimal import Decimal
 from typing import Any
 from urllib.parse import urlparse
 
-logger = logging.getLogger(__name__)  # chutils: ignore[ChutilsIntegrationRule]
+from browser_stealth.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 def assert_extraction_complete(
