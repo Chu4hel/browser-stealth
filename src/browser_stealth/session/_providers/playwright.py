@@ -13,11 +13,12 @@ from browser_stealth.exceptions import OptionalDependencyError
 from browser_stealth.fs import ensure_dir
 from browser_stealth.humanize.page.dialogs import enable_auto_dialog_handler
 from browser_stealth.launchers._browser_paths import discover_browser_executable
+from browser_stealth.logging import get_logger
 from browser_stealth.profiles.adapters.playwright import import_playwright_profile
 from browser_stealth.profiles.models import BrowserProfile, ProfileApplicationReport
 from browser_stealth.proxy.adapters import get_playwright_proxy
 from browser_stealth.proxy.models import ProxyConfig
-from browser_stealth.redaction import safe_url
+from browser_stealth.redaction import safe_message, safe_url
 from browser_stealth.session._common import prepare_cdp_request, profile_path, rollback_open
 from browser_stealth.session.hooks import Observer, RouteGuard
 from browser_stealth.session.models import (
@@ -41,6 +42,21 @@ _WAIT_MAP: dict[WaitUntil, str] = {
     "load": "load",
     "network_idle": "networkidle",
 }
+
+# Ключи provider_options, которые могут обойти санитизацию запуска или
+# переопределить управляемые библиотекой поля.
+_RESERVED_LAUNCH_OPTIONS = frozenset(
+    {
+        "args",
+        "headless",
+        "ignore_default_args",
+        "executable_path",
+        "proxy",
+        "user_data_dir",
+    }
+)
+
+logger = get_logger(__name__)
 
 
 class PlaywrightAdapter:
@@ -158,13 +174,18 @@ class PlaywrightAdapter:
                     context_options["locale"] = antidetect.locale
                     if antidetect.timezone is not None:
                         context_options["timezone_id"] = antidetect.timezone
+                safe_options = {
+                    key: value
+                    for key, value in request.config.provider_options.items()
+                    if key not in _RESERVED_LAUNCH_OPTIONS
+                }
                 launch_options: dict[str, Any] = {
+                    **safe_options,
                     "headless": request.config.headless
                     if request.config.headless is not None
                     else True,
                     "args": self._launch_args(request.config),
                     "ignore_default_args": ["--enable-automation"],
-                    **request.config.provider_options,
                 }
                 if request.proxy is not None:
                     launch_options["proxy"] = get_playwright_proxy(request.proxy)
@@ -310,11 +331,6 @@ class PlaywrightAdapter:
             browser = getattr(context, "browser", None)
         if context.is_closed():
             return False
-        browser = lease.connection
-        if browser is None and lease.native is not context:
-            browser = lease.native
-        if browser is None:
-            browser = getattr(context, "browser", None)
         is_connected = getattr(browser, "is_connected", None)
         if callable(is_connected):
             return bool(is_connected())
@@ -334,16 +350,26 @@ class PlaywrightAdapter:
             return None
 
         async def handler(route: Any) -> None:
-            request = NavigationRequest(
-                url=route.request.url,
-                method=route.request.method,
-                resource_type=route.request.resource_type,
-            )
-            decision = await guard(request)
-            if decision.allowed:
-                await route.continue_()
-            else:
-                await route.abort()
+            try:
+                request = NavigationRequest(
+                    url=route.request.url,
+                    method=route.request.method,
+                    resource_type=route.request.resource_type,
+                )
+                decision = await guard(request)
+                if decision.allowed:
+                    await route.continue_()
+                else:
+                    await route.abort()
+            except Exception as exc:
+                logger.warning(
+                    "Ошибка route guard: %s; запрос будет прерван",
+                    safe_message(exc),
+                )
+                try:
+                    await route.abort()
+                except Exception:
+                    pass
 
         await lease.context.route("**/*", handler)
         return lambda: lease.context.unroute("**/*", handler)

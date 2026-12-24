@@ -9,6 +9,11 @@ from typing import Any
 from browser_stealth.antidetect import get_browser_launch_args
 from browser_stealth.antidetect.flags import FlagPolicy, sanitize_browser_args
 from browser_stealth.launchers._browser_paths import resolve_profile_dir
+from browser_stealth.launchers._cdp_startup import pick_pending_browser, registered_browsers
+from browser_stealth.launchers._nodriver_process import (
+    close_nodriver_browser,
+    force_kill_process,
+)
 from browser_stealth.launchers._nodriver_tabs import close_tab
 from browser_stealth.logging import get_logger as setup_logger
 from browser_stealth.profiles.hygiene import (
@@ -120,9 +125,14 @@ class ChromiumProcessManager:
             )
 
         if is_profile_locked(p_path):
-            logger.warning(
-                "Каталог профиля '%s' заблокирован существующим процессом Chromium. Санитизация...",
-                profile_name or p_path.name,
+            if proxy_tunnel is not None:
+                try:
+                    await proxy_tunnel.stop()
+                except Exception:
+                    pass
+            raise RuntimeError(
+                f"Каталог профиля '{p_path}' заблокирован существующим процессом Chromium; "
+                "повторный запуск запрещён"
             )
         _sanitize_profile_state(p_path, preserve_session_tabs=preserve_session_tabs)
 
@@ -132,6 +142,8 @@ class ChromiumProcessManager:
             headless,
         )
         uc = _nd._get_nodriver_module()
+        known_browsers = registered_browsers(uc)
+        browser: Any | None = None
         try:
             start_kwargs: dict[str, Any] = {
                 "user_data_dir": user_data_str,
@@ -166,7 +178,19 @@ class ChromiumProcessManager:
                         await close_tab(extra_tab, timeout=3.0)
 
             return browser, proxy_tunnel
-        except Exception:
+        except BaseException:
+            pending = browser
+            if pending is None:
+                pending = pick_pending_browser(uc, known_browsers)
+            if pending is not None:
+                try:
+                    await close_nodriver_browser(
+                        pending,
+                        timeout=5.0,
+                        force_kill_fn=force_kill_process,
+                    )
+                except Exception as exc:
+                    logger.debug("Ошибка очистки незавершённого запуска Chromium: %s", exc)
             _sanitize_profile_state(p_path, preserve_session_tabs=preserve_session_tabs)
             if proxy_tunnel is not None:
                 try:
@@ -220,11 +244,17 @@ class ChromiumProcessManager:
                         except Exception:
                             pass
 
-                stop_fn = getattr(browser, "stop", None)
-                if callable(stop_fn):
-                    stop_fn()
+                await close_nodriver_browser(
+                    browser,
+                    timeout=2.0,
+                    force_kill_fn=force_kill_process,
+                )
             except Exception as exc:
-                logger.debug("Ошибка при вызове browser.stop(): %s", exc)
+                logger.debug("Ошибка при закрытии браузера: %s", exc)
+                proc = getattr(browser, "_process", None)
+                pid = getattr(proc, "pid", None)
+                if isinstance(pid, int) and not isinstance(pid, bool):
+                    await force_kill_process(proc, pid)
             finally:
                 if p_path is not None:
                     _sanitize_profile_state(

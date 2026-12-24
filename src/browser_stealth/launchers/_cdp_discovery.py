@@ -219,6 +219,8 @@ def discover_cdp_connection(profile_dir: str | Path) -> CDPDiscoveryResult:
     if not root.exists():
         return CDPDiscoveryResult(status="not_found", reason="Профиль не существует")
 
+    commands: list[str] | None = None
+    uncertain_endpoint: CDPEndpoint | None = None
     for candidate in (root / "DevToolsActivePort", root / "Default" / "DevToolsActivePort"):
         raw_endpoint = _read_active_port_raw(candidate)
         if raw_endpoint is None:
@@ -231,26 +233,38 @@ def discover_cdp_connection(profile_dir: str | Path) -> CDPDiscoveryResult:
         )
         if endpoint is None:
             continue
-        commands = _iter_process_command_lines()
+        if commands is None:
+            commands = _iter_process_command_lines()
         if _endpoint_matches_process(root, endpoint, commands):
             return CDPDiscoveryResult(
                 status="found",
                 endpoint=replace(endpoint, profile_verified=True),
                 profile_locked=is_profile_locked(root),
             )
-        return CDPDiscoveryResult(
-            status="uncertain",
-            endpoint=replace(endpoint, profile_verified=False),
-            profile_locked=is_profile_locked(root),
-            reason="Живой порт найден, но принадлежность профилю не подтверждена",
-        )
+        if uncertain_endpoint is None:
+            uncertain_endpoint = replace(endpoint, profile_verified=False)
 
     locked = is_profile_locked(root)
     if not locked:
+        if uncertain_endpoint is not None:
+            return CDPDiscoveryResult(
+                status="uncertain",
+                endpoint=uncertain_endpoint,
+                profile_locked=False,
+                reason="Живой порт найден, но принадлежность профилю не подтверждена",
+            )
         return CDPDiscoveryResult(status="not_found", profile_locked=False)
 
-    commands = _iter_process_command_lines()
+    if commands is None:
+        commands = _iter_process_command_lines()
     if not commands:
+        if uncertain_endpoint is not None:
+            return CDPDiscoveryResult(
+                status="uncertain",
+                endpoint=uncertain_endpoint,
+                profile_locked=True,
+                reason="Живой порт найден, но принадлежность профилю не подтверждена",
+            )
         return CDPDiscoveryResult(
             status="uncertain",
             profile_locked=True,
@@ -274,6 +288,13 @@ def discover_cdp_connection(profile_dir: str | Path) -> CDPDiscoveryResult:
         if endpoint is not None:
             return CDPDiscoveryResult(status="found", endpoint=endpoint, profile_locked=True)
 
+    if uncertain_endpoint is not None:
+        return CDPDiscoveryResult(
+            status="uncertain",
+            endpoint=uncertain_endpoint,
+            profile_locked=True,
+            reason="Живой порт найден, но принадлежность профилю не подтверждена",
+        )
     return CDPDiscoveryResult(
         status="uncertain",
         profile_locked=True,
@@ -315,21 +336,35 @@ def discover_active_cdp_endpoint(profile_dir: str | Path) -> tuple[str, int] | N
     if not root.exists():
         return None
 
+    commands: list[str] | None = None
     for candidate in (root / "DevToolsActivePort", root / "Default" / "DevToolsActivePort"):
         endpoint = _read_active_port(candidate)
-        if endpoint is not None:
-            logger.info(
-                "Найден CDP-эндпоинт из DevToolsActivePort: %s:%d (профиль: %s)",
+        if endpoint is None:
+            continue
+        if commands is None:
+            commands = _iter_process_command_lines()
+        if not _endpoint_matches_profile(root, endpoint[0], endpoint[1], commands):
+            logger.debug(
+                "CDP-эндпоинт из DevToolsActivePort %s:%d не принадлежит профилю %s",
                 endpoint[0],
                 endpoint[1],
                 root,
             )
-            return endpoint
+            continue
+        logger.info(
+            "Найден CDP-эндпоинт из DevToolsActivePort: %s:%d (профиль: %s)",
+            endpoint[0],
+            endpoint[1],
+            root,
+        )
+        return endpoint
 
     if not is_profile_locked(root):
         return None
 
-    for command_line in _iter_process_command_lines():
+    if commands is None:
+        commands = _iter_process_command_lines()
+    for command_line in commands:
         parsed = _parse_process_command_line(command_line)
         if parsed is None:
             continue
@@ -419,14 +454,24 @@ def _endpoint_matches_process(
     endpoint: CDPEndpoint,
     commands: list[str],
 ) -> bool:
+    return _endpoint_matches_profile(root, endpoint.host, endpoint.port, commands)
+
+
+def _endpoint_matches_profile(
+    root: Path,
+    host: str,
+    port: int,
+    commands: list[str],
+) -> bool:
+    normalized_host = _normalize_host(host)
     for command_line in commands:
         parsed = _parse_process_command_line(command_line)
         if parsed is None:
             continue
-        host, port, process_profile = parsed
-        if (port not in {0, endpoint.port}) or not _same_profile(root, process_profile):
+        process_host, process_port, process_profile = parsed
+        if (process_port not in {0, port}) or not _same_profile(root, process_profile):
             continue
-        if _normalize_host(host) == endpoint.host:
+        if _normalize_host(process_host) == normalized_host:
             return True
     return False
 

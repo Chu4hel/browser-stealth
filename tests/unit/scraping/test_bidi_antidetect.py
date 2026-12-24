@@ -29,6 +29,8 @@ async def test_apply_antidetect_bidi_with_session() -> None:
             assert function_declaration.startswith("() => {")
             assert "navigator" in function_declaration
             assert "webdriver" in function_declaration
+            assert "chutils" not in function_declaration
+            assert "console.warn" not in function_declaration
         finally:
             await session.close()
 

@@ -10,7 +10,11 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from browser_stealth.errors import CapabilityOperation, SafeCause
-from browser_stealth.exceptions import BrowserStealthError, ProfileLeaseLostError
+from browser_stealth.exceptions import (
+    BrowserSessionProfileError,
+    BrowserStealthError,
+    ProfileLeaseLostError,
+)
 from browser_stealth.fs import create_temp_dir, remove_path
 from browser_stealth.launchers._cdp_discovery import CDPEndpoint
 from browser_stealth.locators._registry import SessionTargetRegistry
@@ -117,6 +121,7 @@ async def ensure_profile_lease_active(
     state: BrowserSessionState,
     close_on_loss: bool,
     close_fn: Callable[[], Awaitable[None]],
+    operation: CapabilityOperation = "profile_data",
 ) -> None:
     """Проверяет актуальность аренды ``profile_ref`` и закрывает ресурсы при потере.
 
@@ -125,25 +130,36 @@ async def ensure_profile_lease_active(
         state: Текущее состояние сессии.
         close_on_loss: Закрывать ли сессию при потере аренды.
         close_fn: Корутина закрытия сессии.
+        operation: Операция сессии, во время которой проверяется аренда.
 
     Raises:
         ProfileLeaseLostError: Если аренда профиля утрачена.
+        BrowserSessionProfileError: Если проверку аренды выполнить не удалось.
     """
     if ref is None or ref.registry_db_path is None:
         return
-    active = await asyncio.to_thread(
-        verify_lease_active_sync,
-        ref.registry_db_path,
-        profile_id=ref.profile_id,
-        lease_token=ref.lease_token,
-        fencing_token=ref.fencing_token,
-    )
+    try:
+        active = await asyncio.to_thread(
+            verify_lease_active_sync,
+            ref.registry_db_path,
+            profile_id=ref.profile_id,
+            lease_token=ref.lease_token,
+            fencing_token=ref.fencing_token,
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        raise BrowserSessionProfileError(
+            f"Не удалось проверить аренду профиля {ref.profile_id!r}",
+            operation=operation,
+            cause=build_safe_cause(exc, operation),
+        ) from exc
     if not active:
         if close_on_loss and state not in {"closing", "closed", "failed"}:
             await close_fn()
         raise ProfileLeaseLostError(
             f"Аренда профиля {ref.profile_id!r} утрачена",
-            operation="profile_data",
+            operation=operation,
         )
 
 

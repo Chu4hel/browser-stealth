@@ -221,7 +221,10 @@ class BrowserSession:
                 raise BrowserSessionError("Сессия уже открывается")
 
             try:
-                await self._ensure_profile_lease_valid(close_on_loss=False)
+                await self._ensure_profile_lease_valid(
+                    close_on_loss=False,
+                    operation=self._startup_operation(),
+                )
                 proxy = normalize_proxy(self.config)
                 plan = preflight_session_config(
                     self.config,
@@ -330,17 +333,23 @@ class BrowserSession:
         )
         await self._emit("ready")
 
-    async def _ensure_profile_lease_valid(self, *, close_on_loss: bool = True) -> None:
+    async def _ensure_profile_lease_valid(
+        self,
+        *,
+        close_on_loss: bool = True,
+        operation: CapabilityOperation = "profile_data",
+    ) -> None:
         await ensure_profile_lease_active(
             self.config.profile_ref,
             state=self.state,
             close_on_loss=close_on_loss,
             close_fn=self.close,
+            operation=operation,
         )
 
     async def _action_target_snapshot(self) -> SessionTargetSnapshot:
         """Возвращает атомарный снимок активной цели под lock для locators/actions."""
-        await self._ensure_profile_lease_valid()
+        await self._ensure_profile_lease_valid(operation="resolve")
         async with self._lock:
             if self.state == "disconnected":
                 raise BrowserSessionDisconnectedError("Сессия отключена от браузера")
@@ -370,7 +379,7 @@ class BrowserSession:
         Returns:
             Provider-native объект созданной страницы.
         """
-        await self._ensure_profile_lease_valid()
+        await self._ensure_profile_lease_valid(operation="new_page")
         async with self._lock:
             lease = self._require_ready_lease()
             ensure_capability(self._status.capabilities, self.config.provider, "new_page")
@@ -416,7 +425,7 @@ class BrowserSession:
         Returns:
             Результат навигации ``NavigationResult``.
         """
-        await self._ensure_profile_lease_valid()
+        await self._ensure_profile_lease_valid(operation="navigation")
         async with self._lock:
             lease = self._require_ready_lease()
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from pytest_mock import MockerFixture
@@ -75,7 +76,7 @@ def test_windows_candidates_include_chrome_edge_yandex_brave(
 
     mocker.patch.object(_browser_paths.sys, "platform", "win32")
     mocker.patch.dict(
-        _browser_paths.os.environ,
+        os.environ,
         {
             "PROGRAMFILES": str(program_files),
             "PROGRAMFILES(X86)": str(program_files_x86),

@@ -76,11 +76,21 @@ def test_safe_extract_dict_variants() -> None:
     assert safe_extract_dict("invalid json") == {}
 
     # 4. List of key-value pairs
-    pairs = [["key1", {"value": "val1"}], ["key2", "val2"]]
+    pairs = [["key1", {"type": "string", "value": "val1"}], ["key2", "val2"]]
     extracted = safe_extract_dict(pairs)
     assert extracted == {"key1": "val1", "key2": "val2"}
 
 
 def test_unpack_cdp_value() -> None:
-    nested = {"value": {"a": {"value": 123}}}
+    nested = {
+        "type": "object",
+        "value": {"a": {"type": "number", "value": 123}},
+    }
     assert unpack_cdp_value(nested) == {"a": 123}
+
+
+def test_unpack_cdp_value_preserves_plain_objects_and_lists() -> None:
+    """JS-объект с ключом value и список пар не должны искажаться."""
+    assert unpack_cdp_value({"value": 1}) == {"value": 1}
+    pairs = [["key1", "val1"], ["key2", "val2"]]
+    assert unpack_cdp_value(pairs) == [["key1", "val1"], ["key2", "val2"]]
