@@ -4,6 +4,7 @@ import json
 import os
 import stat
 from pathlib import Path, PureWindowsPath
+from typing import Any, cast
 
 from browser_stealth.fs import atomic_write
 from browser_stealth.logging import get_logger
@@ -537,7 +538,9 @@ def _process_alive(pid: int) -> bool:
             import ctypes
 
             process_query_limited_information = 0x1000
-            kernel32 = ctypes.windll.kernel32
+            # windll есть только в Windows-сборке ctypes; cast нужен, чтобы
+            # mypy на Linux не падал на отсутствующем атрибуте.
+            kernel32 = cast(Any, ctypes).windll.kernel32
             handle = kernel32.OpenProcess(process_query_limited_information, 0, pid)
             if not handle:
                 # ERROR_ACCESS_DENIED — процесс существует
