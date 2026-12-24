@@ -246,87 +246,99 @@ class ElementResolver:
         attempts = prior_attempts
         select_idx = None if strict else (candidate_index or 0)
 
-        for idx, step in enumerate(steps):
-            if deadline.expired():
-                break
+        if not steps:
+            raise ElementNotFoundError(
+                "Элемент не найден по заданному локатору", operation="resolve"
+            )
 
-            if step.kind == "vision":
-                resolved, attempts = await probe_vision_step(
-                    backend=backend,
-                    step=step,
-                    remaining_strategies=steps[idx + 1 :],
-                    frame_ctx=frame_ctx,
-                    frame_path=frame_path,
-                    identity=identity,
-                    expected_state=expected_state,
-                    strict=strict,
-                    candidate_index=candidate_index,
-                    spec=spec,
-                    requested=requested,
-                    vision_provider=vision_provider,
-                    deadline=deadline,
-                    force_healed=force_healed,
-                    attempts=attempts,
-                )
-                if resolved is not None:
-                    return resolved
-                continue
+        # Повторяем полный проход по стратегиям, пока не истечёт общий deadline:
+        # окно slice_window ограничивает опрос одной стратегии, но не должно
+        # обрывать ожидание появления элемента раньше общего таймаута.
+        while not deadline.expired():
+            for idx, step in enumerate(steps):
+                if deadline.expired():
+                    break
 
-            # Ограниченное окно опроса для текущей стратегии внутри общего deadline
-            window_end = min(deadline.deadline_at, self._clock() + deadline.slice_window(0.2))
-            while True:
-                attempts += 1
-                if step.kind == "visible_candidate":
-                    probe = await backend.probe_visible_candidates(
-                        frame_ctx,
-                        scope=step.spec.scope,
-                        shadow=step.spec.shadow,
-                        expected_state=expected_state,
-                        select_index=0 if strict else select_idx,
-                    )
-                else:
-                    probe = await backend.probe(
-                        frame_ctx,
-                        step.kind,
-                        step.spec,
-                        expected_state=expected_state,
-                        select_index=0 if strict else select_idx,
-                        deadline=deadline,
-                    )
-
-                if probe.count > 1 and strict:
-                    raise AmbiguousElementError(
-                        candidate_count=probe.count,
-                        candidates=[c.to_candidate_description() for c in probe.candidates],
-                        operation="resolve",
-                    )
-
-                if (strict and probe.count == 1) or (
-                    not strict and probe.count > 0 and (select_idx or 0) < probe.count
-                ):
-                    healed = force_healed or not step.is_primary
-                    return build_resolved_target(
+                if step.kind == "vision":
+                    resolved, attempts = await probe_vision_step(
                         backend=backend,
+                        step=step,
+                        remaining_strategies=steps[idx + 1 :],
                         frame_ctx=frame_ctx,
                         frame_path=frame_path,
-                        handle=probe.handle,
                         identity=identity,
-                        resolved_by=step.strategy_id,
-                        healed=healed,
-                        attempts=attempts,
-                        candidate_count=probe.count,
-                        requested=requested,
-                        deadline=deadline,
-                        spec=spec,
-                        remaining_strategies=steps[idx + 1 :] if not healed else (),
                         expected_state=expected_state,
                         strict=strict,
                         candidate_index=candidate_index,
+                        spec=spec,
+                        requested=requested,
+                        vision_provider=vision_provider,
+                        deadline=deadline,
+                        force_healed=force_healed,
+                        attempts=attempts,
                     )
+                    if resolved is not None:
+                        return resolved
+                    continue
 
-                if self._clock() >= window_end or deadline.expired():
-                    break
-                await asyncio.sleep(min(0.05, max(0.0, deadline.remaining())))
+                # Ограниченное окно опроса для текущей стратегии внутри общего deadline
+                window_end = min(deadline.deadline_at, self._clock() + deadline.slice_window(0.2))
+                while True:
+                    attempts += 1
+                    if step.kind == "visible_candidate":
+                        probe = await backend.probe_visible_candidates(
+                            frame_ctx,
+                            scope=step.spec.scope,
+                            shadow=step.spec.shadow,
+                            expected_state=expected_state,
+                            select_index=0 if strict else select_idx,
+                        )
+                    else:
+                        probe = await backend.probe(
+                            frame_ctx,
+                            step.kind,
+                            step.spec,
+                            expected_state=expected_state,
+                            select_index=0 if strict else select_idx,
+                            deadline=deadline,
+                        )
+
+                    if probe.count > 1 and strict:
+                        raise AmbiguousElementError(
+                            candidate_count=probe.count,
+                            candidates=[c.to_candidate_description() for c in probe.candidates],
+                            operation="resolve",
+                        )
+
+                    if (strict and probe.count == 1) or (
+                        not strict and probe.count > 0 and (select_idx or 0) < probe.count
+                    ):
+                        healed = force_healed or not step.is_primary
+                        return build_resolved_target(
+                            backend=backend,
+                            frame_ctx=frame_ctx,
+                            frame_path=frame_path,
+                            handle=probe.handle,
+                            identity=identity,
+                            resolved_by=step.strategy_id,
+                            healed=healed,
+                            attempts=attempts,
+                            candidate_count=probe.count,
+                            requested=requested,
+                            deadline=deadline,
+                            spec=spec,
+                            remaining_strategies=steps[idx + 1 :] if not healed else (),
+                            expected_state=expected_state,
+                            strict=strict,
+                            candidate_index=candidate_index,
+                        )
+
+                    if self._clock() >= window_end or deadline.expired():
+                        break
+                    await asyncio.sleep(min(0.05, max(0.0, deadline.remaining())))
+
+            if all(step.kind == "vision" for step in steps):
+                break
 
         if deadline.expired():
             raise ElementNotFoundError(

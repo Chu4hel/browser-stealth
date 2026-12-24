@@ -326,3 +326,40 @@ async def test_resolver_single_deadline_expires_with_resolution_timeout() -> Non
         await resolver.resolve(backend, LocatorSpec(selector="#missing"), timeout=0.5)
     assert exc_info.value.code == "resolution_timeout"
     assert exc_info.value.retryable is True
+
+
+@pytest.mark.asyncio
+async def test_resolver_waits_for_delayed_element_beyond_first_window() -> None:
+    """Элемент, появившийся позже окна slice_window(0.2), находится до общего таймаута."""
+    attempts = 0
+
+    class DelayedBackend(FakeBackend):
+        async def probe(
+            self,
+            frame_ctx: Any,
+            kind: StrategyKind,
+            spec: LocatorSpec,
+            *,
+            expected_state: LocatorState,
+            select_index: int | None = None,
+            deadline: Deadline,
+        ) -> ProbeResult:
+            nonlocal attempts
+            attempts += 1
+            if attempts < 6:
+                return ProbeResult(count=0, candidates=())
+            return ProbeResult(
+                count=1,
+                candidates=(ProbeMatch(0, "button", True, True, True, False),),
+                handle="late-handle",
+            )
+
+    resolver = ElementResolver()
+    target = await resolver.resolve(
+        DelayedBackend(),
+        LocatorSpec(selector="#late"),
+        timeout=2.0,
+    )
+
+    assert target.resolution.resolved_by
+    assert attempts >= 6
