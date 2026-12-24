@@ -43,7 +43,9 @@ class FingerprintSynthesizer:
         self.os_target = os_target
         self.locale = locale
         self.browser = browser
-        self._procedural = ProceduralSynthesizer(os_target=os_target, locale=locale)
+        self._procedural = ProceduralSynthesizer(
+            os_target=os_target, locale=locale, browser=browser
+        )
 
     def _validate_mode(self) -> None:
         """Проверяет режим до генерации или чтения сохраненного профиля."""

@@ -188,6 +188,8 @@ class BrowserForgeProvider:
         nav = raw_fp.navigator
         scr = raw_fp.screen
         video = raw_fp.videoCard
+        memory = getattr(nav, "deviceMemory", None)
+        memory_gb = int(memory) if memory is not None else 8
 
         return FingerprintProfile(
             seed=seed,
@@ -208,7 +210,7 @@ class BrowserForgeProvider:
             ),
             hardware=HardwareFingerprint(
                 concurrency=int(getattr(nav, "hardwareConcurrency", 8)),
-                memory_gb=int(getattr(nav, "deviceMemory", 8)),
+                memory_gb=memory_gb,
             ),
             audio=AudioFingerprint(),
             media_devices=[],
@@ -292,7 +294,7 @@ class FpgenProvider:
             else WINDOWS_ONLY_FONTS | MACOS_ONLY_FONTS
         )
 
-        rng_state = random.getstate()
+        rng_state = random.getstate() if seed is not None else None
         try:
             if seed is not None:
                 seed_bytes = str(seed).encode("utf-8")
@@ -308,7 +310,8 @@ class FpgenProvider:
                 )
                 raw_fp = generator_cls().generate(self._build_conditions(with_languages=False))
         finally:
-            random.setstate(rng_state)
+            if rng_state is not None:
+                random.setstate(rng_state)
 
         nav = raw_fp["navigator"]
         scr = raw_fp["screen"]
