@@ -131,6 +131,7 @@ class ChromeProxyExtension:
             bg_lines.extend(
                 [
                     "function callbackFn(details) {",
+                    "  if (!details.isProxy) return {};",
                     "  return {",
                     "    authCredentials: {",
                     f"      username: {json.dumps(self.proxy.username)},",

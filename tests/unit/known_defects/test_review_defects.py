@@ -74,6 +74,7 @@ def test_proxy_extension_escapes_password_special_chars(tmp_path: Path) -> None:
 
     assert f"      password: {json.dumps(password)}" in background
     assert '      username: "us\\"er"' in background
+    assert "if (!details.isProxy) return {};" in background
 
 
 def test_normalize_save_path_does_not_replace_foreign_extension() -> None:
@@ -87,6 +88,17 @@ def test_assert_valid_price_parses_european_thousands() -> None:
     """Европейская запись 1.499,50 — это 1499.50 и проходит порог 1000."""
     assert_valid_price("1.499,50", min_value=1000.0)
     assert_valid_price("1,499.50", min_value=1000.0)
+
+
+def test_assert_valid_price_keeps_decimal_comma_after_leading_zero() -> None:
+    """0,125 — десятичная дробь, а не тысячи."""
+    assert_valid_price("0,125", max_value=1.0)
+
+
+def test_assert_valid_price_stops_before_trailing_punctuation() -> None:
+    """Завершающая запятая после числа не должна превращать 19.99 в 1999."""
+    with pytest.raises(AssertionError):
+        assert_valid_price("19.99, доставка", min_value=1000.0)
 
 
 def test_proxy_config_repr_hides_password() -> None:
