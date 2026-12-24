@@ -334,6 +334,121 @@ async def test_action_error_is_reported_without_losing_observation() -> None:
 
 
 @pytest.mark.asyncio
+async def test_action_error_is_redacted() -> None:
+    """Сырые секреты из исключения действия не попадают в action_error."""
+
+    def boom() -> None:
+        raise RuntimeError("токен token=super-secret-value отклонён")
+
+    tab = ScriptedTab(_fingerprint())
+    result = await change(tab, boom, timeout=0.05, poll_interval=0.001)
+
+    assert result.action_error is not None
+    assert "super-secret-value" not in result.action_error
+    assert "token=[REDACTED]" in result.action_error
+
+
+class _RemoteObjectTab(ScriptedTab):
+    """Вкладка, отвечающая в формате nodriver: список пар [key, RemoteObject]."""
+
+    @staticmethod
+    def _remote(value: Any) -> dict[str, Any]:
+        if isinstance(value, bool):
+            return {"type": "boolean", "value": value}
+        if isinstance(value, (int, float)):
+            return {"type": "number", "value": value}
+        if value is None:
+            return {"type": "object", "subtype": "null", "value": None}
+        if isinstance(value, str):
+            return {"type": "string", "value": value}
+        if isinstance(value, dict):
+            return {
+                "type": "object",
+                "value": [
+                    [str(key), _RemoteObjectTab._remote(item)] for key, item in value.items()
+                ],
+            }
+        if isinstance(value, list):
+            return {
+                "type": "array",
+                "value": [_RemoteObjectTab._remote(item) for item in value],
+            }
+        return {"type": "string", "value": str(value)}
+
+    async def evaluate(self, script: str) -> Any:
+        raw = await super().evaluate(script)
+        if isinstance(raw, dict):
+            return [[str(key), self._remote(item)] for key, item in raw.items()]
+        return raw
+
+
+@pytest.mark.asyncio
+async def test_nodriver_pair_response_is_unwrapped() -> None:
+    """Ответ evaluate в формате nodriver [key, RemoteObject] разворачивается."""
+    tab = _RemoteObjectTab(_fingerprint(), _fingerprint(text="Код принят"))
+
+    def type_code(page: ScriptedTab) -> None:
+        page.schedule(
+            20,
+            {
+                "kind": "text",
+                "at": 20.0,
+                "target": "div#notice",
+                "name": "#text",
+                "from": "",
+                "to": "Код принят",
+            },
+        )
+
+    result = await change(tab, type_code, timeout=0.2, settle=0.05, poll_interval=0.001)
+
+    assert result.changed is True
+    assert result.final_changed is True
+    assert result.final_snapshot_available is True
+    assert result.what == ("text",)
+    assert tab.stopped is True
+
+
+@pytest.mark.asyncio
+async def test_unavailable_final_snapshot_is_not_confirmed_rollback() -> None:
+    """Недоступный финальный снимок не считается подтверждённым откатом."""
+    tab = ScriptedTab(_fingerprint())
+    tab.snapshot_failures = 100
+
+    def click(page: ScriptedTab) -> None:
+        page.schedule(
+            20,
+            {
+                "kind": "class" if False else "attr",
+                "at": 20.0,
+                "target": "button#verify",
+                "name": "class",
+                "from": "btn",
+                "to": "btn error",
+            },
+        )
+
+    result = await change(tab, click, timeout=0.2, settle=0.05, poll_interval=0.001)
+
+    assert result.changed is True
+    assert result.final_snapshot_available is False
+    assert result.final_changed is False
+    assert result.transient is False
+
+
+@pytest.mark.asyncio
+async def test_repeated_evaluate_failures_raise_observation_error() -> None:
+    """Серия подряд сбоев чтения журнала поднимает ChangeObservationError."""
+    tab = ScriptedTab(_fingerprint())
+    tab.state_failures = 100
+
+    with pytest.raises(ChangeObservationError, match="недоступна"):
+        await change(tab, None, timeout=1.0, poll_interval=0.001)
+
+    assert tab.stopped is True
+
+
+@pytest.mark.asyncio
 async def test_raise_on_action_error_propagates_and_stops_watcher() -> None:
     tab = ScriptedTab(_fingerprint())
 
@@ -586,6 +701,80 @@ def _node_script() -> str:
 def test_js_watcher_captures_transient_class_under_node() -> None:
     completed = subprocess.run(
         ["node", "-e", _node_script()],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+
+
+_PARALLEL_WATCH_SCRIPT = r"""
+const vm = require('vm');
+const assert = require('assert');
+
+class FakeObserver {
+  constructor(cb) { this.cb = cb; }
+  observe() {}
+  disconnect() { this.disconnected = true; }
+}
+global.MutationObserver = FakeObserver;
+global.performance = { now: () => 1 };
+global.requestAnimationFrame = () => 1;
+global.cancelAnimationFrame = () => {};
+const body = {
+  nodeType: 1, tagName: 'BODY', id: '', className: '', parentElement: null,
+  innerText: 'ok', textContent: 'ok', getAttribute() { return null; },
+  getElementsByTagName() { return { length: 1 }; },
+  getBoundingClientRect() { return { width: 10, height: 10 }; }
+};
+const doc = {
+  body, title: 'T', readyState: 'complete',
+  location: { href: 'https://example.com/' },
+  querySelector() { return null; }
+};
+global.document = doc;
+global.location = doc.location;
+global.window = global;
+global.scrollX = 0;
+global.scrollY = 0;
+
+const watch = __JS_WATCH__;
+const state = __JS_STATE__;
+const stop = __JS_STOP__;
+
+const installA = vm.runInThisContext('(' + watch + ')')({ token: 'sess-a' });
+const installB = vm.runInThisContext('(' + watch + ')')({ token: 'sess-b' });
+assert.strictEqual(installA.token, 'sess-a');
+assert.strictEqual(installB.token, 'sess-b');
+// Установка второго наблюдателя не снимает первый.
+const stateA = vm.runInThisContext('(' + state + ')')({ token: 'sess-a' });
+assert.strictEqual(stateA.ok, true);
+const stateB = vm.runInThisContext('(' + state + ')')({ token: 'sess-b' });
+assert.strictEqual(stateB.ok, true);
+// Остановка по чужому токену не снимает наблюдатель.
+const wrongStop = vm.runInThisContext('(' + stop + ')')({ token: 'other' });
+assert.strictEqual(wrongStop, false);
+assert.strictEqual(vm.runInThisContext('(' + state + ')')({ token: 'sess-a' }).ok, true);
+assert.strictEqual(vm.runInThisContext('(' + stop + ')')({ token: 'sess-a' }), true);
+// Снятый наблюдатель в том же документе — не навигация (null).
+const stoppedA = vm.runInThisContext('(' + state + ')')({ token: 'sess-a' });
+assert.strictEqual(stoppedA.ok, false);
+assert.strictEqual(stoppedA.reason, 'stopped');
+// Наблюдатель второй сессии продолжает работать.
+assert.strictEqual(vm.runInThisContext('(' + state + ')')({ token: 'sess-b' }).ok, true);
+"""
+
+
+def test_js_parallel_watchers_are_isolated_by_token_under_node() -> None:
+    script = (
+        _PARALLEL_WATCH_SCRIPT.replace("__JS_WATCH__", _JS_CHANGE_WATCH)
+        .replace("__JS_STATE__", _JS_CHANGE_STATE)
+        .replace("__JS_STOP__", _JS_CHANGE_STOP)
+    )
+    completed = subprocess.run(
+        ["node", "-e", script],
         capture_output=True,
         text=True,
         timeout=120,

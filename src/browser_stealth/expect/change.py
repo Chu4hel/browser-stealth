@@ -19,11 +19,13 @@ import json
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict
 
 from browser_stealth.exceptions import ChangeObservationError
 from browser_stealth.logging import get_logger
+from browser_stealth.redaction import safe_message
 
 from ._scripts_change import (
     _JS_CHANGE_PROBE,
@@ -42,6 +44,9 @@ _ACTION_ERROR_LIMIT = 500
 
 _SNAPSHOT_ATTEMPTS = 3
 """Сколько раз пытаться снять финальный отпечаток при сбоях ``evaluate``."""
+
+_MAX_CONSECUTIVE_EVAL_FAILURES = 3
+"""Сколько подряд сбоев чтения журнала считать потерей доступности вкладки."""
 
 
 class ChangeEvent(BaseModel):
@@ -86,6 +91,9 @@ class ChangeResult(BaseModel):
             тишины»: непрерывно меняющаяся страница даёт ``changed=True``,
             ``settled=False`` и ``timed_out=False``.
         final_changed: Конечное состояние отличается от исходного снимка.
+        final_snapshot_available: Удалось ли снять финальный отпечаток.
+            ``False`` означает, что откат не подтверждён: состояние страницы
+            после действия неизвестно, и ``transient`` не выставляется.
         events: Журнал событий в порядке поступления.
         frames: Сколько кадров успел снять наблюдатель.
         dropped_events: Сколько событий отброшено из-за лимита ``max_events``.
@@ -103,6 +111,7 @@ class ChangeResult(BaseModel):
     settled: bool = False
     timed_out: bool = False
     final_changed: bool = False
+    final_snapshot_available: bool = True
     events: tuple[ChangeEvent, ...] = ()
     frames: int = 0
     dropped_events: int = 0
@@ -304,6 +313,57 @@ _EVAL_FAILED = object()
 другой случай, на котором опрос нужно повторить.
 """
 
+_CDP_TYPES = frozenset(
+    {"array", "bigint", "boolean", "function", "number", "object", "string", "symbol", "undefined"}
+)
+
+
+def _is_pair_list(value: Sequence[Any]) -> bool:
+    """Проверяет, что список является ответом nodriver в виде пар ``[key, value]``."""
+    return bool(value) and all(
+        isinstance(item, (list, tuple)) and len(item) == 2 and isinstance(item[0], str)
+        for item in value
+    )
+
+
+def _coerce_evaluate_result(raw: Any) -> Any:
+    """Разворачивает ответ ``evaluate`` nodriver и JSON-строки.
+
+    ``Tab.evaluate`` в nodriver возвращает список пар ``[key, RemoteObject]``
+    либо CDP-обёртку ``{type, value}``. Без разворачивания словари состояния
+    и снимка не распознаются как ``Mapping``.
+
+    Args:
+        raw: Сырой результат ``evaluate``.
+
+    Returns:
+        Значение с обычными dict/list/str/bool/числами.
+    """
+    if isinstance(raw, dict):
+        if raw.get("type") in _CDP_TYPES and "value" in raw:
+            return _coerce_evaluate_result(raw["value"])
+        if (
+            raw.get("type") in _CDP_TYPES
+            and len(raw) <= 3
+            and "value" not in raw
+            and raw.get("type") in ("undefined", "object", "function", "symbol")
+        ):
+            return None
+        return {str(key): _coerce_evaluate_result(item) for key, item in raw.items()}
+    if isinstance(raw, (list, tuple)):
+        if _is_pair_list(raw):
+            mapped = {str(item[0]): _coerce_evaluate_result(item[1]) for item in raw}
+            return _coerce_evaluate_result(mapped)
+        return [_coerce_evaluate_result(item) for item in raw]
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if stripped[:1] in ("{", "["):
+            try:
+                return _coerce_evaluate_result(json.loads(stripped))
+            except (TypeError, ValueError):
+                return raw
+    return raw
+
 
 async def _evaluate(
     tab: Any,
@@ -344,7 +404,7 @@ async def _evaluate(
         result = evaluate(script)
         if inspect.isawaitable(result):
             result = await asyncio.wait_for(result, timeout=timeout)
-        return result
+        return _coerce_evaluate_result(result)
     except Exception as exc:
         if strict:
             raise ChangeObservationError(
@@ -408,6 +468,7 @@ async def change(
 
     started = time.monotonic()
     selector_list = _normalise_selectors(selectors)
+    watch_token = uuid4().hex
     installed = await _evaluate(
         tab,
         _JS_CHANGE_WATCH,
@@ -415,6 +476,7 @@ async def change(
             "selectors": list(selector_list),
             "textLimit": text_limit,
             "maxEvents": max_events,
+            "token": watch_token,
         },
         timeout=eval_timeout,
         strict=True,
@@ -430,6 +492,7 @@ async def change(
     settled = False
     probe: Mapping[str, Any] | None = None
     final: Mapping[str, Any] | None = None
+    snapshot_available = True
 
     try:
         if action is not None:
@@ -438,25 +501,39 @@ async def change(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                action_error = f"{type(exc).__name__}: {exc}"[:_ACTION_ERROR_LIMIT]
+                action_error = safe_message(exc)[:_ACTION_ERROR_LIMIT]
                 logger.debug("expect.change: действие завершилось ошибкой: %s", action_error)
                 if raise_on_action_error:
                     raise
 
         deadline = time.monotonic() + timeout
+        consecutive_failures = 0
         while True:
             current = await _evaluate(
                 tab,
                 _JS_CHANGE_STATE,
+                {"token": watch_token},
                 timeout=eval_timeout,
                 strict=False,
             )
             if current is _EVAL_FAILED:
+                consecutive_failures += 1
+                if consecutive_failures >= _MAX_CONSECUTIVE_EVAL_FAILURES:
+                    raise ChangeObservationError(
+                        "Вкладка стала недоступна во время наблюдения изменений."
+                    )
                 logger.debug("expect.change: журнал не прочитан, повтор опроса")
             elif current is None:
+                consecutive_failures = 0
                 navigation = True
                 break
             elif isinstance(current, Mapping):
+                consecutive_failures = 0
+                if current.get("ok") is False:
+                    logger.debug(
+                        "expect.change: наблюдатель остановлен (%s)", current.get("reason")
+                    )
+                    break
                 state = current
                 events = current.get("events") or []
                 if events:
@@ -484,17 +561,29 @@ async def change(
                 snapshot = await _evaluate(
                     tab,
                     _JS_CHANGE_SNAPSHOT,
+                    {"token": watch_token},
                     timeout=eval_timeout,
                     strict=False,
                 )
-                if snapshot is not _EVAL_FAILED:
+                if (
+                    snapshot is not _EVAL_FAILED
+                    and isinstance(snapshot, Mapping)
+                    and snapshot.get("ok", True)
+                ):
                     break
                 if attempt + 1 < _SNAPSHOT_ATTEMPTS:
                     await asyncio.sleep(poll_interval)
             raw_final = snapshot.get("fingerprint") if isinstance(snapshot, Mapping) else None
             final = raw_final if isinstance(raw_final, Mapping) else None
+            snapshot_available = final is not None
     finally:
-        await _evaluate(tab, _JS_CHANGE_STOP, timeout=eval_timeout, strict=False)
+        await _evaluate(
+            tab,
+            _JS_CHANGE_STOP,
+            {"token": watch_token},
+            timeout=eval_timeout,
+            strict=False,
+        )
 
     raw_events = state.get("events") if state else []
     events = tuple(_to_event(item) for item in (raw_events or []) if isinstance(item, Mapping))
@@ -511,7 +600,11 @@ async def change(
         _merge_labels(_labels_from_events(events), final_labels),
     )
     changed = bool(events) or bool(final_labels) or navigation
-    transient = changed and not navigation and not final_labels and bool(events)
+    # Если финальный снимок недоступен, откат не подтверждён: не выдаём
+    # недоступность снимка за transient-отклик.
+    transient = (
+        changed and not navigation and snapshot_available and not final_labels and bool(events)
+    )
     duration_ms = 0.0
     if events:
         marks = [event.at_ms for event in events]
@@ -526,6 +619,7 @@ async def change(
         settled=settled,
         timed_out=not changed,
         final_changed=bool(final_labels),
+        final_snapshot_available=snapshot_available,
         events=events,
         frames=int(_as_float(state.get("frames"))) if state else 0,
         dropped_events=int(_as_float(state.get("dropped"))) if state else 0,

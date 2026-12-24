@@ -18,15 +18,27 @@ function(options) {
   var selectors = Array.isArray(opts.selectors) ? opts.selectors : [];
   var textLimit = typeof opts.textLimit === 'number' && opts.textLimit > 0 ? opts.textLimit : 4000;
   var maxEvents = typeof opts.maxEvents === 'number' && opts.maxEvents > 0 ? opts.maxEvents : 400;
+  var sampleInterval = typeof opts.sampleInterval === 'number' && opts.sampleInterval >= 0
+    ? opts.sampleInterval : 50;
+  var token = opts.token === undefined || opts.token === null ? '' : String(opts.token);
   var WATCH_ATTR = '__browserStealthChangeWatch';
+  var WATCHES_ATTR = '__browserStealthChangeWatches';
   var win = typeof window !== 'undefined' ? window
     : (typeof globalThis !== 'undefined' ? globalThis : null);
   if (!win) return {ok: false, reason: 'no-window'};
   var doc = typeof document !== 'undefined' ? document : null;
   if (!doc) return {ok: false, reason: 'no-document'};
 
+  var registry = win[WATCHES_ATTR];
+  if (!registry || typeof registry !== 'object') {
+    registry = {};
+    win[WATCHES_ATTR] = registry;
+  }
   try {
-    if (win[WATCH_ATTR] && typeof win[WATCH_ATTR].stop === 'function') win[WATCH_ATTR].stop();
+    // Снимаем только собственный предыдущий наблюдатель того же токена,
+    // не затрагивая параллельные change() на этой же вкладке.
+    var previous = token ? registry[token] : win[WATCH_ATTR];
+    if (previous && typeof previous.stop === 'function') previous.stop();
   } catch (e) {}
 
   var now = function() {
@@ -269,11 +281,18 @@ function(options) {
   var lastDigest = null;
   try { lastDigest = digest(); } catch (e) { lastDigest = null; }
 
+  var lastSampleAt = -Infinity;
+
   function sample() {
+    // Дорогой digest с getBoundingClientRect выполняется не на каждом rAF,
+    // а не чаще раза в sampleInterval мс; мутации всё равно ловит MutationObserver.
+    var sampleTime = now();
+    if (sampleTime - lastSampleAt < sampleInterval) return;
+    lastSampleAt = sampleTime;
     var current = null;
     try { current = digest(); } catch (e) { return; }
     if (lastDigest !== null && current !== lastDigest) {
-      push({kind: 'frame', at: now(), target: '', name: changedKeys(lastDigest, current), from: '', to: ''});
+      push({kind: 'frame', at: sampleTime, target: '', name: changedKeys(lastDigest, current), from: '', to: ''});
     }
     lastDigest = current;
   }
@@ -294,7 +313,8 @@ function(options) {
 
   schedule();
 
-  win[WATCH_ATTR] = {
+  var controller = {
+    token: token,
     state: function() {
       return {
         ok: true,
@@ -318,29 +338,59 @@ function(options) {
         }
       } catch (e) {}
       timerId = null;
-      try { delete win[WATCH_ATTR]; } catch (e) { win[WATCH_ATTR] = undefined; }
+      try {
+        if (registry && registry[token] === controller) delete registry[token];
+        if (win[WATCH_ATTR] === controller) delete win[WATCH_ATTR];
+      } catch (e) {}
       return true;
     }
   };
+  registry[token] = controller;
+  win[WATCH_ATTR] = controller;
+  try {
+    if (!doc.__browserStealthChangeTokens || typeof doc.__browserStealthChangeTokens !== 'object') {
+      doc.__browserStealthChangeTokens = {};
+    }
+    doc.__browserStealthChangeTokens[token] = true;
+  } catch (e) {}
 
-  return {ok: true, initial: initial, selectors: selectors, t0: now(), observer: observer !== null};
+  return {ok: true, initial: initial, selectors: selectors, t0: now(), observer: observer !== null, token: token};
 }
 """
 
 """Установка наблюдателя: ``(function(options) {...})``.
 
 Принимает ``options`` с ключами ``selectors`` (список CSS-селекторов для
-отслеживания состояния), ``textLimit`` и ``maxEvents``. Возвращает
-``{"ok": true, "initial": <отпечаток>, "selectors": [...], "t0": <мс>}``.
+отслеживания состояния), ``textLimit``, ``maxEvents``, ``token`` и
+``sampleInterval``. Возвращает ``{"ok": true, "initial": <отпечаток>,
+"selectors": [...], "t0": <мс>, "token": <токен>}``.
 """
 
 _JS_CHANGE_STATE = r"""
-function() {
+function(args) {
   var win = typeof window !== 'undefined' ? window
     : (typeof globalThis !== 'undefined' ? globalThis : null);
   if (!win) return null;
-  var watch = win['__browserStealthChangeWatch'];
-  if (!watch || typeof watch.state !== 'function') return null;
+  var token = args && args.token !== undefined && args.token !== null ? String(args.token) : '';
+  var registry = win['__browserStealthChangeWatches'];
+  var watch = null;
+  if (token) {
+    if (registry && typeof registry === 'object') watch = registry[token] || null;
+  } else {
+    watch = win['__browserStealthChangeWatch'];
+  }
+  if (!watch || typeof watch.state !== 'function') {
+    var known = token && typeof document !== 'undefined' && document &&
+      document.__browserStealthChangeTokens &&
+      document.__browserStealthChangeTokens[token];
+    if (known) {
+      return {
+        ok: false, reason: 'stopped', events: [], frames: 0, dropped: 0,
+        lastEventAt: 0, now: 0, observer: false
+      };
+    }
+    return null;
+  }
   try { return watch.state(); } catch (e) { return null; }
 }
 """
@@ -348,15 +398,24 @@ function() {
 """Чтение журнала событий: ``(function() {...})``.
 
 Возвращает ``None``, если наблюдатель не установлен (например, документ
-заменён навигацией).
+заменён навигацией). Для явного токена снятый в том же документе наблюдатель
+возвращает ``{"ok": false, "reason": "stopped"}``, чтобы не путать его с
+навигацией.
 """
 
 _JS_CHANGE_SNAPSHOT = r"""
-function() {
+function(args) {
   var win = typeof window !== 'undefined' ? window
     : (typeof globalThis !== 'undefined' ? globalThis : null);
   if (!win) return null;
-  var watch = win['__browserStealthChangeWatch'];
+  var token = args && args.token !== undefined && args.token !== null ? String(args.token) : '';
+  var registry = win['__browserStealthChangeWatches'];
+  var watch = null;
+  if (token) {
+    if (registry && typeof registry === 'object') watch = registry[token] || null;
+  } else {
+    watch = win['__browserStealthChangeWatch'];
+  }
   if (!watch || typeof watch.snapshot !== 'function') return null;
   try { return {ok: true, fingerprint: watch.snapshot()}; } catch (e) { return null; }
 }
@@ -379,17 +438,25 @@ function() {
 """Дешёвая проба документа после возможной навигации: ``(function() {...})``."""
 
 _JS_CHANGE_STOP = r"""
-function() {
+function(args) {
   var win = typeof window !== 'undefined' ? window
     : (typeof globalThis !== 'undefined' ? globalThis : null);
   if (!win) return false;
-  var watch = win['__browserStealthChangeWatch'];
+  var token = args && args.token !== undefined && args.token !== null ? String(args.token) : '';
+  var registry = win['__browserStealthChangeWatches'];
+  var watch = null;
+  if (token) {
+    if (registry && typeof registry === 'object') watch = registry[token] || null;
+  } else {
+    watch = win['__browserStealthChangeWatch'];
+  }
   if (!watch || typeof watch.stop !== 'function') return false;
   try { watch.stop(); return true; } catch (e) { return false; }
 }
 """
 
-"""Снятие наблюдателя: ``(function() {...})``. ``False`` — уже нечего снимать."""
+"""Снятие наблюдателя: ``(function() {...})``. ``False`` — уже нечего снимать.
+С явным токеном снимается только наблюдатель этой сессии."""
 
 __all__ = [
     "_JS_CHANGE_PROBE",

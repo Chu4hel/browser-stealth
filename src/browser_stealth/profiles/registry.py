@@ -8,7 +8,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TypeVar
+from typing import TypeVar, cast
 from uuid import uuid4
 
 from browser_stealth.errors import JSONScalar
@@ -21,6 +21,7 @@ from browser_stealth.profiles._registry_db import (
     normalize_windows_aware_path,
     row_to_lease,
     row_to_profile,
+    run_sqlite_read,
     run_sqlite_tx,
     verify_lease_active_sync,
 )
@@ -69,6 +70,9 @@ class ProfileRegistry:
 
     def _run_tx(self, fn: Callable[[sqlite3.Connection], _T]) -> _T:
         return run_sqlite_tx(self._db_path, self._busy_timeout_ms, fn)
+
+    def _run_read(self, fn: Callable[[sqlite3.Connection], _T]) -> _T:
+        return run_sqlite_read(self._db_path, self._busy_timeout_ms, fn)
 
     async def create_profile(
         self,
@@ -146,7 +150,7 @@ class ProfileRegistry:
         """
         now = self._clock()
 
-        def _tx(conn: sqlite3.Connection) -> ProfileRecord:
+        def _read(conn: sqlite3.Connection) -> tuple[sqlite3.Row, sqlite3.Row | None]:
             row = conn.execute("SELECT * FROM profiles WHERE id=?", (profile_id,)).fetchone()
             if row is None:
                 raise BrowserSessionProfileError(f"Профиль {profile_id!r} не найден в реестре")
@@ -154,13 +158,14 @@ class ProfileRegistry:
                 "SELECT active, lease_until FROM profile_leases WHERE profile_id=?",
                 (profile_id,),
             ).fetchone()
-            return row_to_profile(
-                row,
-                active_lease=is_lease_row_active(lease_row, now),
-                is_locked_fn=is_profile_locked,
-            )
+            return row, lease_row
 
-        return await asyncio.to_thread(self._run_tx, _tx)
+        row, lease_row = await asyncio.to_thread(self._run_read, _read)
+        return row_to_profile(
+            row,
+            active_lease=is_lease_row_active(lease_row, now),
+            is_locked_fn=is_profile_locked,
+        )
 
     async def list_profiles(
         self,
@@ -179,7 +184,7 @@ class ProfileRegistry:
         """
         now = self._clock()
 
-        def _tx(conn: sqlite3.Connection) -> tuple[ProfileRecord, ...]:
+        def _read(conn: sqlite3.Connection) -> tuple[list[sqlite3.Row], dict[str, bool]]:
             allowed = ["active"]
             if include_archived:
                 allowed.append("archived")
@@ -194,16 +199,17 @@ class ProfileRegistry:
                 "SELECT profile_id, active, lease_until FROM profile_leases"
             ).fetchall()
             active_map = {str(r["profile_id"]): is_lease_row_active(r, now) for r in lease_rows}
-            return tuple(
-                row_to_profile(
-                    row,
-                    active_lease=active_map.get(str(row["id"]), False),
-                    is_locked_fn=is_profile_locked,
-                )
-                for row in rows
-            )
+            return list(rows), active_map
 
-        return await asyncio.to_thread(self._run_tx, _tx)
+        rows, active_map = await asyncio.to_thread(self._run_read, _read)
+        return tuple(
+            row_to_profile(
+                row,
+                active_lease=active_map.get(str(row["id"]), False),
+                is_locked_fn=is_profile_locked,
+            )
+            for row in rows
+        )
 
     async def archive_profile(self, profile_id: str) -> ProfileRecord:
         """Переводит профиль в состояние archived без удаления каталога на диске.
@@ -230,7 +236,7 @@ class ProfileRegistry:
     async def _set_state(self, profile_id: str, new_state: str) -> ProfileRecord:
         now = self._clock()
 
-        def _tx(conn: sqlite3.Connection) -> ProfileRecord:
+        def _tx(conn: sqlite3.Connection) -> sqlite3.Row:
             lease = conn.execute(
                 "SELECT active, lease_until FROM profile_leases WHERE profile_id=?",
                 (profile_id,),
@@ -247,9 +253,10 @@ class ProfileRegistry:
                 raise BrowserSessionProfileError(f"Профиль {profile_id!r} не найден в реестре")
             row = conn.execute("SELECT * FROM profiles WHERE id=?", (profile_id,)).fetchone()
             assert row is not None
-            return row_to_profile(row, active_lease=False, is_locked_fn=is_profile_locked)
+            return cast(sqlite3.Row, row)
 
-        return await asyncio.to_thread(self._run_tx, _tx)
+        row = await asyncio.to_thread(self._run_tx, _tx)
+        return row_to_profile(row, active_lease=False, is_locked_fn=is_profile_locked)
 
     async def get_last_usage(
         self, profile_id: str
@@ -263,7 +270,7 @@ class ProfileRegistry:
             Кортеж ``(last_used_at, ProfileLeaseRecord | None)``.
         """
 
-        def _tx(conn: sqlite3.Connection) -> tuple[float | None, ProfileLeaseRecord | None]:
+        def _read(conn: sqlite3.Connection) -> tuple[float | None, ProfileLeaseRecord | None]:
             p_row = conn.execute(
                 "SELECT last_used_at FROM profiles WHERE id=?", (profile_id,)
             ).fetchone()
@@ -275,7 +282,7 @@ class ProfileRegistry:
             last_used = float(p_row["last_used_at"]) if p_row["last_used_at"] is not None else None
             return last_used, (row_to_lease(l_row) if l_row is not None else None)
 
-        return await asyncio.to_thread(self._run_tx, _tx)
+        return await asyncio.to_thread(self._run_read, _read)
 
     def acquire(
         self,
