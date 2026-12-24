@@ -105,8 +105,10 @@ async def _dispatch_cdp_key(
         down_kwargs["commands"] = commands
 
     await page.send(cdp_input.dispatch_key_event(**down_kwargs))
-    await _sleep_range(hold_time)
-    await page.send(cdp_input.dispatch_key_event(**up_kwargs))
+    try:
+        await _sleep_range(hold_time)
+    finally:
+        await page.send(cdp_input.dispatch_key_event(**up_kwargs))
 
 
 async def _cdp_native_paste(

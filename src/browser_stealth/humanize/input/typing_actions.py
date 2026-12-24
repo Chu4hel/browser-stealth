@@ -302,6 +302,11 @@ def type_text(
         except Exception:
             current = None
         if current is None:
+            try:
+                current = element.get_attribute("textContent")
+            except Exception:
+                current = None
+        if current is None:
             current = getattr(element, "text", None)
         if current != text:
             raise BrowserStealthError(
@@ -322,6 +327,10 @@ def type_text(
         cdp_success = False
         if paste_mode == "cdp_insert" and hasattr(driver, "execute_cdp_cmd"):
             try:
+                # После clear() поле может потерять фокус, а Input.insertText
+                # вставляет текст только в сфокусированный элемент.
+                if hasattr(driver, "execute_script") and callable(driver.execute_script):
+                    driver.execute_script("arguments[0].focus();", element)
                 driver.execute_cdp_cmd("Input.insertText", {"text": text})
                 cdp_success = True
             except Exception:
@@ -401,6 +410,7 @@ def estimate_typing_duration(
     paste_threshold: int | None = None,
     paste_delay_before: tuple[float, float] = (0.4, 1.0),
     paste_delay_after: tuple[float, float] = (0.3, 0.8),
+    key_hold_time: tuple[float, float] = (0.04, 0.09),
 ) -> float:
     """Возвращает примерное время выполнения ввода в секундах.
 
@@ -416,6 +426,7 @@ def estimate_typing_duration(
             порога, учитывается только время пауз вставки.
         paste_delay_before: Диапазон паузы обдумывания перед вставкой из буфера.
         paste_delay_after: Диапазон паузы проверки после вставки из буфера.
+        key_hold_time: Диапазон удержания клавиши при посимвольном вводе (в секундах).
 
     Returns:
         Примерное время выполнения ввода в секундах.
@@ -438,4 +449,5 @@ def estimate_typing_duration(
     # приходится примерно два дополнительных нажатия (символ-ошибка,
     # Backspace и повторный ввод).
     expected_keystrokes = len(text) * (1.0 + 2.0 * error_rate)
-    return expected_keystrokes * char_delay
+    hold_delay = (key_hold_time[0] + key_hold_time[1]) / 2.0 if key_hold_time[1] > 0 else 0.0
+    return expected_keystrokes * (char_delay + hold_delay)

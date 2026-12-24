@@ -72,9 +72,16 @@ async def _playwright_type_sequence(
     )
     for action in sequence:
         if action.action == "type":
-            await page.keyboard.down(action.char)
-            await _sleep_range(key_hold_time)
-            await page.keyboard.up(action.char)
+            if len(action.char) == 1 and action.char.isascii() and action.char.isprintable():
+                await page.keyboard.down(action.char)
+                try:
+                    await _sleep_range(key_hold_time)
+                finally:
+                    await page.keyboard.up(action.char)
+            else:
+                # Playwright keyboard.down отклоняет символы вне таблицы клавиш
+                # (кириллица, эмодзи и т.п.) с ошибкой Unknown key.
+                await page.keyboard.insert_text(action.char)
         elif action.action == "backspace":
             await page.keyboard.press("Backspace")
         elif action.action == "key":
