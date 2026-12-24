@@ -79,7 +79,12 @@ async def async_type_text(
 
     Returns:
         Результат выполнения действия ``ActionResult``.
+
+    Raises:
+        ValueError: Если ``speed_wpm`` меньше или равен нулю.
     """
+    if speed_wpm <= 0:
+        raise ValueError("speed_wpm должен быть больше нуля.")
 
     if paste_threshold is None:
         estimated_time = estimate_typing_duration(
@@ -132,6 +137,7 @@ async def async_type_text(
                 text,
                 error_rate=error_rate,
                 speed_wpm=speed_wpm,
+                key_hold_time=key_hold_time,
                 layout_error_rate=layout_error_rate,
                 delayed_fix_rate=delayed_fix_rate,
                 paste_threshold=paste_threshold,
@@ -204,7 +210,10 @@ async def async_type_text(
             elapsed_ms=(time.monotonic() - started_at) * 1000.0,
         )
 
-    return cast(ActionResult, await _run_with_timeout(_type(), timeout))
+    result = await _run_with_timeout(_type(), timeout)
+    if result is None:
+        raise BrowserStealthError("Ввод текста не вернул результат.", code="type_no_result")
+    return cast(ActionResult, result)
 
 
 def type_text(
@@ -221,6 +230,8 @@ def type_text(
     paste_mode: str = "cdp_insert",
     post_typing_delay: tuple[float, float] = (0.25, 0.8),
     jitter_mouse: bool = True,
+    clear_before: bool = False,
+    verify_value: bool = False,
 ) -> None:
     """Имитирует ввод текста с опечатками Selenium.
 
@@ -241,7 +252,22 @@ def type_text(
         paste_mode: Режим быстрой вставки ('cdp_insert', 'dom').
         post_typing_delay: Диапазон паузы восприятия после набора текста в секундах.
         jitter_mouse: Выполнять ли микросмещение курсора мыши (2-6 px) после набора текста.
+        clear_before: Очищать ли поле ввода перед набором текста.
+        verify_value: Проверять ли итоговое значение поля после завершения ввода.
+
+    Raises:
+        ValueError: Если ``speed_wpm`` меньше или равен нулю либо передан
+            неподдерживаемый ``paste_mode``.
+        BrowserStealthError: Если ``verify_value=True`` и значение поля не
+            совпало с ожидаемым текстом.
     """
+    if speed_wpm <= 0:
+        raise ValueError("speed_wpm должен быть больше нуля.")
+    if paste_mode == "cdp_paste":
+        raise ValueError(
+            "paste_mode='cdp_paste' не поддерживается в синхронном Selenium-вводе; "
+            "используйте 'cdp_insert' или 'dom'."
+        )
     if paste_threshold is None:
         estimated_time = estimate_typing_duration(
             text,
@@ -265,6 +291,23 @@ def type_text(
 
     element = driver.find_element(By.CSS_SELECTOR, selector)
     element.click()
+    if clear_before:
+        element.clear()
+
+    def _verify_selenium_value() -> None:
+        if not verify_value:
+            return
+        try:
+            current = element.get_attribute("value")
+        except Exception:
+            current = None
+        if current is None:
+            current = getattr(element, "text", None)
+        if current != text:
+            raise BrowserStealthError(
+                "Введённый текст не закрепился в поле ввода после верификации.",
+                code="input_verification_failed",
+            )
 
     # Адаптивная вставка длинного текста через буфер обмена
     if paste_threshold is not None and len(text) >= paste_threshold:
@@ -308,6 +351,7 @@ def type_text(
                 ActionChains(driver).move_by_offset(dx, dy).perform()
             except Exception:
                 pass
+        _verify_selenium_value()
         return
 
     char_delay = 60.0 / (speed_wpm * 5)
@@ -347,6 +391,8 @@ def type_text(
         except Exception:
             pass
 
+    _verify_selenium_value()
+
 
 def estimate_typing_duration(
     text: str,
@@ -373,7 +419,12 @@ def estimate_typing_duration(
 
     Returns:
         Примерное время выполнения ввода в секундах.
+
+    Raises:
+        ValueError: Если ``speed_wpm`` меньше или равен нулю.
     """
+    if speed_wpm <= 0:
+        raise ValueError("speed_wpm должен быть больше нуля.")
     if not text:
         return 0.0
 

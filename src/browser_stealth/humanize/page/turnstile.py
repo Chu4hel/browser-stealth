@@ -63,6 +63,7 @@ TURNSTILE_INSPECT_JS = """(function() {
     const containers = findElementsDeep(document, '.cf-turnstile, #turnstile-wrapper');
     const candidates = iframes.concat(containers);
 
+    let firstHidden = null;
     for (let i = 0; i < candidates.length; i++) {
         const el = candidates[i];
         if (!el) continue;
@@ -95,7 +96,7 @@ TURNSTILE_INSPECT_JS = """(function() {
 
         const isIframe = el.tagName && el.tagName.toLowerCase() === 'iframe';
 
-        return {
+        const candidateResult = {
             found: true,
             solved: false,
             type: isIframe ? 'iframe' : 'container',
@@ -108,6 +109,19 @@ TURNSTILE_INSPECT_JS = """(function() {
             interactive_challenge_required: isInteractiveChallenge,
             data_state: stateAttr
         };
+
+        // Приоритет видимым кандидатам: скрытый виджет не должен перекрыть
+        // найденный ниже видимый интерактивный.
+        if (isVisible) {
+            return candidateResult;
+        }
+        if (!firstHidden) {
+            firstHidden = candidateResult;
+        }
+    }
+
+    if (firstHidden) {
+        return firstHidden;
     }
 
     if (hasHardChallenge) {
@@ -143,9 +157,10 @@ async def _evaluate_js(tab: Any, script: str) -> Any:
 
 
 async def _detect_cf_turnstile_cdp_fallback(tab: Any) -> dict[str, Any] | None:
-    """Fallback-поиск виджета через CDP методы вкладки (nodriver Tab.find / get_position)."""
-    find_method = getattr(tab, "find", None)
-    if not callable(find_method):
+    """Fallback-поиск виджета через CSS-селекторы вкладки (nodriver Tab.select / JS)."""
+    select_method = getattr(tab, "select", None)
+    evaluate_method = getattr(tab, "evaluate", None)
+    if not callable(select_method) and not callable(evaluate_method):
         return None
 
     selectors = [
@@ -157,36 +172,67 @@ async def _detect_cf_turnstile_cdp_fallback(tab: Any) -> dict[str, Any] | None:
 
     for sel in selectors:
         try:
-            res = find_method(sel)
-            if inspect.isawaitable(res):
-                el = await asyncio.wait_for(res, timeout=1.5)
-            else:
-                el = res
+            el: Any = None
+            if callable(select_method):
+                res = select_method(sel)
+                el = await asyncio.wait_for(res, timeout=1.5) if inspect.isawaitable(res) else res
 
-            if el is None:
+            if el is not None:
+                get_pos = getattr(el, "get_position", None)
+                if callable(get_pos):
+                    pos_res = get_pos()
+                    pos = (
+                        await asyncio.wait_for(pos_res, timeout=1.5)
+                        if inspect.isawaitable(pos_res)
+                        else pos_res
+                    )
+
+                    if pos and getattr(pos, "width", 0) >= 20 and getattr(pos, "height", 0) >= 20:
+                        return {
+                            "found": True,
+                            "solved": False,
+                            "type": "iframe" if "iframe" in sel else "container",
+                            "x": float(getattr(pos, "x", 0.0)),
+                            "y": float(getattr(pos, "y", 0.0)),
+                            "width": float(getattr(pos, "width", 300.0)),
+                            "height": float(getattr(pos, "height", 65.0)),
+                            "visible": True,
+                            "interactive": True,
+                            "interactive_challenge_required": False,
+                        }
                 continue
 
-            get_pos = getattr(el, "get_position", None)
-            if callable(get_pos):
-                pos_res = get_pos()
-                if inspect.isawaitable(pos_res):
-                    pos = await asyncio.wait_for(pos_res, timeout=1.5)
-                else:
-                    pos = pos_res
-
-                if pos and getattr(pos, "width", 0) >= 20 and getattr(pos, "height", 0) >= 20:
-                    return {
-                        "found": True,
-                        "solved": False,
-                        "type": "iframe" if "iframe" in sel else "container",
-                        "x": float(getattr(pos, "x", 0.0)),
-                        "y": float(getattr(pos, "y", 0.0)),
-                        "width": float(getattr(pos, "width", 300.0)),
-                        "height": float(getattr(pos, "height", 65.0)),
-                        "visible": True,
-                        "interactive": True,
-                        "interactive_challenge_required": False,
-                    }
+            if callable(evaluate_method):
+                js = (
+                    "(function(sel) {"
+                    "  var el = document.querySelector(sel);"
+                    "  if (!el) return null;"
+                    "  var r = el.getBoundingClientRect();"
+                    "  return { x: r.left, y: r.top, width: r.width, height: r.height };"
+                    "})"
+                )
+                eval_res = evaluate_method(f"({js})({sel!r})")
+                box = (
+                    await asyncio.wait_for(eval_res, timeout=1.5)
+                    if inspect.isawaitable(eval_res)
+                    else eval_res
+                )
+                if isinstance(box, dict):
+                    width = float(box.get("width", 0.0))
+                    height = float(box.get("height", 0.0))
+                    if width >= 20 and height >= 20:
+                        return {
+                            "found": True,
+                            "solved": False,
+                            "type": "iframe" if "iframe" in sel else "container",
+                            "x": float(box.get("x", 0.0)),
+                            "y": float(box.get("y", 0.0)),
+                            "width": width,
+                            "height": height,
+                            "visible": True,
+                            "interactive": True,
+                            "interactive_challenge_required": False,
+                        }
         except Exception as exc:
             logger.debug(f"CDP fallback error for {sel}: {exc}")
     return None

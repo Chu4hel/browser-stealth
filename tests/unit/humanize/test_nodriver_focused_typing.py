@@ -43,9 +43,7 @@ async def test_async_type_nodriver_focused_dispatches_key_actions(
         async def send(self, cmd: Any) -> None:
             sent.append(cmd)
 
-    monkeypatch.setattr(
-        "browser_stealth.humanize.math_utils.KeyboardTypoGenerator", FakeGenerator
-    )
+    monkeypatch.setattr("browser_stealth.humanize.math_utils.KeyboardTypoGenerator", FakeGenerator)
     monkeypatch.setattr(
         "browser_stealth.humanize.math_utils.JitterDelayGenerator", FakeDelayGenerator
     )

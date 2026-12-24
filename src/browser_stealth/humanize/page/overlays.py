@@ -403,6 +403,25 @@ async def _press_escape(tab: Any) -> bool:
     return False
 
 
+async def _clear_overlay_marker(tab: Any, marker: str, timeout: float) -> None:
+    """Удаляет маркер цели с DOM-элемента после клика."""
+    js = (
+        "(function(marker) {"
+        "  if (typeof document === 'undefined') return;"
+        "  var nodes = document.querySelectorAll("
+        "    '[data-bs-overlay-target=\"' + marker + '\"]');"
+        "  for (var i = 0; i < nodes.length; i++) {"
+        "    nodes[i].removeAttribute('data-bs-overlay-target');"
+        "  }"
+        "})"
+        f"({json.dumps(marker)})"
+    )
+    try:
+        await _eval_script(tab, js, timeout=timeout)
+    except Exception as exc:
+        logger.debug("Не удалось удалить маркер оверлея: %s", exc)
+
+
 async def _click_target(
     tab: Any,
     *,
@@ -416,17 +435,23 @@ async def _click_target(
     if use_native_click and x > 0 and y > 0:
         try:
             await async_click(tab, x=round(x), y=round(y), timeout=timeout)
-            return True
         except Exception as exc:
             logger.debug("Нативный клик по оверлею не удался, пробую DOM click: %s", exc)
+        else:
+            await _clear_overlay_marker(tab, marker, timeout)
+            return True
 
+    clicked = False
     try:
         js = f"({_JS_CLICK_MARKER})({json.dumps(marker)})"
-        clicked = await _eval_script(tab, js, timeout=timeout)
-        return bool(clicked)
+        clicked = bool(await _eval_script(tab, js, timeout=timeout))
+        return clicked
     except Exception as exc:
         logger.debug("DOM-клик по оверлею не удался: %s", exc)
         return False
+    finally:
+        if not clicked:
+            await _clear_overlay_marker(tab, marker, timeout)
 
 
 async def dismiss_overlays(

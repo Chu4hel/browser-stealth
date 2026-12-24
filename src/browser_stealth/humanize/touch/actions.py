@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
+import json
 import math
 import random
 from dataclasses import dataclass
@@ -272,33 +274,106 @@ async def async_touch_tap(
         timeout: Таймаут выполнения операции (в секундах).
     """
 
+    async def _dispatch_js_touch(points: list[TouchPoint]) -> None:
+        evaluate = getattr(page, "evaluate", None)
+        if not callable(evaluate):
+            raise TypeError(
+                "Playwright-страница не предоставляет touchscreen.tap и evaluate "
+                "для генерации сенсорных событий."
+            )
+        events = [("touchstart" if i == 0 else "touchmove", pt) for i, pt in enumerate(points)]
+        for event_type, pt in events:
+            payload = json.dumps(
+                {
+                    "type": event_type,
+                    "x": pt.x,
+                    "y": pt.y,
+                    "rx": pt.radius_x,
+                    "ry": pt.radius_y,
+                    "force": pt.force,
+                }
+            )
+            script = (
+                "(function(ev) {"
+                "  if (typeof document === 'undefined') return false;"
+                "  var target = document.elementFromPoint(ev.x, ev.y) || document.body;"
+                "  var touchObj = null;"
+                "  try {"
+                "    touchObj = new Touch({ identifier: 1, target: target,"
+                "      clientX: ev.x, clientY: ev.y, pageX: ev.x, pageY: ev.y,"
+                "      radiusX: ev.rx, radiusY: ev.ry, force: ev.force });"
+                "  } catch (e) {}"
+                "  var touches = touchObj ? [touchObj] : [];"
+                "  var event = null;"
+                "  try {"
+                "    event = new TouchEvent(ev.type, { bubbles: true, cancelable: true,"
+                "      touches: touches, targetTouches: touches,"
+                "      changedTouches: touches });"
+                "  } catch (e) {"
+                "    event = new Event(ev.type, { bubbles: true, cancelable: true });"
+                "  }"
+                "  target.dispatchEvent(event);"
+                "  return true;"
+                f"}})({payload})"
+            )
+            res = evaluate(script)
+            if inspect.isawaitable(res):
+                await res
+            if pt.delay > 0:
+                await asyncio.sleep(pt.delay)
+        end_payload = json.dumps({"type": "touchend", "x": points[-1].x, "y": points[-1].y})
+        end_script = (
+            "(function(ev) {"
+            "  if (typeof document === 'undefined') return false;"
+            "  var target = document.elementFromPoint(ev.x, ev.y) || document.body;"
+            "  var event = null;"
+            "  try {"
+            "    event = new TouchEvent('touchend', { bubbles: true, cancelable: true,"
+            "      touches: [], targetTouches: [], changedTouches: [] });"
+            "  } catch (e) {"
+            "    event = new Event('touchend', { bubbles: true, cancelable: true });"
+            "  }"
+            "  target.dispatchEvent(event);"
+            "  return true;"
+            f"}})({end_payload})"
+        )
+        res = evaluate(end_script)
+        if inspect.isawaitable(res):
+            await res
+
     async def _tap() -> None:
         generator = TouchGestureGenerator()
         points = generator.generate_tap(x, y, hold_time=hold_time, bounds=bounds)
+        if not points:
+            return
 
         if _is_nodriver(page):
             _ensure_nodriver()
             from nodriver.cdp import input_ as cdp_input
 
-            p0 = points[0]
-            cdp_pt = cdp_input.TouchPoint(
-                x=p0.x,
-                y=p0.y,
-                radius_x=p0.radius_x,
-                radius_y=p0.radius_y,
-                rotation_angle=p0.rotation_angle,
-                force=p0.force,
-                id_=1,
-            )
-            await page.send(
-                cdp_input.dispatch_touch_event(type_="touchStart", touch_points=[cdp_pt])
-            )
-            await asyncio.sleep(p0.delay)
+            for i, pt in enumerate(points):
+                event_type = "touchStart" if i == 0 else "touchMove"
+                cdp_pt = cdp_input.TouchPoint(
+                    x=pt.x,
+                    y=pt.y,
+                    radius_x=pt.radius_x,
+                    radius_y=pt.radius_y,
+                    rotation_angle=pt.rotation_angle,
+                    force=pt.force,
+                    id_=1,
+                )
+                await page.send(
+                    cdp_input.dispatch_touch_event(type_=event_type, touch_points=[cdp_pt])
+                )
+                if pt.delay > 0:
+                    await asyncio.sleep(pt.delay)
             await page.send(cdp_input.dispatch_touch_event(type_="touchEnd", touch_points=[]))
-        elif hasattr(page, "touchscreen") and hasattr(page.touchscreen, "tap"):
+        elif hasattr(page, "touchscreen") and callable(getattr(page.touchscreen, "tap", None)):
             await page.touchscreen.tap(x, y)
+            if hold_time > 0:
+                await asyncio.sleep(hold_time)
         elif _is_playwright(page):
-            await page.mouse.click(x, y)
+            await _dispatch_js_touch(points)
         else:
             raise ValueError(
                 f"Не удалось определить тип переданного объекта: {type(page)}. "

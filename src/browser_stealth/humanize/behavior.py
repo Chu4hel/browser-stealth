@@ -258,6 +258,7 @@ class BehavioralProfile(BaseModel):
         y: int | None = None,
         start: tuple[int, int] | None = None,
         button: str = "left",
+        algorithm: str = "windmouse",
         *,
         hit_test: bool = False,
         on_intercept: Literal["raise", "return"] = "raise",
@@ -271,6 +272,7 @@ class BehavioralProfile(BaseModel):
             y: Конечная координата Y клика.
             start: Начальные координаты курсора.
             button: Кнопка мыши ('left', 'right', 'middle').
+            algorithm: Алгоритм перемещения ('windmouse' или 'bezier').
             hit_test: Проверить elementFromPoint непосредственно перед нажатием.
             on_intercept: Режим отказа hit-test: исключение или возврат результата.
 
@@ -284,7 +286,12 @@ class BehavioralProfile(BaseModel):
             y=y,
             start=start,
             button=button,
+            algorithm=algorithm,
             hold_time=self.click_hold_time,
+            gravity=self.gravity,
+            wind=self.wind,
+            max_step=self.max_step,
+            target_area=self.target_area,
             hit_test=hit_test,
             on_intercept=on_intercept,
         )
@@ -357,4 +364,8 @@ class BehavioralProfile(BaseModel):
             start=start,
             algorithm=algorithm,
             hold_time=self.click_hold_time,
+            gravity=self.gravity,
+            wind=self.wind,
+            max_step=self.max_step,
+            target_area=self.target_area,
         )

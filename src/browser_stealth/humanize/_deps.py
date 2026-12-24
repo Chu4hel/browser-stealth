@@ -82,7 +82,7 @@ def _is_nodriver(obj: Any) -> bool:
 def _is_playwright(obj: Any) -> bool:
     """Определяет, является ли переданный объект страницей Playwright."""
     if obj is None:
-        return True
+        return False
     return not _is_nodriver(obj) and (
         hasattr(obj, "mouse")
         or hasattr(obj, "keyboard")

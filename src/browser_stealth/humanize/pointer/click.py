@@ -31,6 +31,10 @@ async def async_click(
     timeout: float | None = None,
     bounds: tuple[float, float, float, float] | None = None,
     *,
+    gravity: float | None = None,
+    wind: float | None = None,
+    max_step: float | None = None,
+    target_area: float | None = None,
     hit_test: bool = False,
     on_intercept: Literal["raise", "return"] = "raise",
 ) -> ClickResult:
@@ -108,6 +112,10 @@ async def async_click(
             start=start,
             algorithm=algorithm,
             bounds=effective_bounds,
+            gravity=gravity,
+            wind=wind,
+            max_step=max_step,
+            target_area=target_area,
         )
 
         # 2. Пауза перед нажатием
@@ -162,7 +170,20 @@ async def async_click(
             elapsed_ms=(time.monotonic() - started_at) * 1000.0,
         )
 
-    result = await _run_with_timeout(_click(), timeout)
-    if hit_test and result is None:
-        raise BrowserStealthError("Не удалось подтвердить результат клика после hit-test.")
+    try:
+        result = await _run_with_timeout(_click(), timeout)
+    except BrowserStealthError as exc:
+        if hit_test and exc.code == "connection_closed":
+            raise BrowserStealthError(
+                "Не удалось подтвердить результат клика после hit-test.",
+                code="click_unconfirmed",
+            ) from exc
+        raise
+    if result is None:
+        if hit_test:
+            raise BrowserStealthError("Не удалось подтвердить результат клика после hit-test.")
+        raise BrowserStealthError(
+            "Действие клика не вернуло результат.",
+            code="click_no_result",
+        )
     return cast(ClickResult, result)

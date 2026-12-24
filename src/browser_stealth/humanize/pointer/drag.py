@@ -58,13 +58,15 @@ async def human_drag_offset(
     await async_move_mouse(page, x=x, y=y, algorithm=algorithm)
     await asyncio.sleep(random.uniform(0.04, 0.1))
     await backend.press(page, x, y)
-    if press_hold > 0:
-        await asyncio.sleep(press_hold)
-    if dx or dy:
-        await async_move_mouse(page, x=end_x, y=end_y, start=(x, y), algorithm=algorithm)
-    if settle_ms > 0:
-        await asyncio.sleep(settle_ms / 1000.0)
-    await backend.release(page, end_x, end_y)
+    try:
+        if press_hold > 0:
+            await asyncio.sleep(press_hold)
+        if dx or dy:
+            await async_move_mouse(page, x=end_x, y=end_y, start=(x, y), algorithm=algorithm)
+        if settle_ms > 0:
+            await asyncio.sleep(settle_ms / 1000.0)
+    finally:
+        await backend.release(page, end_x, end_y)
 
     return DragOffsetResult(
         "dragged",

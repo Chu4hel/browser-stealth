@@ -89,6 +89,10 @@ class MouseBackend(Protocol):
 class NodriverMouse:
     """Мышь nodriver через CDP dispatch_mouse_event."""
 
+    def __init__(self) -> None:
+        """Инициализирует бэкенд с отслеживанием зажатых кнопок мыши."""
+        self._buttons = 0
+
     def matches(self, page: Any) -> bool:
         """True для вкладок nodriver Tab.
 
@@ -111,13 +115,14 @@ class NodriverMouse:
         from nodriver.cdp import input_ as cdp_input
 
         for px, py, step_delay in points:
-            await page.send(
-                cdp_input.dispatch_mouse_event(
-                    type_="mouseMoved",
-                    x=px,
-                    y=py,
-                )
-            )
+            move_kwargs: dict[str, Any] = {
+                "type_": "mouseMoved",
+                "x": px,
+                "y": py,
+            }
+            if self._buttons:
+                move_kwargs["buttons"] = self._buttons
+            await page.send(cdp_input.dispatch_mouse_event(**move_kwargs))
             if step_delay > 0:
                 await asyncio.sleep(step_delay)
 
@@ -134,12 +139,14 @@ class NodriverMouse:
         from nodriver.cdp import input_ as cdp_input
 
         btn = _cdp_button(button)
+        self._buttons = _cdp_buttons_mask(btn)
         await page.send(
             cdp_input.dispatch_mouse_event(
                 type_="mousePressed",
                 x=x,
                 y=y,
                 button=cdp_input.MouseButton(btn),
+                buttons=self._buttons,
                 click_count=1,
             )
         )
@@ -163,9 +170,11 @@ class NodriverMouse:
                 x=x,
                 y=y,
                 button=cdp_input.MouseButton(btn),
+                buttons=0,
                 click_count=1,
             )
         )
+        self._buttons = 0
 
     async def scroll(
         self,
@@ -298,6 +307,18 @@ def _cdp_button(button: str) -> str:
         'left', 'right' или 'middle'.
     """
     return "left" if button == "left" else ("right" if button == "right" else "middle")
+
+
+def _cdp_buttons_mask(button: str) -> int:
+    """Возвращает битовую маску зажатых кнопок для CDP ``buttons``.
+
+    Args:
+        button: Кнопка мыши ('left', 'right', 'middle').
+
+    Returns:
+        Битовая маска: left=1, right=2, middle=4.
+    """
+    return {"left": 1, "right": 2, "middle": 4}.get(button, 1)
 
 
 _ASYNC_BACKENDS: tuple[MouseBackend, ...] = (NodriverMouse(), PlaywrightMouse())
