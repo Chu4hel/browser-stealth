@@ -136,16 +136,18 @@ _JS_SURFACE_PART = """    // 1. Скрытие и очистка navigator.webdr
             enumerable: true,
             configurable: true,
         }});
-        Object.defineProperty(navigator, 'deviceMemory', {{
-            get: makeNative(() => {memory_js}, 'get deviceMemory'),
-            enumerable: true,
-            configurable: true,
-        }});
+        if (!{is_ios_js}) {{
+            Object.defineProperty(navigator, 'deviceMemory', {{
+                get: makeNative(() => {memory_js}, 'get deviceMemory'),
+                enumerable: true,
+                configurable: true,
+            }});
+        }}
     }} catch (e) {{}}
 
     // 5.1. Эмуляция размеров окна (outerWidth, outerHeight, screenX, screenY)
     try {{
-        if (typeof window !== 'undefined') {{
+        if (!isMinimal && typeof window !== 'undefined') {{
             const windowFrameHeight = 75 + (Math.abs(seedNum) % 18);
             const windowFrameWidth = (Math.abs(seedNum) % 3) * 8;
 
@@ -185,9 +187,9 @@ _JS_SURFACE_PART = """    // 1. Скрытие и очистка navigator.webdr
         }}
     }} catch (e) {{}}
 
-    // 5.2. Эмуляция navigator.connection и navigator.getBattery
+    // 5.2. Эмуляция navigator.connection и navigator.getBattery (только Chromium)
     try {{
-        if (!navigator.connection) {{
+        if (!{is_ios_js} && !navigator.connection) {{
             const connectionObj = {{
                 downlink: 10,
                 effectiveType: '4g',
@@ -201,7 +203,7 @@ _JS_SURFACE_PART = """    // 1. Скрытие и очистка navigator.webdr
                 configurable: true
             }});
         }}
-        if (!navigator.getBattery) {{
+        if (!{is_ios_js} && !navigator.getBattery) {{
             const batteryManager = {{
                 charging: true,
                 chargingTime: 0,
@@ -255,24 +257,40 @@ _JS_SURFACE_PART = """    // 1. Скрытие и очистка navigator.webdr
         }} catch (e) {{}}
     }}
 
-    // 8. Эмуляция Client Hints (navigator.userAgentData) при наличии hints
+    // 8. Эмуляция Client Hints (navigator.userAgentData) при наличии hints (только Chromium)
     const clientHintsData = {hints_js};
-    if (clientHintsData) {{
+    if (clientHintsData && !{is_ios_js}) {{
         try {{
+            const chBrands = clientHintsData.brands || [];
+            const chBrand = chBrands.find((b) => b && /Chrome|Chromium/.test(b.brand || '')) || chBrands[0] || null;
+            const chPlatform = clientHintsData.platform || 'Windows';
+            const chPlatformDefaults = {{
+                Windows: {{ architecture: 'x86', bitness: '64', platformVersion: '15.0.0' }},
+                macOS: {{ architecture: 'arm', bitness: '64', platformVersion: '14.5.0' }},
+                Linux: {{ architecture: 'x86', bitness: '64', platformVersion: '6.5.0' }},
+                Android: {{ architecture: 'arm', bitness: '64', platformVersion: '14.0.0' }},
+                iOS: {{ architecture: 'arm', bitness: '64', platformVersion: '17.0.0' }}
+            }};
+            const chDefaults = chPlatformDefaults[chPlatform] || chPlatformDefaults.Windows;
+            const chFullVersion = clientHintsData.uaFullVersion || clientHintsData.ua_full_version || ((chBrand && chBrand.version ? chBrand.version : '120') + '.0.0.0');
+            const chArchitecture = clientHintsData.architecture || chDefaults.architecture;
+            const chBitness = clientHintsData.bitness || chDefaults.bitness;
+            const chPlatformVersion = clientHintsData.platformVersion || chDefaults.platformVersion;
+            const chModel = clientHintsData.model || '';
             const uaData = {{
-                brands: clientHintsData.brands || [],
+                brands: chBrands,
                 mobile: Boolean(clientHintsData.mobile),
-                platform: clientHintsData.platform || 'Windows',
+                platform: chPlatform,
                 getHighEntropyValues: makeNative(function getHighEntropyValues(hints) {{
                     return Promise.resolve({{
-                        brands: clientHintsData.brands || [],
+                        brands: chBrands,
                         mobile: Boolean(clientHintsData.mobile),
-                        platform: clientHintsData.platform || 'Windows',
-                        architecture: 'x86',
-                        bitness: '64',
-                        model: '',
-                        platformVersion: '15.0.0',
-                        uaFullVersion: (clientHintsData.brands && clientHintsData.brands[2] ? clientHintsData.brands[2].version : '120') + '.0.0.0'
+                        platform: chPlatform,
+                        architecture: chArchitecture,
+                        bitness: chBitness,
+                        model: chModel,
+                        platformVersion: chPlatformVersion,
+                        uaFullVersion: chFullVersion
                     }});
                 }}, 'getHighEntropyValues')
             }};
@@ -284,9 +302,28 @@ _JS_SURFACE_PART = """    // 1. Скрытие и очистка navigator.webdr
         }} catch (e) {{}}
     }}
 
+    // 8.1. Синхронизация navigator.language и navigator.languages с локалью профиля
+    try {{
+        const __localeValue = {locale_js};
+        if (typeof __localeValue === 'string' && __localeValue) {{
+            const __baseLang = __localeValue.split('-')[0] || __localeValue;
+            const __langs = __baseLang !== __localeValue ? [__localeValue, __baseLang] : [__localeValue];
+            Object.defineProperty(navigator, 'language', {{
+                get: makeNative(() => __localeValue, 'get language'),
+                configurable: true,
+                enumerable: true
+            }});
+            Object.defineProperty(navigator, 'languages', {{
+                get: makeNative(() => __langs.slice(), 'get languages'),
+                configurable: true,
+                enumerable: true
+            }});
+        }}
+    }} catch (e) {{}}
+
     // 9. Эмуляция характеристик дисплея и панели задач на Screen.prototype и объекте screen
     try {{
-        if (typeof window !== 'undefined') {{
+        if (!isMinimal && typeof window !== 'undefined') {{
             const screenProto = typeof Screen !== 'undefined' ? Screen.prototype : null;
 
             const targetWidth = {screen_w_js} !== null ? {screen_w_js} : (typeof screen !== 'undefined' ? screen.width : 1920);
@@ -303,8 +340,8 @@ _JS_SURFACE_PART = """    // 1. Скрытие и очистка navigator.webdr
                 availHeight: targetAvailHeight,
                 availTop: targetAvailTop,
                 availLeft: targetAvailLeft,
-                colorDepth: 24,
-                pixelDepth: 24,
+                colorDepth: {color_depth_js} !== null ? {color_depth_js} : 24,
+                pixelDepth: {color_depth_js} !== null ? {color_depth_js} : 24,
             }};
 
             for (const [propName, propVal] of Object.entries(screenProps)) {{
