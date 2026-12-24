@@ -109,7 +109,10 @@ def _normalize_price_number(raw: str) -> str:
             return raw.replace(".", "").replace(",", ".")
         return raw.replace(",", "")
     if has_comma:
-        if raw.count(",") > 1 or len(raw.rsplit(",", 1)[1]) == 3:
+        int_part, frac_part = raw.rsplit(",", 1)
+        int_digits = int_part.lstrip("+-")
+        # 1,499 — разделитель тысяч, но 0,125 — десятичная дробь.
+        if raw.count(",") > 1 or (len(frac_part) == 3 and not int_digits.startswith("0")):
             return raw.replace(",", "")
         return raw.replace(",", ".")
     if has_dot and raw.count(".") > 1:
@@ -140,7 +143,7 @@ def assert_valid_price(
         # Удаляем пробелы-разделители тысяч (обычные, неразрывные, узкие)
         clean_str = re.sub(r"[\s\u00a0\u202f]", "", price)
         # Ищем числовой паттерн с разделителями тысяч и дробной части
-        match = re.search(r"[-+]?\d[\d.,]*", clean_str)
+        match = re.search(r"[-+]?\d(?:[\d.,]*\d)?", clean_str)
         if not match:
             raise AssertionError(
                 f"Не удалось распознать числовое значение цены из строки: {price!r}"
