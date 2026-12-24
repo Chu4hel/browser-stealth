@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-import importlib.util
 import inspect
 import re
-import sys
 from typing import Any
 
-from browser_stealth.exceptions import OptionalDependencyError
+from browser_stealth.antidetect._deps import (
+    _ensure_nodriver,
+    _ensure_playwright,
+    _ensure_selenium,
+)
 from browser_stealth.fingerprint._chrome_versions import (
     DEFAULT_CHROME_MAJOR,
     DEFAULT_CHROME_VERSION,
@@ -160,51 +162,6 @@ ANTIDETECT_JS_SCRIPT = _get_antidetect_js(
     DEFAULT_DEVICE_MEMORY,
 )
 """JavaScript-инъекция для скрытия признаков автоматизации браузера (webdriver, Canvas WebGL и др.) с настройками по умолчанию."""
-
-
-def _ensure_playwright() -> None:
-    if "playwright" in sys.modules:
-        return
-    try:
-        if importlib.util.find_spec("playwright") is None:
-            raise ImportError()
-    except (ImportError, ValueError):
-        raise OptionalDependencyError(
-            "Для использования Playwright-функций требуется библиотека 'playwright'.\n"
-            'Установите её: pip install "browser-stealth[playwright]"',
-            dependency="playwright",
-            hint='Выполните pip install "browser-stealth[playwright]"',
-        )
-
-
-def _ensure_selenium() -> None:
-    if "selenium" in sys.modules:
-        return
-    try:
-        if importlib.util.find_spec("selenium") is None:
-            raise ImportError()
-    except (ImportError, ValueError):
-        raise OptionalDependencyError(
-            "Для использования Selenium-функций требуется библиотека 'selenium'.\n"
-            'Установите её: pip install "browser-stealth[selenium]"',
-            dependency="selenium",
-            hint='Выполните pip install "browser-stealth[selenium]"',
-        )
-
-
-def _ensure_nodriver() -> None:
-    if "nodriver" in sys.modules:
-        return
-    try:
-        if importlib.util.find_spec("nodriver") is None:
-            raise ImportError()
-    except (ImportError, ValueError):
-        raise OptionalDependencyError(
-            "Для использования nodriver-функций требуется библиотека 'nodriver'.\n"
-            'Установите её: pip install "browser-stealth[nodriver]"',
-            dependency="nodriver",
-            hint='Выполните pip install "browser-stealth[nodriver]"',
-        )
 
 
 async def apply_antidetect_playwright(
@@ -697,6 +654,9 @@ __all__ = [
     "DEFAULT_HARDWARE_CONCURRENCY",
     "DEFAULT_WEBGL_RENDERER",
     "DEFAULT_WEBGL_VENDOR",
+    "_ensure_nodriver",
+    "_ensure_playwright",
+    "_ensure_selenium",
     "_get_antidetect_js",
     "apply_antidetect_nodriver",
     "apply_antidetect_playwright",
