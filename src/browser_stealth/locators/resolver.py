@@ -24,7 +24,11 @@ from browser_stealth.locators._strategies import (
     _state_satisfied,
     _StrategyStep,
 )
-from browser_stealth.locators._target import ResolvedTarget, build_resolved_target
+from browser_stealth.locators._target import (
+    ResolvedTarget,
+    build_resolved_target,
+    document_identity_matches,
+)
 from browser_stealth.locators._vision_resolve import probe_vision_step, resolve_vision_match
 from browser_stealth.locators.backends.protocol import DocumentIdentity, LocatorBackend
 from browser_stealth.locators.backends.session import resolve_backend
@@ -313,6 +317,16 @@ class ElementResolver:
                     if (strict and probe.count == 1) or (
                         not strict and probe.count > 0 and (select_idx or 0) < probe.count
                     ):
+                        # Handle мог быть получен уже в новом документе после навигации:
+                        # сверяем identity, чтобы handle и identity относились к одному документу.
+                        latest_identity = await backend.get_document_identity(
+                            frame_ctx, frame_path, identity.frame_id
+                        )
+                        if not document_identity_matches(identity, latest_identity):
+                            raise StaleTargetError(
+                                "Документ изменился во время поиска элемента",
+                                operation="resolve",
+                            )
                         healed = force_healed or not step.is_primary
                         return build_resolved_target(
                             backend=backend,

@@ -14,7 +14,11 @@ from browser_stealth.exceptions import (
 )
 from browser_stealth.locators._deadline import Deadline
 from browser_stealth.locators._strategies import _StrategyStep
-from browser_stealth.locators._target import ResolvedTarget, build_resolved_target
+from browser_stealth.locators._target import (
+    ResolvedTarget,
+    build_resolved_target,
+    document_identity_matches,
+)
 from browser_stealth.locators.backends.protocol import (
     DocumentIdentity,
     FrameLocalPoint,
@@ -151,6 +155,11 @@ async def resolve_vision_match(
     if probe.count == 0:
         raise ElementNotFoundError("В точке VisionMatch не найден DOM-кандидат", operation="vision")
 
+    latest_identity = await backend.get_document_identity(frame_ctx, frame_path, frame_id)
+    if not document_identity_matches(identity, latest_identity):
+        raise StaleTargetError(
+            "Документ изменился во время поиска vision-элемента", operation="vision"
+        )
     requested = RequestedDescriptor(
         target_kind="vision_match",
         strategies=("vision",),
@@ -247,6 +256,13 @@ async def probe_vision_step(
             strict=strict,
         )
         if probe.count >= 1:
+            latest_identity = await backend.get_document_identity(
+                frame_ctx, frame_path, identity.frame_id
+            )
+            if not document_identity_matches(identity, latest_identity):
+                raise StaleTargetError(
+                    "Документ изменился во время поиска vision-элемента", operation="vision"
+                )
             healed = force_healed or not step.is_primary
             target = build_resolved_target(
                 backend=backend,
