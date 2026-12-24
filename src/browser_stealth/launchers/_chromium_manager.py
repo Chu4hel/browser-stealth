@@ -27,7 +27,7 @@ def _sanitize_profile_state(profile_path: Path, *, preserve_session_tabs: bool) 
             profile_path,
             reset_crash_flags=True,
             clear_sessions=False,
-            restore_on_startup=4,
+            restore_on_startup=1,
         )
         return
     sanitize_profile_crash_state(profile_path)

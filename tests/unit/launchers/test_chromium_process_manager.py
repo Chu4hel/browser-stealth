@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -57,6 +58,8 @@ async def test_chromium_process_manager_preserves_session_tabs(tmp_path: Path) -
     sessions_dir.mkdir(parents=True)
     session_file = sessions_dir / "Session_1"
     session_file.write_text("tabs", encoding="utf-8")
+    prefs_path = profile_dir / "Default" / "Preferences"
+    prefs_path.write_text(json.dumps({"session": {"restore_on_startup": 4}}), encoding="utf-8")
 
     mgr = ChromiumProcessManager()
 
@@ -86,6 +89,8 @@ async def test_chromium_process_manager_preserves_session_tabs(tmp_path: Path) -
         assert "--restore-last-session=false" not in args
         assert not tab2.close.called
         assert session_file.exists()
+        prefs = json.loads(prefs_path.read_text(encoding="utf-8"))
+        assert prefs["session"]["restore_on_startup"] == 1
 
     await mgr.stop(
         browser=mock_browser,
