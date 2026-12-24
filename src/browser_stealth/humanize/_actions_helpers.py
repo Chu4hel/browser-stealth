@@ -10,6 +10,7 @@ from collections.abc import Coroutine
 from typing import Any
 
 from browser_stealth._tab_url import current_url
+from browser_stealth.exceptions import ElementNotFoundError
 from browser_stealth.logging import get_logger as setup_logger
 
 from ._deps import (
@@ -274,7 +275,10 @@ async def _resolve_async_element_box_and_coordinates(
         except Exception:
             pass
 
-        return (100, 100), None
+        raise ElementNotFoundError(
+            f"Элемент не найден по селектору: {selector}",
+            operation="resolve",
+        )
     elif _is_playwright(page):
         _ensure_playwright()
         elem = await page.query_selector(selector) if hasattr(page, "query_selector") else None
@@ -287,7 +291,10 @@ async def _resolve_async_element_box_and_coordinates(
                     float(box["width"]),
                     float(box["height"]),
                 )
-        return (100, 100), None
+        raise ElementNotFoundError(
+            f"Элемент не найден по селектору: {selector}",
+            operation="resolve",
+        )
     else:
         raise ValueError(
             f"Не удалось определить тип переданного объекта: {type(page)}. "

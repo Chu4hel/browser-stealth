@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from browser_stealth.antidetect.core import get_client_hints
+from browser_stealth.exceptions import ElementNotFoundError
 from browser_stealth.fingerprint.chromium_cpp import _safe_extract_zip
 from browser_stealth.humanize import _actions_helpers as helpers
 from browser_stealth.profiles.storage import _normalize_save_path
@@ -166,22 +167,16 @@ class _MissingElementPage:
         """Всегда сообщает, что элемент не найден."""
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="P0 humanize/_actions_helpers.py:277,290 — отсутствие элемента даёт клик по (100, 100)",
-)
 @pytest.mark.asyncio
 async def test_missing_element_does_not_fallback_to_corner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Отсутствующий элемент не должен превращаться в координаты (100, 100)."""
+    """Отсутствующий элемент не превращается в клик по координатам (100, 100)."""
     monkeypatch.setattr(helpers, "_ensure_playwright", lambda: None)
     page = _MissingElementPage()
 
-    coords, bounds = await helpers._resolve_async_element_box_and_coordinates(page, "#missing")
-
-    assert coords != (100, 100)
-    assert bounds is None
+    with pytest.raises(ElementNotFoundError):
+        await helpers._resolve_async_element_box_and_coordinates(page, "#missing")
 
 
 def _json_response(found: bool, **overrides: Any) -> str:
