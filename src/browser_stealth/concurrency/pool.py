@@ -8,11 +8,16 @@ import math
 import random
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from chutils.exceptions import BulkheadLimitExceeded
 
+from browser_stealth.concurrency._pool_internal import (
+    _LeaseLostError,
+    _scraping_task_from_job,
+    _WorkerLock,
+    _WorkItem,
+)
 from browser_stealth.concurrency.reaper import IdleBrowserReaper
 from browser_stealth.logging import get_logger as setup_logger
 
@@ -21,17 +26,6 @@ from .models import ClaimedJob, Job, ScrapingTask, retry_delay, safe_error
 
 if TYPE_CHECKING:
     from .limiter import DomainRateLimiter
-
-
-class _LeaseLostError(RuntimeError):
-    """Воркер потерял владение заданием."""
-
-
-@dataclass(slots=True)
-class _WorkItem:
-    value: ScrapingTask | Job[Any]
-    claim: ClaimedJob[Any] | None
-    legacy_task: ScrapingTask | None = None
 
 
 class WorkerPool:
@@ -314,57 +308,10 @@ class WorkerPool:
             await self.stop()
 
 
-def _scraping_task_from_job(claim: ClaimedJob[Any]) -> ScrapingTask:
-    job = claim.job
-    payload = cast(Mapping[str, Any], job.payload)
-    return ScrapingTask(
-        url=str(payload["url"]),
-        priority=job.priority,
-        payload=cast(dict[str, Any], payload.get("payload", {})),
-        attempts=claim.attempt - 1,
-        max_attempts=job.max_attempts,
-        task_id=job.job_id,
-        dedup_key=job.dedup_key,
-        created_at=job.created_at,
-        last_error=claim.last_error,
-    )
-
-
 logger = setup_logger(__name__)
 
 TKey = TypeVar("TKey")
 TWorker = TypeVar("TWorker")
-
-
-class _WorkerLock(asyncio.Lock):
-    """Асинхронный lock воркера с колбэками при захвате и освобождении."""
-
-    def __init__(
-        self,
-        on_release: Callable[[], None],
-        on_acquire: Callable[[], None] | None = None,
-    ) -> None:
-        """Инициализирует lock воркера.
-
-        Args:
-            on_release: Колбэк, вызываемый после освобождения блокировки.
-            on_acquire: Колбэк, вызываемый после успешного захвата блокировки.
-        """
-        super().__init__()
-        self._on_release = on_release
-        self._on_acquire = on_acquire
-
-    async def acquire(self) -> Literal[True]:
-        """Захватывает блокировку и сообщает пулу об успешном захвате."""
-        await super().acquire()
-        if self._on_acquire is not None:
-            self._on_acquire()
-        return True
-
-    def release(self) -> None:
-        """Освобождает блокировку и уведомляет пул через колбэк."""
-        super().release()
-        self._on_release()
 
 
 class BrowserProcessPool(Generic[TKey, TWorker]):
