@@ -79,10 +79,27 @@ def _session_entry_files(root: Path, entries: list[Path]) -> list[Path]:
     return files
 
 
+def _recover_previous_backup(profile_path: Path) -> None:
+    """Возвращает прежнюю резервную копию после прерывания между переименованиями."""
+    backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
+    old_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.old"
+    if old_dir.exists() and not backup_dir.exists():
+        try:
+            old_dir.replace(backup_dir)
+        except OSError as exc:
+            logger.warning(
+                "Не удалось восстановить прежнюю резервную копию сессии профиля '%s': %s",
+                profile_path,
+                exc,
+            )
+
+
 def _backup_preserved_sessions(profile_path: Path) -> None:
     """Атомарно сохраняет резервную копию сессии, не теряя прежнюю при ошибке."""
+    _recover_previous_backup(profile_path)
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
     temp_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.tmp"
+    old_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.old"
     entries = _session_entries(profile_path)
     if not entries:
         logger.warning("Не найдено файлов сессии для резервной копии профиля '%s'", profile_path)
@@ -98,9 +115,27 @@ def _backup_preserved_sessions(profile_path: Path) -> None:
         shutil.rmtree(temp_dir, ignore_errors=True)
         return
     try:
+        if old_dir.exists():
+            shutil.rmtree(old_dir, ignore_errors=True)
+        moved_old = False
         if backup_dir.exists():
-            shutil.rmtree(backup_dir)
-        temp_dir.replace(backup_dir)
+            backup_dir.replace(old_dir)
+            moved_old = True
+        try:
+            temp_dir.replace(backup_dir)
+        except OSError:
+            if moved_old and old_dir.exists() and not backup_dir.exists():
+                try:
+                    old_dir.replace(backup_dir)
+                except OSError as restore_exc:
+                    logger.warning(
+                        "Не удалось вернуть прежнюю резервную копию сессии профиля '%s': %s",
+                        profile_path,
+                        restore_exc,
+                    )
+            raise
+        if moved_old:
+            shutil.rmtree(old_dir, ignore_errors=True)
     except OSError as exc:
         logger.warning(
             "Не удалось заменить резервную копию сессии профиля '%s': %s", profile_path, exc
@@ -115,6 +150,7 @@ def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
         OSError: Если скопировать сессию не удалось; частично восстановленные файлы
             удаляются, ошибка передаётся вызывающему коду.
     """
+    _recover_previous_backup(profile_path)
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
     if not backup_dir.is_dir() or _session_entries(profile_path):
         return
@@ -145,6 +181,7 @@ def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
 
 def _remove_preserved_sessions_backup(profile_path: Path) -> None:
     """Удаляет резервную копию сохранённой сессии профиля."""
+    _recover_previous_backup(profile_path)
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
     if backup_dir.exists():
         try:

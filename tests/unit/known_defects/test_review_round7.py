@@ -229,3 +229,48 @@ async def test_launch_marker_write_failure_prevents_start(
             )
     start.assert_not_called()
     assert profile_dir.resolve() not in mgr._launch_tokens
+
+
+def test_backup_replace_failure_restores_previous_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Сбой замены резервной копии сохраняет прежнюю копию сессии."""
+    profile_dir = tmp_path / "prof_backup_replace_fail"
+    sessions_dir = profile_dir / "Default" / "Sessions"
+    sessions_dir.mkdir(parents=True)
+    (sessions_dir / "Session_1").write_text("new", encoding="utf-8")
+    old_backup = profile_dir / ".browser_stealth_preserved_sessions" / "Default" / "Sessions"
+    old_backup.mkdir(parents=True)
+    (old_backup / "Session_1").write_text("old", encoding="utf-8")
+
+    original_replace = Path.replace
+
+    def failing_replace(self: Path, target: Path) -> Path:
+        if (
+            self.name == ".browser_stealth_preserved_sessions.tmp"
+            and Path(target).name == ".browser_stealth_preserved_sessions"
+        ):
+            raise OSError("locked")
+        return original_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", failing_replace)
+    cm_mod._backup_preserved_sessions(profile_dir)
+
+    backup_dir = profile_dir / ".browser_stealth_preserved_sessions"
+    restored = backup_dir / "Default" / "Sessions" / "Session_1"
+    assert restored.read_text(encoding="utf-8") == "old"
+    assert not (profile_dir / ".browser_stealth_preserved_sessions.tmp").exists()
+    assert not (profile_dir / ".browser_stealth_preserved_sessions.old").exists()
+
+
+def test_restore_recovers_previous_backup_after_interrupted_rename(tmp_path: Path) -> None:
+    """Прерванная замена копии восстанавливается при следующем запуске."""
+    profile_dir = tmp_path / "prof_backup_old_recover"
+    old_sessions = profile_dir / ".browser_stealth_preserved_sessions.old" / "Default" / "Sessions"
+    old_sessions.mkdir(parents=True)
+    (old_sessions / "Session_1").write_text("old", encoding="utf-8")
+
+    cm_mod._restore_preserved_sessions_if_needed(profile_dir)
+
+    restored = profile_dir / "Default" / "Sessions" / "Session_1"
+    assert restored.read_text(encoding="utf-8") == "old"
