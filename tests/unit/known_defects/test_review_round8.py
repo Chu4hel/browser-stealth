@@ -192,15 +192,15 @@ def test_remove_backup_raises_when_cannot_delete_or_mark_invalid(
 async def test_launch_aborts_when_backup_cleanup_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Ошибка очистки снимка прерывает launch до старта браузера и откатывает владельца."""
+    """Ошибка инвалидации снимка прерывает launch до старта браузера и откатывает владельца."""
     profile_dir = tmp_path / "prof_cleanup_launch_fail"
     profile_dir.mkdir()
     mgr = ChromiumProcessManager()
 
-    def failing_cleanup(path: Path) -> None:
+    def failing_cleanup(path: Path) -> list[Path]:
         raise OSError("cleanup failed")
 
-    monkeypatch.setattr(cm_mod, "_remove_preserved_sessions_backup", failing_cleanup)
+    monkeypatch.setattr(cm_mod, "_invalidate_preserved_sessions_for_launch", failing_cleanup)
     with (
         patch("nodriver.start", new=AsyncMock()) as start,
         patch("browser_stealth.launchers.nodriver.ensure_local_no_proxy"),
