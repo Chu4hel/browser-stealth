@@ -29,30 +29,49 @@ def merge_extension_launch_args(
         *extension_dirs: Каталоги расширений, которые нужно добавить.
 
     Returns:
-        Список аргументов, где ``--load-extension`` и ``--disable-extensions-except``
-        содержат объединённый список каталогов без потери уже подключённых расширений.
+        Список аргументов, где новые каталоги добавлены в оба списка, а независимые
+        записи ``--disable-extensions-except`` и ``--load-extension`` сохранены.
     """
-    dirs: list[str] = []
-    prefixes = ("--load-extension=", "--disable-extensions-except=")
+    allowed: list[str] = []
+    loaded: list[str] = []
+    has_allowed = False
+    has_loaded = False
     for arg in args:
-        for prefix in prefixes:
-            if arg.startswith(prefix):
-                for item in arg[len(prefix) :].split(","):
-                    if item and item not in dirs:
-                        dirs.append(item)
+        if arg.startswith("--disable-extensions-except="):
+            has_allowed = True
+            for item in arg[len("--disable-extensions-except=") :].split(","):
+                if item and item not in allowed:
+                    allowed.append(item)
+        elif arg.startswith("--load-extension="):
+            has_loaded = True
+            for item in arg[len("--load-extension=") :].split(","):
+                if item and item not in loaded:
+                    loaded.append(item)
+    added: list[str] = []
     for directory in extension_dirs:
         resolved = str(Path(directory).resolve())
-        if resolved not in dirs:
-            dirs.append(resolved)
-    remaining = [arg for arg in args if not arg.startswith(prefixes)]
-    if not dirs:
-        return list(args)
-    joined = ",".join(dirs)
-    return [
-        *remaining,
-        f"--disable-extensions-except={joined}",
-        f"--load-extension={joined}",
+        if resolved not in added:
+            added.append(resolved)
+    if not has_allowed and not has_loaded:
+        allowed = list(added)
+    elif has_allowed:
+        for item in added:
+            if item not in allowed:
+                allowed.append(item)
+    for item in added:
+        if item not in loaded:
+            loaded.append(item)
+    remaining = [
+        arg
+        for arg in args
+        if not arg.startswith(("--disable-extensions-except=", "--load-extension="))
     ]
+    result = list(remaining)
+    if allowed:
+        result.append(f"--disable-extensions-except={','.join(allowed)}")
+    if loaded:
+        result.append(f"--load-extension={','.join(loaded)}")
+    return result
 
 
 def get_context_menu_launch_args(
