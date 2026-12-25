@@ -23,6 +23,8 @@ _CLIPBOARD_TOKENS: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictiona
 _CLIPBOARD_FALLBACK_TOKENS: dict[int, str] = {}
 _CLIPBOARD_CONTEXT_TOKENS: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
 _CLIPBOARD_CONTEXT_FALLBACK_TOKENS: dict[int, str] = {}
+_CLIPBOARD_PENDING_TOKENS: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
+_CLIPBOARD_PENDING_FALLBACK_TOKENS: dict[int, str] = {}
 
 
 def _remember_single_clipboard_token(target: Any, token: str) -> None:
@@ -63,6 +65,37 @@ def _get_context_token(context: Any) -> str | None:
     return token
 
 
+def _remember_pending_token(target: Any, token: str) -> None:
+    """Запоминает ожидающий токен цели или контекста до завершения установки хука."""
+    try:
+        _CLIPBOARD_PENDING_TOKENS[target] = token
+    except TypeError:
+        _CLIPBOARD_PENDING_FALLBACK_TOKENS[id(target)] = token
+
+
+def _get_pending_token(target: Any) -> str | None:
+    """Возвращает ожидающий токен цели или контекста."""
+    try:
+        token = _CLIPBOARD_PENDING_TOKENS.get(target)
+    except TypeError:
+        token = None
+    if token is None:
+        token = _CLIPBOARD_PENDING_FALLBACK_TOKENS.get(id(target))
+    return token
+
+
+def _clear_pending_token(target: Any, token: str) -> None:
+    """Очищает ожидающий токен, только если он принадлежит этому вызову."""
+    try:
+        if _CLIPBOARD_PENDING_TOKENS.get(target) == token:
+            _CLIPBOARD_PENDING_TOKENS.pop(target, None)
+            return
+    except TypeError:
+        pass
+    if _CLIPBOARD_PENDING_FALLBACK_TOKENS.get(id(target)) == token:
+        _CLIPBOARD_PENDING_FALLBACK_TOKENS.pop(id(target), None)
+
+
 def _clipboard_context_of(target: Any) -> Any:
     """Возвращает общий BrowserContext страницы, если он доступен."""
     if target is None:
@@ -76,8 +109,15 @@ def _clipboard_context_of(target: Any) -> Any:
     return context
 
 
+def _clipboard_reservation_key(target: Any) -> Any:
+    """Возвращает ключ ожидающего токена: контекст, если он есть, иначе цель."""
+    context = _clipboard_context_of(target)
+    return context if context is not None else target
+
+
 def _remember_clipboard_token(target: Any, token: str) -> None:
     """Выдаёт разрешение цели и запоминает общий токен её контекста для регистраций."""
+    _clear_pending_token(_clipboard_reservation_key(target), token)
     _remember_single_clipboard_token(target, token)
     context = _clipboard_context_of(target)
     if context is not None:
@@ -85,10 +125,8 @@ def _remember_clipboard_token(target: Any, token: str) -> None:
 
 
 def _reserve_context_token(target: Any, token: str) -> None:
-    """Закрепляет общий токен контекста до первого await без выдачи разрешения цели."""
-    context = _clipboard_context_of(target)
-    if context is not None:
-        _remember_context_token(context, token)
+    """Закрепляет ожидающий токен контекста или цели до первого await."""
+    _remember_pending_token(_clipboard_reservation_key(target), token)
 
 
 def _clipboard_token_for_install(target: Any) -> str | None:
@@ -103,6 +141,9 @@ def _clipboard_token_for_install(target: Any) -> str | None:
         if token is not None:
             return token
         token = _get_context_token(candidate)
+        if token is not None:
+            return token
+        token = _get_pending_token(candidate)
         if token is not None:
             return token
     return None
@@ -216,6 +257,8 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
         except Exception as exc:
             logger.debug("Сбой установки изоляции буфера обмена через evaluate: %s", exc)
 
+    if not success:
+        _clear_pending_token(_clipboard_reservation_key(page_or_tab), token)
     return success
 
 
