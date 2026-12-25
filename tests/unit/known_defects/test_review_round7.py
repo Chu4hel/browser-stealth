@@ -2,15 +2,64 @@
 
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from browser_stealth.antidetect._clipboard_scripts import COPY_TO_SYSTEM_CLIPBOARD_JS
+from browser_stealth.antidetect._clipboard_scripts import (
+    COPY_TO_SYSTEM_CLIPBOARD_JS,
+    INSTALL_CLIPBOARD_HOOK_JS,
+)
 from browser_stealth.antidetect.clipboard import (
     apply_clipboard_isolation,
     copy_to_system_clipboard,
 )
+
+
+def _run_hook_in_node(prelude: str = "") -> dict[str, bool]:
+    """Выполняет установку JS-хука в Node дважды и возвращает результат."""
+    hook_src = INSTALL_CLIPBOARD_HOOK_JS.replace("__BS_SYSTEM_COPY_GRANT__", "test-grant")
+    script = (
+        "global.window = {};\n"
+        + prelude
+        + "\nconst src = "
+        + json.dumps(hook_src)
+        + ";\n"
+        + "const first = eval(src);\n"
+        + "const second = eval(src);\n"
+        + "console.log(JSON.stringify({"
+        + "first: first === true, second: second === true, "
+        + "installed: window.__clipboardHookInstalled === true, "
+        + "ready: window.__clipboardHookReady === true"
+        + "}));\n"
+    )
+    proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    parsed: dict[str, bool] = json.loads(proc.stdout)
+    return parsed
+
+
+def test_clipboard_hook_retry_after_partial_install_returns_false() -> None:
+    """Повторный запуск хука после частичного сбоя не подтверждает готовность."""
+    if shutil.which("node") is None:
+        pytest.skip("Node.js недоступен")
+    prelude = (
+        "Object.defineProperty(window, '__bsEnableSystemCopyMenu', "
+        "{ value: () => true, configurable: false, writable: false });"
+    )
+    result = _run_hook_in_node(prelude)
+    assert result == {"first": False, "second": False, "installed": False, "ready": False}
+
+
+def test_clipboard_hook_success_marks_ready_once() -> None:
+    """Успешная установка хука выставляет готовность и подтверждается повторно."""
+    if shutil.which("node") is None:
+        pytest.skip("Node.js недоступен")
+    result = _run_hook_in_node()
+    assert result == {"first": True, "second": True, "installed": True, "ready": True}
 
 
 @pytest.mark.asyncio
