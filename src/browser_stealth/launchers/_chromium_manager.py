@@ -313,6 +313,10 @@ class ChromiumProcessManager:
             if browser_executable_path is not None:
                 start_kwargs["browser_executable_path"] = str(browser_executable_path)
 
+            owner_token = uuid4().hex
+            atomic_write(p_path / _SESSION_OWNER_MARKER, content=owner_token)
+            self._launch_tokens[p_path] = owner_token
+
             browser = await uc.start(**start_kwargs)
 
             for _ in range(15):
@@ -336,12 +340,6 @@ class ChromiumProcessManager:
                     for extra_tab in current_tabs[1:]:
                         await close_tab(extra_tab, timeout=3.0)
 
-            owner_token = uuid4().hex
-            self._launch_tokens[p_path] = owner_token
-            try:
-                atomic_write(p_path / _SESSION_OWNER_MARKER, content=owner_token)
-            except Exception as exc:
-                logger.debug("Не удалось записать маркер владельца профиля: %s", exc)
             if preserve_session_tabs:
                 self._preserved_profiles.add(p_path)
                 self._preserved_browsers.add(id(browser))
