@@ -5,7 +5,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from browser_stealth.fs import ensure_dir
+from browser_stealth.fs import atomic_write, ensure_dir
 from browser_stealth.logging import get_logger
 
 logger = get_logger(__name__)
@@ -76,3 +76,32 @@ def _clear_profile_session_entries(profile_path: Path) -> None:
         except OSError as exc:
             logger.warning("Не удалось удалить частично восстановленный файл '%s': %s", target, exc)
             raise
+
+
+def _rollback_owner_state(
+    launch_tokens: dict[Path, str],
+    profile_path: Path,
+    marker_path: Path,
+    failed_token: str,
+    previous_marker: str | None,
+    previous_token: str | None,
+) -> None:
+    """Откатывает смену владельца профиля, если запуск браузера не состоялся."""
+    if launch_tokens.get(profile_path) == failed_token:
+        if previous_token is None:
+            launch_tokens.pop(profile_path, None)
+        else:
+            launch_tokens[profile_path] = previous_token
+    try:
+        current_marker = marker_path.read_text(encoding="utf-8")
+    except OSError:
+        return
+    if current_marker.strip() != failed_token:
+        return
+    try:
+        if previous_marker is None:
+            marker_path.unlink(missing_ok=True)
+        else:
+            atomic_write(marker_path, content=previous_marker)
+    except OSError as exc:
+        logger.warning("Не удалось восстановить прежний маркер владельца профиля: %s", exc)

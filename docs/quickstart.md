@@ -28,7 +28,9 @@ pip install "browser-stealth[all]"
 
 Текущий релиз — **0.8.0**: изоляция буфера обмена и нативное меню копирования,
 сохранение и восстановление сессионных вкладок профиля, поддержка `browserforge` 2.x.
-Обновление с 0.7.0 без ломающих изменений: `pip install -U browser-stealth`.
+При обновлении с 0.7.0: `pip install -U browser-stealth`. В 0.8.0 профили с
+`paste_mode="cdp_paste"` для Selenium должны использовать `"dom"` или `"cdp_insert"` —
+`cdp_paste` завершается `ValueError` до ввода текста.
 
 ---
 
