@@ -152,6 +152,64 @@ class BrowserForgeProvider:
         self.browser = browser.lower()
         self.os = os.lower()
 
+    def _generate_v2(self, seed: int | str, seed_int: int) -> FingerprintProfile | None:
+        """Генерирует профиль через API browserforge >= 2 (``Generator(seed=...)``).
+
+        В browserforge 2.x встроенный генератор использует собственный PRNG
+        ``Rng(seed)``, не зависящий от модуля ``random``. Поэтому для
+        детерминированной генерации seed передаётся напрямую в генератор.
+
+        Args:
+            seed: Исходный сид профиля.
+            seed_int: Нормализованный 32-битный целочисленный сид.
+
+        Returns:
+            Экземпляр FingerprintProfile или None, если установленная версия
+            browserforge не предоставляет новый API (1.x).
+        """
+        try:
+            from browserforge import Generator as _BrowserForgeGenerator
+        except ImportError:
+            return None
+
+        raw_fp: Any = _BrowserForgeGenerator(seed=seed_int).generate(
+            browser=self.browser, os=self.os
+        )
+        nodes: dict[str, Any] = raw_fp.nodes if isinstance(raw_fp.nodes, dict) else {}
+        screen: dict[str, Any] = nodes.get("screen") or {}
+        video: dict[str, Any] = nodes.get("videoCard") or {}
+        headers: dict[str, Any] = raw_fp.headers if isinstance(raw_fp.headers, dict) else {}
+        user_agent = getattr(raw_fp, "user_agent", "") or headers.get("user-agent", "")
+
+        return FingerprintProfile(
+            seed=seed,
+            os=self.os,
+            browser=self.browser,
+            user_agent=str(user_agent),
+            webgl=WebGLFingerprint(
+                vendor=str(video.get("vendor", "Google Inc. (NVIDIA)")),
+                renderer=str(video.get("renderer", "")),
+            ),
+            screen=ScreenFingerprint(
+                width=int(screen.get("width", 1920)),
+                height=int(screen.get("height", 1080)),
+                avail_width=int(screen.get("availWidth", 1920)),
+                avail_height=int(screen.get("availHeight", 1040)),
+                avail_top=int(screen.get("availTop", 0)),
+                avail_left=int(screen.get("availLeft", 0)),
+                device_pixel_ratio=float(screen.get("devicePixelRatio", 1.0)),
+                color_depth=int(screen.get("colorDepth", 24)),
+            ),
+            hardware=HardwareFingerprint(
+                concurrency=int(nodes.get("hardwareConcurrency", 8)),
+                memory_gb=_normalize_memory_gb(nodes.get("deviceMemory", None)),
+            ),
+            audio=AudioFingerprint(),
+            media_devices=[],
+            client_hints=_parse_client_hints_headers(headers),
+            source="browserforge",
+        )
+
     def generate(self, seed: int | str | None = None) -> FingerprintProfile:
         """Генерирует профиль через обученную байесовскую сеть browserforge.
 
@@ -165,6 +223,14 @@ class BrowserForgeProvider:
             Экземпляр FingerprintProfile.
         """
         _ensure_browserforge()
+        seed_int: int | None = None
+        if seed is not None:
+            seed_bytes = str(seed).encode("utf-8")
+            seed_int = int(hashlib.sha256(seed_bytes).hexdigest(), 16) % (2**32)
+            v2_profile = self._generate_v2(seed, seed_int)
+            if v2_profile is not None:
+                return v2_profile
+
         generator_cls = globals().get("FingerprintGenerator")
         if generator_cls is None:
             try:
@@ -181,9 +247,7 @@ class BrowserForgeProvider:
             )
 
         fg = generator_cls(browser=self.browser, os=self.os)
-        if seed is not None:
-            seed_bytes = str(seed).encode("utf-8")
-            seed_int = int(hashlib.sha256(seed_bytes).hexdigest(), 16) % (2**32)
+        if seed_int is not None:
             rng_state = random.getstate()
             try:
                 random.seed(seed_int)

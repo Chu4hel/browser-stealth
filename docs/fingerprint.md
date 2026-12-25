@@ -42,6 +42,8 @@ pip install "browser-stealth[fingerprint]"
 
 Метод `generate()` принимает опциональный `seed` и возвращает `FingerprintProfile` — тот же формат, что у `FingerprintSynthesizer`, поэтому профиль сразу подходит для `to_antidetect_config()`.
 
+Поддерживаются `browserforge` 1.x и 2.x: в 2.x `seed` передаётся напрямую в `Generator(seed=...)` (собственный PRNG библиотеки), в 1.x используется прежний `FingerprintGenerator` с детерминированным seed через модуль `random`.
+
 ---
 
 ## 4. Нативный C++ спуфинг (`fingerprint-chromium` / `chromium_cpp`)

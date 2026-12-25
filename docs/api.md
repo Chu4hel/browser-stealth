@@ -185,7 +185,7 @@
 |---|---|
 | `FingerprintSynthesizer` | Процедурный генератор непротиворечивых аппаратных профилей; импорт из `browser_stealth.fingerprint` |
 | `FingerprintProfile` | Структурированная модель цифровой личности |
-| `BrowserForgeProvider` | Опциональный ML-провайдер; импорт только из `browser_stealth.fingerprint.external`, не из `browser_stealth.fingerprint` |
+| `BrowserForgeProvider` | Опциональный ML-провайдер (`browserforge` 1.x и 2.x); импорт только из `browser_stealth.fingerprint.external`, не из `browser_stealth.fingerprint` |
 | `seed_to_chromium_int` | Преобразование строкового/числового `seed` в положительный `int32` для `--fingerprint` |
 | `build_fingerprint_chromium_args` | Генерация CLI-аргументов запуска для нативной сборки `adryfish/fingerprint-chromium` |
 | `discover_fingerprint_chromium_executable` | Автопоиск бинарника `fingerprint-chromium` в системе, `FINGERPRINT_CHROMIUM_PATH` и стандартных каталогах |

@@ -23,6 +23,9 @@ pip install "browser-stealth[camoufox]"
 pip install "browser-stealth[all]"
 ```
 
+Базовые зависимости фиксируют `chutils>=4.0.0,<4.2.0`: в `chutils` 4.2.0 fallback
+`TLSAsyncClient`/`TLSSession` не передаёт `default_headers` на абсолютные URL.
+
 Текущий релиз — **0.7.0**: ожидание изменения результата действия (`expect.change`),
 снимки инспекции с обрезкой по `selector`/`clip` и серией кадров (`burst`) и
 стабильное чтение URL вкладки при отставшем `TargetInfo`. Обновление с 0.6.0
