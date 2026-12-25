@@ -213,15 +213,16 @@ class ChromiumProcessManager:
         self._preserved_profiles: set[Path] = set()
         self._preserved_browsers: set[int] = set()
         self._launch_tokens: dict[Path, str] = {}
+        self._browser_launch_tokens: dict[int, str] = {}
 
-    def _owns_profile(self, profile_path: Path) -> bool:
+    def _owns_profile(self, profile_path: Path, *, token: str | None = None) -> bool:
         """Проверяет, что профиль всё ещё принадлежит этому запуску менеджера."""
-        token = self._launch_tokens.get(profile_path)
-        if token is None:
+        expected = token if token is not None else self._launch_tokens.get(profile_path)
+        if expected is None:
             return True
         marker = profile_path / _SESSION_OWNER_MARKER
         try:
-            return marker.read_text(encoding="utf-8").strip() == token
+            return marker.read_text(encoding="utf-8").strip() == expected
         except OSError:
             return True
 
@@ -343,6 +344,7 @@ class ChromiumProcessManager:
             self._launch_tokens[p_path] = owner_token
 
             browser = await uc.start(**start_kwargs)
+            self._browser_launch_tokens[id(browser)] = owner_token
 
             for _ in range(15):
                 try:
@@ -408,6 +410,9 @@ class ChromiumProcessManager:
             or (p_path is not None and p_path in self._preserved_profiles)
             or (browser is not None and id(browser) in self._preserved_browsers)
         )
+        browser_token = (
+            self._browser_launch_tokens.get(id(browser)) if browser is not None else None
+        )
         if browser is not None:
             logger.info("Закрытие сеанса Chromium...")
             try:
@@ -450,7 +455,7 @@ class ChromiumProcessManager:
             except Exception as exc:
                 logger.debug("Ошибка при вызове browser.stop(): %s", exc)
             finally:
-                if p_path is not None and self._owns_profile(p_path):
+                if p_path is not None and self._owns_profile(p_path, token=browser_token):
                     if is_profile_locked(p_path):
                         logger.info(
                             "Профиль '%s' занят другим процессом; пропуск пост-санитизации",
@@ -470,6 +475,13 @@ class ChromiumProcessManager:
                     )
                 if browser is not None:
                     self._preserved_browsers.discard(id(browser))
+                    self._browser_launch_tokens.pop(id(browser), None)
+                    if (
+                        p_path is not None
+                        and browser_token is not None
+                        and self._launch_tokens.get(p_path) == browser_token
+                    ):
+                        self._launch_tokens.pop(p_path, None)
                 await asyncio.sleep(0.1)
 
         if proxy_tunnel is not None:
