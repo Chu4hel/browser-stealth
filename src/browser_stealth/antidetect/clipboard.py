@@ -23,16 +23,16 @@ _CLIPBOARD_TOKENS: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictiona
 _CLIPBOARD_FALLBACK_TOKENS: dict[int, str] = {}
 
 
-def _remember_clipboard_token(target: Any, token: str) -> None:
-    """Сохраняет токен доверенной записи в системный буфер для страницы/вкладки."""
+def _remember_single_clipboard_token(target: Any, token: str) -> None:
+    """Сохраняет токен для одного объекта без обхода его контекста."""
     try:
         _CLIPBOARD_TOKENS[target] = token
     except TypeError:
         _CLIPBOARD_FALLBACK_TOKENS[id(target)] = token
 
 
-def _get_clipboard_token(target: Any) -> str | None:
-    """Возвращает токен доверенной записи в системный буфер или None."""
+def _get_single_clipboard_token(target: Any) -> str | None:
+    """Возвращает токен одного объекта без обхода его контекста."""
     try:
         token = _CLIPBOARD_TOKENS.get(target)
     except TypeError:
@@ -40,6 +40,37 @@ def _get_clipboard_token(target: Any) -> str | None:
     if token is None:
         token = _CLIPBOARD_FALLBACK_TOKENS.get(id(target))
     return token
+
+
+def _clipboard_context_of(target: Any) -> Any:
+    """Возвращает общий BrowserContext страницы, если он доступен."""
+    if target is None:
+        return None
+    try:
+        context = getattr(target, "context", None)
+    except Exception:
+        return None
+    if context is None or context is target:
+        return None
+    return context
+
+
+def _remember_clipboard_token(target: Any, token: str) -> None:
+    """Сохраняет токен доверенной записи в системный буфер у страницы и её контекста."""
+    _remember_single_clipboard_token(target, token)
+    context = _clipboard_context_of(target)
+    if context is not None:
+        _remember_single_clipboard_token(context, token)
+
+
+def _get_clipboard_token(target: Any) -> str | None:
+    """Возвращает токен записи в системный буфер, отдавая приоритет общему контексту."""
+    context = _clipboard_context_of(target)
+    if context is not None:
+        token = _get_single_clipboard_token(context)
+        if token is not None:
+            return token
+    return _get_single_clipboard_token(target)
 
 
 async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
@@ -58,8 +89,6 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
 
     success = False
     token = _get_clipboard_token(page_or_tab)
-    if token is None:
-        token = _get_clipboard_token(getattr(page_or_tab, "context", None))
     if token is None:
         token = secrets.token_hex(16)
     hook_js = INSTALL_CLIPBOARD_HOOK_JS.replace("__BS_SYSTEM_COPY_GRANT__", token)
@@ -196,8 +225,6 @@ async def copy_to_system_clipboard(page_or_tab: Any, text: str) -> bool:
         return False
 
     token = _get_clipboard_token(page_or_tab)
-    if token is None:
-        token = _get_clipboard_token(getattr(page_or_tab, "context", None))
     token_js = json.dumps(token) if token else "null"
     script = f"({COPY_TO_SYSTEM_CLIPBOARD_JS})({token_js}, {json.dumps(text, ensure_ascii=False)})"
     try:
@@ -251,7 +278,9 @@ async def enable_system_copy_menu(
         return False
 
     options = json.dumps({"label": label, "isolatedLabel": isolated_label}, ensure_ascii=False)
-    script = f"({ENABLE_SYSTEM_COPY_MENU_JS})({options})"
+    token = _get_clipboard_token(page_or_tab)
+    token_js = json.dumps(token) if token else "null"
+    script = f"({ENABLE_SYSTEM_COPY_MENU_JS})({token_js}, {options})"
     try:
         if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
             res = page_or_tab.evaluate(script)

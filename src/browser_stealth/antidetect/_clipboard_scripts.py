@@ -8,7 +8,6 @@ INSTALL_CLIPBOARD_HOOK_JS = """
     if (!window.__clipboardHookInstalled) {
         window.__clipboardHookInstalled = true;
 
-        let systemCopyAllowed = false;
         const __bsSystemCopyGrant = "__BS_SYSTEM_COPY_GRANT__";
         const nativeClipboard = (() => {
             try {
@@ -20,18 +19,6 @@ INSTALL_CLIPBOARD_HOOK_JS = """
         const nativeWriteText = (nativeClipboard && typeof nativeClipboard.writeText === 'function')
             ? nativeClipboard.writeText.bind(nativeClipboard)
             : null;
-        const nativeExecCommand = (() => {
-            try {
-                if (typeof Document !== 'undefined' && Document.prototype && Document.prototype.execCommand) {
-                    return Document.prototype.execCommand;
-                }
-                if (typeof document !== 'undefined' && document && document.execCommand) {
-                    return document.execCommand;
-                }
-            } catch (err) {}
-            return null;
-        })();
-
         function clearSelectionWithoutClipboard() {
             try {
                 const el = document.activeElement;
@@ -233,12 +220,6 @@ INSTALL_CLIPBOARD_HOOK_JS = """
 
         const copyHandler = (e) => {
             try {
-                if (systemCopyAllowed) {
-                    if (e.stopImmediatePropagation) {
-                        e.stopImmediatePropagation();
-                    }
-                    return;
-                }
                 extractAndSaveCopiedText(e);
                 if (e.preventDefault) {
                     e.preventDefault();
@@ -256,12 +237,6 @@ INSTALL_CLIPBOARD_HOOK_JS = """
 
         const cutHandler = (e) => {
             try {
-                if (systemCopyAllowed) {
-                    if (e.stopImmediatePropagation) {
-                        e.stopImmediatePropagation();
-                    }
-                    return;
-                }
                 extractAndSaveCopiedText(e);
                 if (e.preventDefault) {
                     e.preventDefault();
@@ -292,48 +267,18 @@ INSTALL_CLIPBOARD_HOOK_JS = """
                 return false;
             }
             const value = String(text === null || typeof text === 'undefined' ? '' : text);
-            let ok = false;
-            try {
-                if (nativeWriteText) {
-                    await nativeWriteText(value);
-                    ok = true;
-                }
-            } catch (err) {}
-            if (!ok) {
-                let area = null;
-                try {
-                    if (typeof document !== 'undefined' && document && document.body) {
-                        area = document.createElement('textarea');
-                        area.value = value;
-                        area.setAttribute('readonly', '');
-                        area.style.position = 'fixed';
-                        area.style.top = '-9999px';
-                        area.style.left = '-9999px';
-                        document.body.appendChild(area);
-                        area.focus();
-                        area.select();
-                        if (nativeExecCommand) {
-                            systemCopyAllowed = true;
-                            try {
-                                ok = !!nativeExecCommand.call(document, 'copy');
-                            } finally {
-                                systemCopyAllowed = false;
-                            }
-                        }
-                    }
-                } catch (err) {
-                    systemCopyAllowed = false;
-                } finally {
-                    if (area) {
-                        try {
-                            area.remove();
-                        } catch (err) {}
-                    }
-                }
+            // Копирование выполняется только нативным Clipboard API страницы.
+            // DOM-fallback с textarea не используется: он помещал бы программно
+            // копируемый текст в DOM, доступный обработчикам недоверенной страницы.
+            if (!nativeWriteText) {
+                return false;
             }
-            // Не сохраняем программно скопированный текст в window.__lastCopiedText:
-            // он не должен становиться доступен недоверенному контексту страницы.
-            return ok;
+            try {
+                await nativeWriteText(value);
+                return true;
+            } catch (err) {
+                return false;
+            }
         };
 
         try {
@@ -345,7 +290,10 @@ INSTALL_CLIPBOARD_HOOK_JS = """
             });
         } catch (err) {}
 
-        const enableSystemCopyMenu = (options) => {
+        const enableSystemCopyMenu = (token, options) => {
+            if (token !== __bsSystemCopyGrant) {
+                return false;
+            }
             if (window.__bsSystemCopyMenuInstalled) {
                 return true;
             }
@@ -407,6 +355,9 @@ INSTALL_CLIPBOARD_HOOK_JS = """
                     btn.style.background = 'transparent';
                 });
                 btn.addEventListener('click', (ev) => {
+                    if (!ev || ev.isTrusted !== true) {
+                        return;
+                    }
                     ev.preventDefault();
                     ev.stopPropagation();
                     handler();
@@ -415,6 +366,9 @@ INSTALL_CLIPBOARD_HOOK_JS = """
                 return btn;
             };
             const onContextMenu = (e) => {
+                if (!e || e.isTrusted !== true) {
+                    return;
+                }
                 const text = selectedText();
                 if (!text) {
                     return;
@@ -448,7 +402,7 @@ INSTALL_CLIPBOARD_HOOK_JS = """
         try {
             Object.defineProperty(window, '__bsEnableSystemCopyMenu', {
                 value: enableSystemCopyMenu,
-                configurable: true,
+                configurable: false,
                 enumerable: false,
                 writable: false
             });
@@ -509,10 +463,10 @@ COPY_TO_SYSTEM_CLIPBOARD_JS = """
 
 
 ENABLE_SYSTEM_COPY_MENU_JS = """
-(options) => {
+(token, options) => {
     try {
         if (typeof window !== 'undefined' && typeof window.__bsEnableSystemCopyMenu === 'function') {
-            return !!window.__bsEnableSystemCopyMenu(options || {});
+            return !!window.__bsEnableSystemCopyMenu(token, options || {});
         }
     } catch (err) {}
     return false;
