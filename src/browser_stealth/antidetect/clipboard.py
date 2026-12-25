@@ -84,6 +84,13 @@ def _remember_clipboard_token(target: Any, token: str) -> None:
         _remember_context_token(context, token)
 
 
+def _reserve_context_token(target: Any, token: str) -> None:
+    """Закрепляет общий токен контекста до первого await без выдачи разрешения цели."""
+    context = _clipboard_context_of(target)
+    if context is not None:
+        _remember_context_token(context, token)
+
+
 def _clipboard_token_for_install(target: Any) -> str | None:
     """Возвращает токен для регистрации хука без выдачи разрешения другим страницам."""
     context = _clipboard_context_of(target)
@@ -130,9 +137,10 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
     token = _clipboard_token_for_install(page_or_tab)
     if token is None:
         token = secrets.token_hex(16)
-    # Закрепляем токен до первого await, чтобы параллельная установка на другой
-    # странице того же BrowserContext выбрала тот же общий токен.
-    _remember_clipboard_token(page_or_tab, token)
+    # Закрепляем общий токен контекста до первого await, чтобы параллельная
+    # установка на другой странице того же BrowserContext выбрала тот же токен.
+    # Разрешение самой цели выдаётся только после успешной установки хука.
+    _reserve_context_token(page_or_tab, token)
     hook_js = INSTALL_CLIPBOARD_HOOK_JS.replace("__BS_SYSTEM_COPY_GRANT__", token)
 
     # 1. nodriver (CDP tab with send)
@@ -145,12 +153,16 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
             )
             if inspect.isawaitable(res_send):
                 await res_send
-            _remember_clipboard_token(page_or_tab, token)
+            installed = True
             if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
                 res_eval = page_or_tab.evaluate(hook_js)
                 if inspect.isawaitable(res_eval):
-                    await res_eval
-            return True
+                    res_eval = await res_eval
+                if res_eval is False:
+                    installed = False
+            if installed:
+                _remember_clipboard_token(page_or_tab, token)
+                return True
         except Exception as exc:
             logger.debug("Сбой установки изоляции буфера обмена в nodriver: %s", exc)
 
@@ -160,12 +172,16 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
             res_init = page_or_tab.add_init_script(hook_js)
             if inspect.isawaitable(res_init):
                 await res_init
-            _remember_clipboard_token(page_or_tab, token)
+            installed = True
             if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
                 res_eval = page_or_tab.evaluate(hook_js)
                 if inspect.isawaitable(res_eval):
-                    await res_eval
-            return True
+                    res_eval = await res_eval
+                if res_eval is False:
+                    installed = False
+            if installed:
+                _remember_clipboard_token(page_or_tab, token)
+                return True
         except Exception as exc:
             logger.debug("Сбой установки изоляции буфера обмена в Playwright: %s", exc)
 
@@ -176,10 +192,14 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
                 "Page.addScriptToEvaluateOnNewDocument",
                 {"source": hook_js},
             )
-            _remember_clipboard_token(page_or_tab, token)
+            installed = True
             if hasattr(page_or_tab, "execute_script") and callable(page_or_tab.execute_script):
-                page_or_tab.execute_script(hook_js)
-            return True
+                res_script = page_or_tab.execute_script(hook_js)
+                if res_script is False:
+                    installed = False
+            if installed:
+                _remember_clipboard_token(page_or_tab, token)
+                return True
         except Exception as exc:
             logger.debug("Сбой установки изоляции буфера обмена в Selenium CDP: %s", exc)
 
@@ -188,9 +208,10 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
         try:
             res_eval = page_or_tab.evaluate(hook_js)
             if inspect.isawaitable(res_eval):
-                await res_eval
-            _remember_clipboard_token(page_or_tab, token)
-            success = True
+                res_eval = await res_eval
+            if res_eval is not False:
+                _remember_clipboard_token(page_or_tab, token)
+                success = True
         except Exception as exc:
             logger.debug("Сбой установки изоляции буфера обмена через evaluate: %s", exc)
 

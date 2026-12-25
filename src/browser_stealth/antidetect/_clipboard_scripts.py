@@ -2,6 +2,7 @@
 
 INSTALL_CLIPBOARD_HOOK_JS = """
 (() => {
+    let hookReady = true;
     if (typeof window.__lastCopiedText === 'undefined') {
         window.__lastCopiedText = null;
     }
@@ -44,17 +45,13 @@ INSTALL_CLIPBOARD_HOOK_JS = """
             } catch (err) {}
             return null;
         })();
+        const reflectApply = Reflect.apply;
+        const nativeDefineProperty = Object.defineProperty;
         const addEventListenerSafe = (target, type, listener, options) => {
             if (!target) return;
             try {
                 if (nativeAddEventListener) {
-                    nativeAddEventListener.call(target, type, listener, options);
-                    return;
-                }
-            } catch (err) {}
-            try {
-                if (typeof target.addEventListener === 'function') {
-                    target.addEventListener(type, listener, options);
+                    reflectApply(nativeAddEventListener, target, [type, listener, options]);
                 }
             } catch (err) {}
         };
@@ -62,13 +59,7 @@ INSTALL_CLIPBOARD_HOOK_JS = """
             if (!target) return;
             try {
                 if (nativeRemoveEventListener) {
-                    nativeRemoveEventListener.call(target, type, listener, options);
-                    return;
-                }
-            } catch (err) {}
-            try {
-                if (typeof target.removeEventListener === 'function') {
-                    target.removeEventListener(type, listener, options);
+                    reflectApply(nativeRemoveEventListener, target, [type, listener, options]);
                 }
             } catch (err) {}
         };
@@ -349,13 +340,15 @@ INSTALL_CLIPBOARD_HOOK_JS = """
         };
 
         try {
-            Object.defineProperty(window, '__bsCopyToSystemClipboard', {
+            reflectApply(nativeDefineProperty, window, ['__bsCopyToSystemClipboard', {
                 value: copyToSystemClipboard,
                 configurable: false,
                 enumerable: false,
                 writable: false
-            });
-        } catch (err) {}
+            }]);
+        } catch (err) {
+            hookReady = false;
+        }
 
         const enableSystemCopyMenu = (token, options) => {
             if (token !== __bsSystemCopyGrant) {
@@ -467,15 +460,17 @@ INSTALL_CLIPBOARD_HOOK_JS = """
         };
 
         try {
-            Object.defineProperty(window, '__bsEnableSystemCopyMenu', {
+            reflectApply(nativeDefineProperty, window, ['__bsEnableSystemCopyMenu', {
                 value: enableSystemCopyMenu,
                 configurable: false,
                 enumerable: false,
                 writable: false
-            });
-        } catch (err) {}
+            }]);
+        } catch (err) {
+            hookReady = false;
+        }
     }
-    return true;
+    return hookReady;
 })();
 """
 
@@ -515,7 +510,7 @@ SET_COPIED_CLIPBOARD_JS = """
 COPY_TO_SYSTEM_CLIPBOARD_JS = """
 (async (token, text) => {
     try {
-        if (typeof window !== 'undefined' && typeof window.__bsCopyToSystemClipboard === 'function') {
+        if (token && typeof window !== 'undefined' && typeof window.__bsCopyToSystemClipboard === 'function') {
             return await window.__bsCopyToSystemClipboard(token, text);
         }
         if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText
