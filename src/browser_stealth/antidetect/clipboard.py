@@ -282,13 +282,17 @@ async def copy_to_system_clipboard(page_or_tab: Any, text: str) -> bool:
         text: Текст для копирования в системный буфер.
 
     Returns:
-        True, если копирование выполнено, иначе False.
+        True, если копирование выполнено, иначе False, в том числе если изоляция буфера
+        обмена для цели не установлена.
     """
     if page_or_tab is None:
         return False
 
     token = _get_clipboard_token(page_or_tab)
-    token_js = json.dumps(token) if token else "null"
+    if token is None:
+        logger.debug("Запись в системный буфер отклонена: изоляция буфера обмена не установлена")
+        return False
+    token_js = json.dumps(token)
     script = f"({COPY_TO_SYSTEM_CLIPBOARD_JS})({token_js}, {json.dumps(text, ensure_ascii=False)})"
     try:
         if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
