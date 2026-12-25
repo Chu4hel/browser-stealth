@@ -68,7 +68,7 @@ async def test_get_isolated_clipboard_text() -> None:
 
 
 def test_clipboard_hook_blocks_cut_and_paste_leaks() -> None:
-    assert "addEventListener('cut', cutHandler, true)" in INSTALL_CLIPBOARD_HOOK_JS
+    assert "addEventListenerSafe(document, 'cut', cutHandler, true)" in INSTALL_CLIPBOARD_HOOK_JS
     assert "command === 'cut'" in INSTALL_CLIPBOARD_HOOK_JS
     assert "command === 'paste'" in INSTALL_CLIPBOARD_HOOK_JS
     assert "clearSelectionWithoutClipboard" in INSTALL_CLIPBOARD_HOOK_JS
@@ -147,7 +147,10 @@ async def test_copy_to_system_clipboard_fallback_execute_script() -> None:
 
 def test_system_copy_menu_installed_in_hook() -> None:
     assert "__bsEnableSystemCopyMenu" in INSTALL_CLIPBOARD_HOOK_JS
-    assert "addEventListener('contextmenu', onContextMenu, true)" in INSTALL_CLIPBOARD_HOOK_JS
+    assert (
+        "addEventListenerSafe(document, 'contextmenu', onContextMenu, true)"
+        in INSTALL_CLIPBOARD_HOOK_JS
+    )
     assert "Копировать в системный буфер" in INSTALL_CLIPBOARD_HOOK_JS
     assert "data-bs-context-menu" in INSTALL_CLIPBOARD_HOOK_JS
     assert "__bsEnableSystemCopyMenu" in ENABLE_SYSTEM_COPY_MENU_JS
