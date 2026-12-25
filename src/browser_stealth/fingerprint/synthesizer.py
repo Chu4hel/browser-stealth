@@ -110,7 +110,7 @@ class FingerprintSynthesizer:
     def is_fpgen_available() -> bool:
         """Проверяет, установлена ли библиотека fpgen.
 
-        Для режима 'fpgen' также требуется скачанная модель (``python -m fpgen``).
+        Для режима 'fpgen' также требуется скачанная модель (``python -m fpgen fetch``).
 
         Returns:
             True, если библиотека найдена и доступна для импорта, иначе False.
