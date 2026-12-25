@@ -459,19 +459,23 @@ _JS_CORE_PART = """(function() {{
             }}
 
             if (!isMinimal) {{
-                const subContexts = [];
-                if (subWin.WebGLRenderingContext) subContexts.push(subWin.WebGLRenderingContext);
-                if (subWin.WebGL2RenderingContext) subContexts.push(subWin.WebGL2RenderingContext);
-                for (const ctx of subContexts) {{
-                    try {{
-                        const origGetParam = ctx.prototype.getParameter;
-                        const patchedGetParam = function getParameter(parameter) {{
-                            if (parameter === 37445) return {vendor_js};
-                            if (parameter === 37446) return {renderer_js};
-                            return origGetParam.apply(this, arguments);
-                        }};
-                        ctx.prototype.getParameter = makeNative(patchedGetParam, 'getParameter');
-                    }} catch (e) {{}}
+                const subWebGlVendor = {vendor_js};
+                const subWebGlRenderer = {renderer_js};
+                if (subWebGlVendor !== null || subWebGlRenderer !== null) {{
+                    const subContexts = [];
+                    if (subWin.WebGLRenderingContext) subContexts.push(subWin.WebGLRenderingContext);
+                    if (subWin.WebGL2RenderingContext) subContexts.push(subWin.WebGL2RenderingContext);
+                    for (const ctx of subContexts) {{
+                        try {{
+                            const origGetParam = ctx.prototype.getParameter;
+                            const patchedGetParam = function getParameter(parameter) {{
+                                if (parameter === 37445 && subWebGlVendor !== null) return subWebGlVendor;
+                                if (parameter === 37446 && subWebGlRenderer !== null) return subWebGlRenderer;
+                                return origGetParam.apply(this, arguments);
+                            }};
+                            ctx.prototype.getParameter = makeNative(patchedGetParam, 'getParameter');
+                        }} catch (e) {{}}
+                    }}
                 }}
             }}
         }} catch (err) {{}}
