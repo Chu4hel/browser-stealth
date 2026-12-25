@@ -72,6 +72,18 @@ def _copy_session_entries(source_root: Path, target_root: Path, entries: list[Pa
             shutil.copy2(source, target)
 
 
+def _session_entry_files(root: Path, entries: list[Path]) -> list[Path]:
+    """Возвращает относительные пути файлов перечисленных сессионных артефактов."""
+    files: list[Path] = []
+    for rel in entries:
+        source = root / rel
+        if source.is_dir():
+            files.extend(item.relative_to(root) for item in source.rglob("*") if item.is_file())
+        elif source.is_file():
+            files.append(rel)
+    return files
+
+
 def _backup_preserved_sessions(profile_path: Path) -> None:
     """Атомарно сохраняет резервную копию сессии, не теряя прежнюю при ошибке."""
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
@@ -102,7 +114,12 @@ def _backup_preserved_sessions(profile_path: Path) -> None:
 
 
 def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
-    """Восстанавливает сессию из резервной копии, если рабочих файлов нет."""
+    """Восстанавливает сессию из резервной копии, если рабочих файлов нет.
+
+    Raises:
+        OSError: Если скопировать сессию не удалось; частично восстановленные файлы
+            удаляются, ошибка передаётся вызывающему коду.
+    """
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
     if not backup_dir.is_dir() or _session_entries(profile_path):
         return
@@ -116,11 +133,17 @@ def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
         _copy_session_entries(backup_dir, temp_dir, entries)
         _copy_session_entries(temp_dir, profile_path, entries)
     except OSError as exc:
+        for rel in _session_entry_files(temp_dir, entries):
+            try:
+                (profile_path / rel).unlink(missing_ok=True)
+            except OSError:
+                pass
         logger.warning(
             "Не удалось восстановить сессию профиля '%s' из резервной копии: %s",
             profile_path,
             exc,
         )
+        raise
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
@@ -261,7 +284,15 @@ class ChromiumProcessManager:
                 "повторный запуск запрещён"
             )
         if preserve_session_tabs:
-            _restore_preserved_sessions_if_needed(p_path)
+            try:
+                _restore_preserved_sessions_if_needed(p_path)
+            except OSError:
+                if proxy_tunnel is not None:
+                    try:
+                        await proxy_tunnel.stop()
+                    except Exception:
+                        pass
+                raise
         _sanitize_profile_state(p_path, preserve_session_tabs=preserve_session_tabs)
 
         logger.info(

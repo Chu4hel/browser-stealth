@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-from unittest.mock import AsyncMock, MagicMock
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -19,6 +20,8 @@ from browser_stealth.antidetect.clipboard import (
     get_isolated_clipboard_text,
     set_isolated_clipboard_text,
 )
+from browser_stealth.launchers import _chromium_manager as cm_mod
+from browser_stealth.launchers._chromium_manager import ChromiumProcessManager
 
 
 def _run_hook_in_node(prelude: str = "") -> dict[str, bool]:
@@ -143,3 +146,59 @@ async def test_selenium_isolated_clipboard_scripts_wrap_in_return() -> None:
     driver.execute_script = MagicMock(return_value="секрет")
     assert await get_isolated_clipboard_text(driver) == "секрет"
     assert driver.execute_script.call_args.args[0].startswith("return ")
+
+
+def test_session_restore_failure_rolls_back_partial_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Сбой восстановления сессии удаляет частично записанные файлы."""
+    profile_dir = tmp_path / "prof_restore_rollback"
+    backup_sessions = profile_dir / ".browser_stealth_preserved_sessions" / "Default" / "Sessions"
+    backup_sessions.mkdir(parents=True)
+    (backup_sessions / "Session_1").write_text("s1", encoding="utf-8")
+    (backup_sessions / "Tabs_1").write_text("t1", encoding="utf-8")
+
+    original_copy = cm_mod._copy_session_entries
+
+    def failing_copy(source_root: Path, target_root: Path, entries: list[Path]) -> None:
+        if target_root == profile_dir:
+            partial = profile_dir / "Default" / "Sessions" / "Session_1"
+            partial.parent.mkdir(parents=True, exist_ok=True)
+            partial.write_text("partial", encoding="utf-8")
+            raise OSError("disk full")
+        original_copy(source_root, target_root, entries)
+
+    monkeypatch.setattr(cm_mod, "_copy_session_entries", failing_copy)
+
+    with pytest.raises(OSError, match="disk full"):
+        cm_mod._restore_preserved_sessions_if_needed(profile_dir)
+
+    assert not (profile_dir / "Default" / "Sessions" / "Session_1").exists()
+    assert not (profile_dir / ".browser_stealth_preserved_sessions.restore").exists()
+
+
+@pytest.mark.asyncio
+async def test_launch_stops_when_session_restore_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ошибка восстановления сессии прерывает launch до старта браузера."""
+    profile_dir = tmp_path / "prof_restore_launch"
+    profile_dir.mkdir()
+    mgr = ChromiumProcessManager()
+
+    def failing_restore(path: Path) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(cm_mod, "_restore_preserved_sessions_if_needed", failing_restore)
+    with (
+        patch("nodriver.start", new=AsyncMock()) as start,
+        patch("browser_stealth.launchers.nodriver.ensure_local_no_proxy"),
+    ):
+        with pytest.raises(OSError, match="disk full"):
+            await mgr.launch(
+                profile_path=profile_dir,
+                headless=True,
+                preserve_session_tabs=True,
+                browser_executable_path=Path("chrome"),
+            )
+    start.assert_not_called()
