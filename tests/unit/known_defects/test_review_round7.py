@@ -202,3 +202,30 @@ async def test_launch_stops_when_session_restore_fails(
                 browser_executable_path=Path("chrome"),
             )
     start.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_launch_marker_write_failure_prevents_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ошибка записи маркера владельца прерывает launch до старта браузера."""
+    profile_dir = tmp_path / "prof_marker_fail"
+    profile_dir.mkdir()
+    mgr = ChromiumProcessManager()
+
+    def failing_atomic_write(*args: object, **kwargs: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(cm_mod, "atomic_write", failing_atomic_write)
+    with (
+        patch("nodriver.start", new=AsyncMock()) as start,
+        patch("browser_stealth.launchers.nodriver.ensure_local_no_proxy"),
+    ):
+        with pytest.raises(OSError, match="disk full"):
+            await mgr.launch(
+                profile_path=profile_dir,
+                headless=True,
+                browser_executable_path=Path("chrome"),
+            )
+    start.assert_not_called()
+    assert profile_dir.resolve() not in mgr._launch_tokens
