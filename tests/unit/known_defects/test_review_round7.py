@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -324,3 +326,52 @@ async def test_late_stop_of_previous_browser_skips_successor_profile(
 
     assert (sessions / "Session_1").read_text(encoding="utf-8") == "successor"
     assert not (profile_dir / ".browser_stealth_preserved_sessions").exists()
+
+
+def _extract_grant(script: str) -> str:
+    match = re.search(r'__bsSystemCopyGrant = "([^"]+)"', script)
+    assert match is not None
+    return match.group(1)
+
+
+@pytest.mark.asyncio
+async def test_clipboard_concurrent_apply_without_context_uses_single_token() -> None:
+    """Параллельная установка на цель без .context выбирает один токен."""
+    context = MagicMock()
+    del context.send
+    del context.context
+
+    async def slow_init(script: str) -> None:
+        await asyncio.sleep(0)
+
+    context.add_init_script = AsyncMock(side_effect=slow_init)
+    context.evaluate = AsyncMock(return_value=True)
+
+    results = await asyncio.gather(
+        apply_clipboard_isolation(context),
+        apply_clipboard_isolation(context),
+    )
+
+    assert list(results) == [True, True]
+    grants = [_extract_grant(call.args[0]) for call in context.add_init_script.await_args_list]
+    assert len(grants) == 2
+    assert grants[0] == grants[1]
+
+
+@pytest.mark.asyncio
+async def test_clipboard_failed_install_clears_pending_token() -> None:
+    """Неудачная установка очищает ожидающий токен, следующий вызов выбирает новый."""
+    context = MagicMock()
+    del context.send
+    del context.context
+    context.add_init_script = AsyncMock()
+    context.evaluate = AsyncMock(return_value=False)
+
+    assert await apply_clipboard_isolation(context) is False
+    first_token = _extract_grant(context.add_init_script.await_args.args[0])
+
+    context.evaluate = AsyncMock(return_value=True)
+    assert await apply_clipboard_isolation(context) is True
+    second_token = _extract_grant(context.add_init_script.await_args.args[0])
+
+    assert first_token != second_token
