@@ -21,10 +21,12 @@ logger = get_logger(__name__)
 
 _CLIPBOARD_TOKENS: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
 _CLIPBOARD_FALLBACK_TOKENS: dict[int, str] = {}
+_CLIPBOARD_CONTEXT_TOKENS: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
+_CLIPBOARD_CONTEXT_FALLBACK_TOKENS: dict[int, str] = {}
 
 
 def _remember_single_clipboard_token(target: Any, token: str) -> None:
-    """Сохраняет токен для одного объекта без обхода его контекста."""
+    """Сохраняет разрешённый токен для одного объекта."""
     try:
         _CLIPBOARD_TOKENS[target] = token
     except TypeError:
@@ -32,13 +34,32 @@ def _remember_single_clipboard_token(target: Any, token: str) -> None:
 
 
 def _get_single_clipboard_token(target: Any) -> str | None:
-    """Возвращает токен одного объекта без обхода его контекста."""
+    """Возвращает разрешённый токен одного объекта."""
     try:
         token = _CLIPBOARD_TOKENS.get(target)
     except TypeError:
         token = None
     if token is None:
         token = _CLIPBOARD_FALLBACK_TOKENS.get(id(target))
+    return token
+
+
+def _remember_context_token(context: Any, token: str) -> None:
+    """Запоминает общий для регистраций контекста токен без выдачи разрешения."""
+    try:
+        _CLIPBOARD_CONTEXT_TOKENS[context] = token
+    except TypeError:
+        _CLIPBOARD_CONTEXT_FALLBACK_TOKENS[id(context)] = token
+
+
+def _get_context_token(context: Any) -> str | None:
+    """Возвращает общий для регистраций контекста токен."""
+    try:
+        token = _CLIPBOARD_CONTEXT_TOKENS.get(context)
+    except TypeError:
+        token = None
+    if token is None:
+        token = _CLIPBOARD_CONTEXT_FALLBACK_TOKENS.get(id(context))
     return token
 
 
@@ -56,21 +77,39 @@ def _clipboard_context_of(target: Any) -> Any:
 
 
 def _remember_clipboard_token(target: Any, token: str) -> None:
-    """Сохраняет токен доверенной записи в системный буфер у страницы и её контекста."""
+    """Выдаёт разрешение цели и запоминает общий токен её контекста для регистраций."""
     _remember_single_clipboard_token(target, token)
     context = _clipboard_context_of(target)
     if context is not None:
-        _remember_single_clipboard_token(context, token)
+        _remember_context_token(context, token)
+
+
+def _clipboard_token_for_install(target: Any) -> str | None:
+    """Возвращает токен для регистрации хука без выдачи разрешения другим страницам."""
+    context = _clipboard_context_of(target)
+    candidates: list[Any] = []
+    if context is not None:
+        candidates.append(context)
+    candidates.append(target)
+    for candidate in candidates:
+        token = _get_single_clipboard_token(candidate)
+        if token is not None:
+            return token
+        token = _get_context_token(candidate)
+        if token is not None:
+            return token
+    return None
 
 
 def _get_clipboard_token(target: Any) -> str | None:
-    """Возвращает токен записи в системный буфер, отдавая приоритет общему контексту."""
+    """Возвращает разрешённый токен записи для цели или её контекста."""
+    token = _get_single_clipboard_token(target)
+    if token is not None:
+        return token
     context = _clipboard_context_of(target)
     if context is not None:
         token = _get_single_clipboard_token(context)
-        if token is not None:
-            return token
-    return _get_single_clipboard_token(target)
+    return token
 
 
 async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
@@ -88,9 +127,12 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
         return False
 
     success = False
-    token = _get_clipboard_token(page_or_tab)
+    token = _clipboard_token_for_install(page_or_tab)
     if token is None:
         token = secrets.token_hex(16)
+    # Закрепляем токен до первого await, чтобы параллельная установка на другой
+    # странице того же BrowserContext выбрала тот же общий токен.
+    _remember_clipboard_token(page_or_tab, token)
     hook_js = INSTALL_CLIPBOARD_HOOK_JS.replace("__BS_SYSTEM_COPY_GRANT__", token)
 
     # 1. nodriver (CDP tab with send)

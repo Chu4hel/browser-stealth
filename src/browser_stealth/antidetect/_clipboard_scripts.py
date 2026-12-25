@@ -8,6 +8,71 @@ INSTALL_CLIPBOARD_HOOK_JS = """
     if (!window.__clipboardHookInstalled) {
         window.__clipboardHookInstalled = true;
 
+        const nativeAddEventListener = (() => {
+            try {
+                if (typeof EventTarget !== 'undefined' && EventTarget.prototype && EventTarget.prototype.addEventListener) {
+                    return EventTarget.prototype.addEventListener;
+                }
+            } catch (err) {}
+            try {
+                if (typeof document !== 'undefined' && document && document.addEventListener) {
+                    return document.addEventListener;
+                }
+            } catch (err) {}
+            try {
+                if (typeof window !== 'undefined' && window && window.addEventListener) {
+                    return window.addEventListener;
+                }
+            } catch (err) {}
+            return null;
+        })();
+        const nativeRemoveEventListener = (() => {
+            try {
+                if (typeof EventTarget !== 'undefined' && EventTarget.prototype && EventTarget.prototype.removeEventListener) {
+                    return EventTarget.prototype.removeEventListener;
+                }
+            } catch (err) {}
+            try {
+                if (typeof document !== 'undefined' && document && document.removeEventListener) {
+                    return document.removeEventListener;
+                }
+            } catch (err) {}
+            try {
+                if (typeof window !== 'undefined' && window && window.removeEventListener) {
+                    return window.removeEventListener;
+                }
+            } catch (err) {}
+            return null;
+        })();
+        const addEventListenerSafe = (target, type, listener, options) => {
+            if (!target) return;
+            try {
+                if (nativeAddEventListener) {
+                    nativeAddEventListener.call(target, type, listener, options);
+                    return;
+                }
+            } catch (err) {}
+            try {
+                if (typeof target.addEventListener === 'function') {
+                    target.addEventListener(type, listener, options);
+                }
+            } catch (err) {}
+        };
+        const removeEventListenerSafe = (target, type, listener, options) => {
+            if (!target) return;
+            try {
+                if (nativeRemoveEventListener) {
+                    nativeRemoveEventListener.call(target, type, listener, options);
+                    return;
+                }
+            } catch (err) {}
+            try {
+                if (typeof target.removeEventListener === 'function') {
+                    target.removeEventListener(type, listener, options);
+                }
+            } catch (err) {}
+        };
+
         const __bsSystemCopyGrant = "__BS_SYSTEM_COPY_GRANT__";
         const nativeClipboard = (() => {
             try {
@@ -253,20 +318,22 @@ INSTALL_CLIPBOARD_HOOK_JS = """
             } catch (err) {}
         };
 
-        if (typeof document !== 'undefined' && document.addEventListener) {
-            document.addEventListener('copy', copyHandler, true);
-            document.addEventListener('cut', cutHandler, true);
+        if (typeof document !== 'undefined' && document) {
+            addEventListenerSafe(document, 'copy', copyHandler, true);
+            addEventListenerSafe(document, 'cut', cutHandler, true);
         }
-        if (typeof window !== 'undefined' && window.addEventListener) {
-            window.addEventListener('copy', copyHandler, true);
-            window.addEventListener('cut', cutHandler, true);
+        if (typeof window !== 'undefined' && window) {
+            addEventListenerSafe(window, 'copy', copyHandler, true);
+            addEventListenerSafe(window, 'cut', cutHandler, true);
         }
 
         const copyToSystemClipboard = async (token, text) => {
             if (token !== __bsSystemCopyGrant) {
                 return false;
             }
-            const value = String(text === null || typeof text === 'undefined' ? '' : text);
+            const value = (text === null || typeof text === 'undefined')
+                ? ''
+                : (typeof text === 'string' ? text : ('' + text));
             // Копирование выполняется только нативным Clipboard API страницы.
             // DOM-fallback с textarea не используется: он помещал бы программно
             // копируемый текст в DOM, доступный обработчикам недоверенной страницы.
@@ -312,10 +379,10 @@ INSTALL_CLIPBOARD_HOOK_JS = """
                     host.parentNode.removeChild(host);
                 }
                 host = null;
-                document.removeEventListener('mousedown', onOutside, true);
-                document.removeEventListener('keydown', onKey, true);
-                window.removeEventListener('scroll', closeMenu, true);
-                window.removeEventListener('resize', closeMenu, true);
+                removeEventListenerSafe(document, 'mousedown', onOutside, true);
+                removeEventListenerSafe(document, 'keydown', onKey, true);
+                removeEventListenerSafe(window, 'scroll', closeMenu, true);
+                removeEventListenerSafe(window, 'resize', closeMenu, true);
             };
             const onOutside = (e) => {
                 if (host && !host.contains(e.target)) {
@@ -348,13 +415,13 @@ INSTALL_CLIPBOARD_HOOK_JS = """
                 btn.type = 'button';
                 btn.textContent = text;
                 btn.style.cssText = 'display:block;width:100%;padding:8px 14px;border:0;background:transparent;color:#1f1f1f;font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:left;cursor:pointer;white-space:nowrap;';
-                btn.addEventListener('mouseenter', () => {
+                addEventListenerSafe(btn, 'mouseenter', () => {
                     btn.style.background = '#e9e9e9';
                 });
-                btn.addEventListener('mouseleave', () => {
+                addEventListenerSafe(btn, 'mouseleave', () => {
                     btn.style.background = 'transparent';
                 });
-                btn.addEventListener('click', (ev) => {
+                addEventListenerSafe(btn, 'click', (ev) => {
                     if (!ev || ev.isTrusted !== true) {
                         return;
                     }
@@ -390,12 +457,12 @@ INSTALL_CLIPBOARD_HOOK_JS = """
                 const y = Math.min(e.clientY, Math.max(0, window.innerHeight - rect.height - 4));
                 host.style.left = x + 'px';
                 host.style.top = y + 'px';
-                document.addEventListener('mousedown', onOutside, true);
-                document.addEventListener('keydown', onKey, true);
-                window.addEventListener('scroll', closeMenu, true);
-                window.addEventListener('resize', closeMenu, true);
+                addEventListenerSafe(document, 'mousedown', onOutside, true);
+                addEventListenerSafe(document, 'keydown', onKey, true);
+                addEventListenerSafe(window, 'scroll', closeMenu, true);
+                addEventListenerSafe(window, 'resize', closeMenu, true);
             };
-            document.addEventListener('contextmenu', onContextMenu, true);
+            addEventListenerSafe(document, 'contextmenu', onContextMenu, true);
             return true;
         };
 
