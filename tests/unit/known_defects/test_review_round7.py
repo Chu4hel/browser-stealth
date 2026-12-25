@@ -375,3 +375,38 @@ async def test_clipboard_failed_install_clears_pending_token() -> None:
     second_token = _extract_grant(context.add_init_script.await_args.args[0])
 
     assert first_token != second_token
+
+
+def test_failed_backup_removal_marks_snapshot_invalid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Сбой удаления снимка сессии помечает его недействительным и блокирует восстановление."""
+    profile_dir = tmp_path / "prof_backup_invalid"
+    backup_sessions = profile_dir / ".browser_stealth_preserved_sessions" / "Default" / "Sessions"
+    backup_sessions.mkdir(parents=True)
+    (backup_sessions / "Session_1").write_text("old", encoding="utf-8")
+    backup_dir = profile_dir / ".browser_stealth_preserved_sessions"
+
+    original_rmtree = cm_mod.shutil.rmtree
+
+    def failing_rmtree(path: object, *args: object, **kwargs: object) -> None:
+        if Path(path) == backup_dir:
+            raise OSError("locked")
+        original_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(cm_mod.shutil, "rmtree", failing_rmtree)
+    cm_mod._remove_preserved_sessions_backup(profile_dir)
+
+    assert (profile_dir / ".browser_stealth_preserved_sessions.invalid").exists()
+
+    cm_mod._restore_preserved_sessions_if_needed(profile_dir)
+    assert not (profile_dir / "Default" / "Sessions" / "Session_1").exists()
+
+    sessions_dir = profile_dir / "Default" / "Sessions"
+    sessions_dir.mkdir(parents=True, exist_ok=True)
+    (sessions_dir / "Session_1").write_text("new", encoding="utf-8")
+    cm_mod._backup_preserved_sessions(profile_dir)
+
+    assert not (profile_dir / ".browser_stealth_preserved_sessions.invalid").exists()
+    new_backup = backup_dir / "Default" / "Sessions" / "Session_1"
+    assert new_backup.read_text(encoding="utf-8") == "new"

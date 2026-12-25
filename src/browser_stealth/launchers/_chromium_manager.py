@@ -24,6 +24,7 @@ from browser_stealth.profiles.hygiene import (
 logger = setup_logger(__name__)
 
 _PRESERVED_SESSIONS_BACKUP_DIR = ".browser_stealth_preserved_sessions"
+_PRESERVED_SESSIONS_BACKUP_INVALID = f"{_PRESERVED_SESSIONS_BACKUP_DIR}.invalid"
 _SESSION_OWNER_MARKER = ".browser_stealth_session_owner"
 _SESSION_FILE_PATTERNS = (
     "Session_*",
@@ -77,6 +78,18 @@ def _session_entry_files(root: Path, entries: list[Path]) -> list[Path]:
         elif source.is_file():
             files.append(rel)
     return files
+
+
+def _mark_backup_invalid(profile_path: Path) -> None:
+    """Помечает оставшийся снимок сессии недействительным для восстановления."""
+    try:
+        atomic_write(profile_path / _PRESERVED_SESSIONS_BACKUP_INVALID, content="1")
+    except OSError as exc:
+        logger.warning(
+            "Не удалось пометить резервную копию сессии профиля '%s' недействительной: %s",
+            profile_path,
+            exc,
+        )
 
 
 def _recover_previous_backup(profile_path: Path) -> None:
@@ -136,6 +149,10 @@ def _backup_preserved_sessions(profile_path: Path) -> None:
             raise
         if moved_old:
             shutil.rmtree(old_dir, ignore_errors=True)
+        try:
+            (profile_path / _PRESERVED_SESSIONS_BACKUP_INVALID).unlink(missing_ok=True)
+        except OSError:
+            pass
     except OSError as exc:
         logger.warning(
             "Не удалось заменить резервную копию сессии профиля '%s': %s", profile_path, exc
@@ -152,6 +169,12 @@ def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
     """
     _recover_previous_backup(profile_path)
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
+    if (profile_path / _PRESERVED_SESSIONS_BACKUP_INVALID).exists():
+        logger.warning(
+            "Резервная копия сессии профиля '%s' помечена недействительной; восстановление пропущено",
+            profile_path,
+        )
+        return
     if not backup_dir.is_dir() or _session_entries(profile_path):
         return
     entries = _session_entries(backup_dir)
@@ -190,6 +213,7 @@ def _remove_preserved_sessions_backup(profile_path: Path) -> None:
             logger.warning(
                 "Не удалось удалить резервную копию сессии профиля '%s': %s", profile_path, exc
             )
+            _mark_backup_invalid(profile_path)
 
 
 def _sanitize_profile_state(profile_path: Path, *, preserve_session_tabs: bool) -> None:
