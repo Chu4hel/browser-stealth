@@ -324,7 +324,19 @@ def _cdp_buttons_mask(button: str) -> int:
 
 _ASYNC_BACKENDS: tuple[MouseBackend, ...] = (PlaywrightMouse(),)
 _NODRIVER_BACKENDS: weakref.WeakKeyDictionary[Any, NodriverMouse] = weakref.WeakKeyDictionary()
-_NODRIVER_FALLBACK_BACKENDS: dict[int, NodriverMouse] = {}
+_NODRIVER_FALLBACK_BACKENDS: dict[int, tuple[weakref.ReferenceType[Any], NodriverMouse]] = {}
+
+
+def _drop_nodriver_fallback_backend(key: int, page_ref: weakref.ReferenceType[Any]) -> None:
+    """Удаляет резервную запись бэкенда при освобождении вкладки.
+
+    Args:
+        key: Идентификатор ``id(page)``.
+        page_ref: Слабая ссылка, под которую была создана запись.
+    """
+    entry = _NODRIVER_FALLBACK_BACKENDS.get(key)
+    if entry is not None and entry[0] is page_ref:
+        _NODRIVER_FALLBACK_BACKENDS.pop(key, None)
 
 
 def _nodriver_backend_for(page: Any) -> NodriverMouse:
@@ -346,11 +358,26 @@ def _nodriver_backend_for(page: Any) -> NodriverMouse:
             _NODRIVER_BACKENDS[page] = backend
         return backend
     except TypeError:
-        backend = _NODRIVER_FALLBACK_BACKENDS.get(id(page))
-        if backend is None:
-            backend = NodriverMouse()
-            _NODRIVER_FALLBACK_BACKENDS[id(page)] = backend
+        pass
+
+    key = id(page)
+    entry = _NODRIVER_FALLBACK_BACKENDS.get(key)
+    if entry is not None:
+        page_ref, backend = entry
+        if page_ref() is page:
+            return backend
+        _NODRIVER_FALLBACK_BACKENDS.pop(key, None)
+
+    backend = NodriverMouse()
+    try:
+        page_ref = weakref.ref(page)
+    except TypeError:
+        # Без weakref нельзя проверить identity при повторном id(page):
+        # не кэшируем бэкенд, чтобы не переиспользовать его для другой вкладки.
         return backend
+    weakref.finalize(page, _drop_nodriver_fallback_backend, key, page_ref)
+    _NODRIVER_FALLBACK_BACKENDS[key] = (page_ref, backend)
+    return backend
 
 
 def is_nodriver_page(page: Any) -> bool:
