@@ -274,3 +274,53 @@ def test_restore_recovers_previous_backup_after_interrupted_rename(tmp_path: Pat
 
     restored = profile_dir / "Default" / "Sessions" / "Session_1"
     assert restored.read_text(encoding="utf-8") == "old"
+
+
+def _make_browser() -> MagicMock:
+    tab = MagicMock()
+    tab.close = AsyncMock()
+    browser = MagicMock()
+    browser.tabs = [tab]
+    browser.update_targets = AsyncMock()
+    browser.aclose = AsyncMock()
+    browser.stop = MagicMock()
+    browser._process = None
+    return browser
+
+
+@pytest.mark.asyncio
+async def test_late_stop_of_previous_browser_skips_successor_profile(
+    tmp_path: Path,
+) -> None:
+    """Запоздалый stop предыдущего браузера не сохраняет сессию профиля преемника."""
+    profile_dir = tmp_path / "prof_successor_owner"
+    profile_dir.mkdir()
+    mgr = ChromiumProcessManager()
+    browser_a = _make_browser()
+    browser_b = _make_browser()
+
+    with (
+        patch("nodriver.start", new=AsyncMock(side_effect=[browser_a, browser_b])),
+        patch("browser_stealth.launchers.nodriver.ensure_local_no_proxy"),
+    ):
+        await mgr.launch(
+            profile_path=profile_dir,
+            headless=True,
+            preserve_session_tabs=True,
+            browser_executable_path=Path("chrome"),
+        )
+        await mgr.launch(
+            profile_path=profile_dir,
+            headless=True,
+            preserve_session_tabs=False,
+            browser_executable_path=Path("chrome"),
+        )
+
+    sessions = profile_dir / "Default" / "Sessions"
+    sessions.mkdir(parents=True, exist_ok=True)
+    (sessions / "Session_1").write_text("successor", encoding="utf-8")
+
+    await mgr.stop(browser=browser_a, profile_path=profile_dir)
+
+    assert (sessions / "Session_1").read_text(encoding="utf-8") == "successor"
+    assert not (profile_dir / ".browser_stealth_preserved_sessions").exists()
