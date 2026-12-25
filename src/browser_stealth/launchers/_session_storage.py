@@ -7,6 +7,7 @@ from pathlib import Path
 
 from browser_stealth.fs import ensure_dir
 from browser_stealth.logging import get_logger
+from browser_stealth.profiles.hygiene import sanitize_profile, sanitize_profile_crash_state
 
 logger = get_logger(__name__)
 
@@ -76,3 +77,31 @@ def _clear_profile_session_entries(profile_path: Path) -> None:
         except OSError as exc:
             logger.warning("Не удалось удалить частично восстановленный файл '%s': %s", target, exc)
             raise
+
+
+def _remove_restore_marker(profile_path: Path, restore_marker: Path) -> None:
+    """Снимает признак незавершённого восстановления сессии профиля."""
+    if not restore_marker.exists():
+        return
+    try:
+        restore_marker.unlink()
+    except OSError as exc:
+        logger.warning(
+            "Не удалось снять признак незавершённого восстановления сессии профиля '%s': %s",
+            profile_path,
+            exc,
+        )
+        raise
+
+
+def _sanitize_profile_state(profile_path: Path, *, preserve_session_tabs: bool) -> None:
+    """Сбрасывает флаги краша профиля с сохранением или очисткой сессионных вкладок."""
+    if preserve_session_tabs:
+        sanitize_profile(
+            profile_path,
+            reset_crash_flags=True,
+            clear_sessions=False,
+            restore_on_startup=1,
+        )
+        return
+    sanitize_profile_crash_state(profile_path)

@@ -23,14 +23,12 @@ from browser_stealth.launchers._nodriver_tabs import close_tab
 from browser_stealth.launchers._session_storage import (
     _clear_profile_session_entries,
     _copy_session_entries,
+    _remove_restore_marker,
+    _sanitize_profile_state,
     _session_entries,
 )
 from browser_stealth.logging import get_logger as setup_logger
-from browser_stealth.profiles.hygiene import (
-    is_profile_locked,
-    sanitize_profile,
-    sanitize_profile_crash_state,
-)
+from browser_stealth.profiles.hygiene import is_profile_locked
 
 logger = setup_logger(__name__)
 
@@ -155,21 +153,6 @@ def _recover_previous_backup(profile_path: Path) -> None:
                 exc,
             )
             raise
-
-
-def _remove_restore_marker(profile_path: Path, restore_marker: Path) -> None:
-    """Снимает признак незавершённого восстановления сессии профиля."""
-    if not restore_marker.exists():
-        return
-    try:
-        restore_marker.unlink()
-    except OSError as exc:
-        logger.warning(
-            "Не удалось снять признак незавершённого восстановления сессии профиля '%s': %s",
-            profile_path,
-            exc,
-        )
-        raise
 
 
 def _backup_preserved_sessions(profile_path: Path) -> None:
@@ -301,19 +284,6 @@ def _remove_preserved_sessions_backup(profile_path: Path) -> None:
     _remove_snapshot(backup_dir)
     _remove_snapshot(old_dir)
     _remove_restore_marker(profile_path, profile_path / _RESTORE_IN_PROGRESS_MARKER)
-
-
-def _sanitize_profile_state(profile_path: Path, *, preserve_session_tabs: bool) -> None:
-    """Сбрасывает флаги краша профиля с сохранением или очисткой сессионных вкладок."""
-    if preserve_session_tabs:
-        sanitize_profile(
-            profile_path,
-            reset_crash_flags=True,
-            clear_sessions=False,
-            restore_on_startup=1,
-        )
-        return
-    sanitize_profile_crash_state(profile_path)
 
 
 class ChromiumProcessManager:
