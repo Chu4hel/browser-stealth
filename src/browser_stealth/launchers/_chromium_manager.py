@@ -5,15 +5,21 @@ from __future__ import annotations
 import asyncio
 import inspect
 import shutil
+import weakref
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from browser_stealth.antidetect import get_browser_launch_args
 from browser_stealth.antidetect.flags import FlagPolicy, sanitize_browser_args
-from browser_stealth.fs import atomic_write, ensure_dir
+from browser_stealth.fs import atomic_write
 from browser_stealth.launchers._browser_paths import resolve_profile_dir
 from browser_stealth.launchers._nodriver_tabs import close_tab
+from browser_stealth.launchers._session_storage import (
+    _clear_profile_session_entries,
+    _copy_session_entries,
+    _session_entries,
+)
 from browser_stealth.logging import get_logger as setup_logger
 from browser_stealth.profiles.hygiene import (
     is_profile_locked,
@@ -27,58 +33,6 @@ _PRESERVED_SESSIONS_BACKUP_DIR = ".browser_stealth_preserved_sessions"
 _RESTORE_IN_PROGRESS_MARKER = f"{_PRESERVED_SESSIONS_BACKUP_DIR}.restore_in_progress"
 _INVALID_SNAPSHOT_MARKER = ".invalid"
 _SESSION_OWNER_MARKER = ".browser_stealth_session_owner"
-_SESSION_FILE_PATTERNS = (
-    "Session_*",
-    "Tabs_*",
-    "Current Session",
-    "Current Tabs",
-    "Last Session",
-    "Last Tabs",
-)
-
-
-def _session_entries(profile_path: Path) -> list[Path]:
-    """Возвращает относительные пути сессионных артефактов профиля."""
-    entries: list[Path] = []
-    for rel_dir in (Path("Default") / "Sessions", Path("Sessions")):
-        directory = profile_path / rel_dir
-        if directory.is_dir() and any(item.is_file() for item in directory.rglob("*")):
-            entries.append(rel_dir)
-    for parent_rel in (Path("Default"), Path(".")):
-        parent = profile_path / parent_rel
-        if not parent.is_dir():
-            continue
-        for pattern in _SESSION_FILE_PATTERNS:
-            for item in parent.glob(pattern):
-                if item.is_file():
-                    rel = item.relative_to(profile_path)
-                    if rel not in entries:
-                        entries.append(rel)
-    return entries
-
-
-def _copy_session_entries(source_root: Path, target_root: Path, entries: list[Path]) -> None:
-    """Копирует перечисленные сессионные артефакты; ошибки пробрасывает вызывающему."""
-    for rel in entries:
-        source = source_root / rel
-        target = target_root / rel
-        if source.is_dir():
-            shutil.copytree(source, target, dirs_exist_ok=True)
-        elif source.is_file():
-            ensure_dir(target.parent)
-            shutil.copy2(source, target)
-
-
-def _session_entry_files(root: Path, entries: list[Path]) -> list[Path]:
-    """Возвращает относительные пути файлов перечисленных сессионных артефактов."""
-    files: list[Path] = []
-    for rel in entries:
-        source = root / rel
-        if source.is_dir():
-            files.extend(item.relative_to(root) for item in source.rglob("*") if item.is_file())
-        elif source.is_file():
-            files.append(rel)
-    return files
 
 
 def _snapshot_is_invalid(snapshot_dir: Path) -> bool:
@@ -98,6 +52,61 @@ def _mark_snapshot_invalid(snapshot_dir: Path) -> bool:
             exc,
         )
         return False
+
+
+def _restore_snapshot_validity(markers: list[Path]) -> None:
+    """Снимает пометку недействительности, выставленную текущим запуском."""
+    for marker in markers:
+        try:
+            marker.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning(
+                "Не удалось вернуть снимок сессии '%s' в валидное состояние: %s",
+                marker.parent,
+                exc,
+            )
+
+
+def _invalidate_snapshot_for_launch(snapshot_dir: Path) -> Path | None:
+    """Помечает существующий снимок недействительным на время запуска без сохранения.
+
+    Returns:
+        Путь к созданному маркеру недействительности или None, если снимка нет
+        или он уже был помечен недействительным.
+
+    Raises:
+        OSError: Если существующий снимок не удалось пометить недействительным.
+    """
+    if not snapshot_dir.exists() or _snapshot_is_invalid(snapshot_dir):
+        return None
+    marker = snapshot_dir / _INVALID_SNAPSHOT_MARKER
+    try:
+        atomic_write(marker, content="1")
+    except OSError as exc:
+        logger.warning(
+            "Не удалось пометить резервную копию сессии '%s' недействительной: %s",
+            snapshot_dir,
+            exc,
+        )
+        raise
+    return marker
+
+
+def _invalidate_preserved_sessions_for_launch(profile_path: Path) -> list[Path]:
+    """Помечает существующие снимки недействительными до запуска без сохранения."""
+    added: list[Path] = []
+    try:
+        for snapshot_name in (
+            _PRESERVED_SESSIONS_BACKUP_DIR,
+            f"{_PRESERVED_SESSIONS_BACKUP_DIR}.old",
+        ):
+            marker = _invalidate_snapshot_for_launch(profile_path / snapshot_name)
+            if marker is not None:
+                added.append(marker)
+    except OSError:
+        _restore_snapshot_validity(added)
+        raise
+    return added
 
 
 def _remove_snapshot(snapshot_dir: Path) -> None:
@@ -140,20 +149,6 @@ def _recover_previous_backup(profile_path: Path) -> None:
                 profile_path,
                 exc,
             )
-            raise
-
-
-def _clear_profile_session_entries(profile_path: Path) -> None:
-    """Удаляет сессионные файлы профиля, оставшиеся после незавершённого восстановления."""
-    for rel in _session_entries(profile_path):
-        target = profile_path / rel
-        try:
-            if target.is_dir():
-                shutil.rmtree(target)
-            else:
-                target.unlink(missing_ok=True)
-        except OSError as exc:
-            logger.warning("Не удалось удалить частично восстановленный файл '%s': %s", target, exc)
             raise
 
 
@@ -325,7 +320,31 @@ class ChromiumProcessManager:
         self._preserved_browsers: set[int] = set()
         self._launch_tokens: dict[Path, str] = {}
         self._browser_launch_tokens: dict[int, str] = {}
-        self._known_browsers: dict[int, Any] = {}
+        self._known_browsers: dict[int, weakref.ReferenceType[Any]] = {}
+        self._known_browsers_strong: dict[int, Any] = {}
+
+    def _remember_known_browser(self, browser: Any) -> None:
+        """Запоминает браузер без сильного удержания до его сборки."""
+        key = id(browser)
+
+        def _forget(ref: weakref.ReferenceType[Any]) -> None:
+            if self._known_browsers.get(key) is ref:
+                self._known_browsers.pop(key, None)
+
+        try:
+            self._known_browsers[key] = weakref.ref(browser, _forget)
+        except TypeError:
+            self._known_browsers_strong[key] = browser
+
+    def _is_known_browser(self, browser: Any) -> bool:
+        """Проверяет, что объект браузера уже регистрировался менеджером."""
+        if browser is None:
+            return False
+        key = id(browser)
+        ref = self._known_browsers.get(key)
+        if ref is not None:
+            return ref() is browser
+        return self._known_browsers_strong.get(key) is browser
 
     def _owns_profile(self, profile_path: Path, *, token: str | None = None) -> bool:
         """Проверяет, что профиль всё ещё принадлежит этому запуску менеджера."""
@@ -462,6 +481,7 @@ class ChromiumProcessManager:
         owner_token = uuid4().hex
         owner_committed = False
         profile_sanitized = False
+        invalidated_snapshot_markers: list[Path] = []
         uc = _nd._get_nodriver_module()
         try:
             atomic_write(marker_path, content=owner_token)
@@ -470,7 +490,7 @@ class ChromiumProcessManager:
             if preserve_session_tabs:
                 _restore_preserved_sessions_if_needed(p_path)
             else:
-                _remove_preserved_sessions_backup(p_path)
+                invalidated_snapshot_markers = _invalidate_preserved_sessions_for_launch(p_path)
             _sanitize_profile_state(p_path, preserve_session_tabs=preserve_session_tabs)
             profile_sanitized = True
 
@@ -491,7 +511,7 @@ class ChromiumProcessManager:
             browser = await uc.start(**start_kwargs)
             owner_committed = True
             self._browser_launch_tokens[id(browser)] = owner_token
-            self._known_browsers[id(browser)] = browser
+            self._remember_known_browser(browser)
 
             for _ in range(15):
                 try:
@@ -520,9 +540,18 @@ class ChromiumProcessManager:
             else:
                 self._preserved_profiles.discard(p_path)
                 self._preserved_browsers.discard(id(browser))
+                try:
+                    _remove_preserved_sessions_backup(p_path)
+                except OSError as exc:
+                    logger.warning(
+                        "Не удалось удалить резервную копию сессии профиля '%s': %s",
+                        p_path,
+                        exc,
+                    )
             return browser, proxy_tunnel
-        except Exception:
+        except BaseException:
             if not owner_committed:
+                _restore_snapshot_validity(invalidated_snapshot_markers)
                 self._rollback_owner_state(
                     p_path,
                     marker_path,
@@ -568,7 +597,7 @@ class ChromiumProcessManager:
         browser_token = (
             self._browser_launch_tokens.get(id(browser)) if browser is not None else None
         )
-        known_browser = browser is not None and self._known_browsers.get(id(browser)) is browser
+        known_browser = self._is_known_browser(browser)
         if browser is not None:
             logger.info("Закрытие сеанса Chromium...")
             try:
