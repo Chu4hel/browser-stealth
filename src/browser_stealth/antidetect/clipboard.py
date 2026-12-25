@@ -57,7 +57,11 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
         return False
 
     success = False
-    token = secrets.token_hex(16)
+    token = _get_clipboard_token(page_or_tab)
+    if token is None:
+        token = _get_clipboard_token(getattr(page_or_tab, "context", None))
+    if token is None:
+        token = secrets.token_hex(16)
     hook_js = INSTALL_CLIPBOARD_HOOK_JS.replace("__BS_SYSTEM_COPY_GRANT__", token)
 
     # 1. nodriver (CDP tab with send)
@@ -70,11 +74,11 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
             )
             if inspect.isawaitable(res_send):
                 await res_send
+            _remember_clipboard_token(page_or_tab, token)
             if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
                 res_eval = page_or_tab.evaluate(hook_js)
                 if inspect.isawaitable(res_eval):
                     await res_eval
-            _remember_clipboard_token(page_or_tab, token)
             return True
         except Exception as exc:
             logger.debug("Сбой установки изоляции буфера обмена в nodriver: %s", exc)
@@ -85,11 +89,11 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
             res_init = page_or_tab.add_init_script(hook_js)
             if inspect.isawaitable(res_init):
                 await res_init
+            _remember_clipboard_token(page_or_tab, token)
             if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
                 res_eval = page_or_tab.evaluate(hook_js)
                 if inspect.isawaitable(res_eval):
                     await res_eval
-            _remember_clipboard_token(page_or_tab, token)
             return True
         except Exception as exc:
             logger.debug("Сбой установки изоляции буфера обмена в Playwright: %s", exc)
@@ -101,9 +105,9 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
                 "Page.addScriptToEvaluateOnNewDocument",
                 {"source": hook_js},
             )
+            _remember_clipboard_token(page_or_tab, token)
             if hasattr(page_or_tab, "execute_script") and callable(page_or_tab.execute_script):
                 page_or_tab.execute_script(hook_js)
-            _remember_clipboard_token(page_or_tab, token)
             return True
         except Exception as exc:
             logger.debug("Сбой установки изоляции буфера обмена в Selenium CDP: %s", exc)
@@ -192,6 +196,8 @@ async def copy_to_system_clipboard(page_or_tab: Any, text: str) -> bool:
         return False
 
     token = _get_clipboard_token(page_or_tab)
+    if token is None:
+        token = _get_clipboard_token(getattr(page_or_tab, "context", None))
     token_js = json.dumps(token) if token else "null"
     script = f"({COPY_TO_SYSTEM_CLIPBOARD_JS})({token_js}, {json.dumps(text, ensure_ascii=False)})"
     try:

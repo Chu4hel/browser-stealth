@@ -1,6 +1,7 @@
 const MENU_ID = "bs-copy-to-system";
 const MENU_TITLE = "Копировать в системный буфер";
 const OFFSCREEN_DOCUMENT_PATH = "offscreen.html";
+let offscreenCreation = null;
 
 function createMenu() {
   chrome.contextMenus.removeAll(() => {
@@ -23,15 +24,17 @@ async function ensureOffscreenDocument() {
     }
   }
   if (chrome.offscreen && typeof chrome.offscreen.createDocument === "function") {
-    try {
-      await chrome.offscreen.createDocument({
+    offscreenCreation ??= chrome.offscreen
+      .createDocument({
         url: OFFSCREEN_DOCUMENT_PATH,
         reasons: ["CLIPBOARD"],
         justification: "Запись выделенного текста в системный буфер обмена",
+      })
+      .catch(() => {}) // Документ уже существует или недоступен — запись ниже вернёт false.
+      .finally(() => {
+        offscreenCreation = null;
       });
-    } catch (err) {
-      // Документ уже существует или недоступен — запись ниже вернёт false.
-    }
+    await offscreenCreation;
   }
 }
 
