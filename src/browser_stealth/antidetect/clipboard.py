@@ -194,8 +194,9 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
             )
             installed = True
             if hasattr(page_or_tab, "execute_script") and callable(page_or_tab.execute_script):
-                res_script = page_or_tab.execute_script(hook_js)
-                if res_script is False:
+                hook_body = hook_js.strip().rstrip(";")
+                res_script = page_or_tab.execute_script(f"return {hook_body};")
+                if res_script is not True:
                     installed = False
             if installed:
                 _remember_clipboard_token(page_or_tab, token)
@@ -237,7 +238,8 @@ async def get_isolated_clipboard_text(page_or_tab: Any) -> str | None:
                 res = await res
             return str(res) if res is not None else None
         if hasattr(page_or_tab, "execute_script") and callable(page_or_tab.execute_script):
-            res = page_or_tab.execute_script(GET_COPIED_CLIPBOARD_JS)
+            script_body = GET_COPIED_CLIPBOARD_JS.strip().rstrip(";")
+            res = page_or_tab.execute_script(f"return {script_body};")
             return str(res) if res is not None else None
     except Exception as exc:
         logger.debug("Не удалось получить текст из изолированного буфера: %s", exc)
@@ -266,7 +268,7 @@ async def set_isolated_clipboard_text(page_or_tab: Any, text: str) -> bool:
                 res = await res
             return bool(res)
         if hasattr(page_or_tab, "execute_script") and callable(page_or_tab.execute_script):
-            res = page_or_tab.execute_script(script)
+            res = page_or_tab.execute_script(f"return {script};")
             return bool(res)
     except Exception as exc:
         logger.debug("Не удалось установить текст в изолированный буфер: %s", exc)

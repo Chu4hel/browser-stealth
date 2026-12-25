@@ -16,6 +16,8 @@ from browser_stealth.antidetect._clipboard_scripts import (
 from browser_stealth.antidetect.clipboard import (
     apply_clipboard_isolation,
     copy_to_system_clipboard,
+    get_isolated_clipboard_text,
+    set_isolated_clipboard_text,
 )
 
 
@@ -95,3 +97,49 @@ def test_copy_to_system_clipboard_js_requires_isolation_token() -> None:
     assert "navigator.clipboard" not in COPY_TO_SYSTEM_CLIPBOARD_JS
     assert "__bsCopyToSystemClipboard" in COPY_TO_SYSTEM_CLIPBOARD_JS
     assert "return false;" in COPY_TO_SYSTEM_CLIPBOARD_JS
+
+
+def _make_selenium_driver(execute_script_result: object) -> MagicMock:
+    driver = MagicMock()
+    del driver.send
+    del driver.evaluate
+    del driver.add_init_script
+    driver.execute_cdp_cmd = MagicMock()
+    driver.execute_script = MagicMock(return_value=execute_script_result)
+    return driver
+
+
+@pytest.mark.asyncio
+async def test_selenium_hook_install_wraps_script_in_return() -> None:
+    """Установка хука в Selenium возвращает hookReady через return."""
+    driver = _make_selenium_driver(True)
+
+    assert await apply_clipboard_isolation(driver) is True
+    script = driver.execute_script.call_args.args[0]
+    assert script.startswith("return ")
+    assert script.rstrip().endswith(";")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("result", [False, None])
+async def test_selenium_hook_install_failure_does_not_grant_token(result: object) -> None:
+    """Без подтверждения hookReady в Selenium токен не выдаётся."""
+    driver = _make_selenium_driver(result)
+
+    assert await apply_clipboard_isolation(driver) is False
+    assert await copy_to_system_clipboard(driver, "секрет") is False
+
+
+@pytest.mark.asyncio
+async def test_selenium_isolated_clipboard_scripts_wrap_in_return() -> None:
+    """Изолированный буфер в Selenium возвращает значения скриптов."""
+    driver = MagicMock()
+    del driver.evaluate
+    driver.execute_script = MagicMock(return_value=True)
+
+    assert await set_isolated_clipboard_text(driver, "секрет") is True
+    assert driver.execute_script.call_args.args[0].startswith("return ")
+
+    driver.execute_script = MagicMock(return_value="секрет")
+    assert await get_isolated_clipboard_text(driver) == "секрет"
+    assert driver.execute_script.call_args.args[0].startswith("return ")
