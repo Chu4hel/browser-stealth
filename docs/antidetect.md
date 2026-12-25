@@ -90,8 +90,10 @@ BiDi включается в опциях Selenium через `options.enable_bi
 только после успешной установки хука. `get_isolated_clipboard_text` и
 `set_isolated_clipboard_text` работают с виртуальным буфером, а
 `copy_to_system_clipboard` и `enable_system_copy_menu` выполняют явную запись в
-системный буфер. Привилегированные обработчики меню проверяют `isTrusted` и
-регистрируются через сохранённые нативные методы.
+системный буфер. Без выданного токена изоляции `copy_to_system_clipboard`
+возвращает `False` и не обращается к Clipboard API страницы. Привилегированные
+обработчики меню проверяют `isTrusted` и регистрируются через сохранённые
+нативные методы.
 
 Для нативного пункта контекстного меню Chrome используйте MV3-расширение
 `get_context_menu_extension_dir()`. Аргументы `get_context_menu_launch_args()`
