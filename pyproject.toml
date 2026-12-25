@@ -20,7 +20,9 @@ keywords = [
 ]
 dependencies = [
     "pydantic>=2.10.0",
-    "chutils>=4.0.0",
+    # chutils 4.2.0: fallback TLSAsyncClient/TLSSession не передаёт default_headers
+    # (User-Agent, Cookie) на абсолютные URL — теряется мост из браузерной сессии.
+    "chutils>=4.0.0,<4.2.0",
 ]
 
 [project.optional-dependencies]
