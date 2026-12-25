@@ -38,6 +38,8 @@ class ChromiumProcessManager:
 
     def __init__(self) -> None:
         """Инициализирует менеджер процессов."""
+        self._preserved_profiles: set[Path] = set()
+        self._preserved_browsers: set[int] = set()
 
     async def launch(
         self,
@@ -75,6 +77,10 @@ class ChromiumProcessManager:
 
         _nd.ensure_local_no_proxy()
         p_path = resolve_profile_dir(profile_path)
+        if preserve_session_tabs:
+            self._preserved_profiles.add(p_path)
+        else:
+            self._preserved_profiles.discard(p_path)
         user_data_str = str(p_path)
         if browser_executable_path is None:
             browser_executable_path = _nd.discover_browser_executable()
@@ -165,6 +171,8 @@ class ChromiumProcessManager:
                     for extra_tab in current_tabs[1:]:
                         await close_tab(extra_tab, timeout=3.0)
 
+            if preserve_session_tabs:
+                self._preserved_browsers.add(id(browser))
             return browser, proxy_tunnel
         except Exception:
             _sanitize_profile_state(p_path, preserve_session_tabs=preserve_session_tabs)
@@ -192,6 +200,11 @@ class ChromiumProcessManager:
             preserve_session_tabs: Не удалять сохранённые вкладки сессии при остановке.
         """
         p_path = Path(profile_path).resolve() if profile_path is not None else None
+        preserve_sessions = (
+            preserve_session_tabs
+            or (p_path is not None and p_path in self._preserved_profiles)
+            or (browser is not None and id(browser) in self._preserved_browsers)
+        )
         if browser is not None:
             logger.info("Закрытие сеанса Chromium...")
             try:
@@ -229,7 +242,7 @@ class ChromiumProcessManager:
                 if p_path is not None:
                     _sanitize_profile_state(
                         p_path,
-                        preserve_session_tabs=preserve_session_tabs,
+                        preserve_session_tabs=preserve_sessions,
                     )
                 await asyncio.sleep(0.1)
 
