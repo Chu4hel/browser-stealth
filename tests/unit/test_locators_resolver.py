@@ -363,3 +363,52 @@ async def test_resolver_waits_for_delayed_element_beyond_first_window() -> None:
 
     assert target.resolution.resolved_by
     assert attempts >= 6
+
+
+@pytest.mark.asyncio
+async def test_resolver_vision_candidate_index_out_of_range_does_not_crash() -> None:
+    """candidate_index за пределами списка совпадений не вызывает IndexError."""
+    backend = FakeBackend()
+    resolver = ElementResolver()
+    spec = LocatorSpec(vision=VisualQuery(text="Кнопка Войти"), strict=False, candidate_index=1)
+
+    class SingleMatchVisionProvider:
+        async def locate(self, image: bytes, query: VisualQuery) -> list[VisionMatch]:
+            assert image == b"png-bytes"
+            return [VisionMatch(bbox=(100, 200, 80, 30), confidence=0.95, label="login")]
+
+    with pytest.raises(ElementNotFoundError):
+        await resolver.resolve(
+            backend, spec, vision_provider=SingleMatchVisionProvider(), timeout=0.05
+        )
+
+
+@pytest.mark.asyncio
+async def test_resolver_identity_check_is_bounded_by_deadline() -> None:
+    """Зависшее повторное чтение identity ограничено оставшимся бюджетом."""
+    import asyncio
+
+    class HangingIdentityBackend(FakeBackend):
+        identity_calls: int = 0
+
+        async def get_document_identity(
+            self, frame_ctx: Any, frame_path: tuple[str, ...], frame_id: str
+        ) -> DocumentIdentity:
+            self.identity_calls += 1
+            if self.identity_calls > 1:
+                await asyncio.sleep(10)
+            return await super().get_document_identity(frame_ctx, frame_path, frame_id)
+
+    backend = HangingIdentityBackend()
+    backend.probes["css"] = ProbeResult(
+        count=1,
+        candidates=(ProbeMatch(0, "button", True, True, True, False),),
+        handle="h-1",
+    )
+    resolver = ElementResolver()
+
+    with pytest.raises(ElementNotFoundError) as exc_info:
+        await resolver.resolve(backend, LocatorSpec(selector="#btn"), timeout=0.1)
+
+    assert exc_info.value.code == "resolution_timeout"
+    assert exc_info.value.retryable is True
