@@ -24,7 +24,8 @@ from browser_stealth.profiles.hygiene import (
 logger = setup_logger(__name__)
 
 _PRESERVED_SESSIONS_BACKUP_DIR = ".browser_stealth_preserved_sessions"
-_PRESERVED_SESSIONS_BACKUP_INVALID = f"{_PRESERVED_SESSIONS_BACKUP_DIR}.invalid"
+_RESTORE_IN_PROGRESS_MARKER = f"{_PRESERVED_SESSIONS_BACKUP_DIR}.restore_in_progress"
+_INVALID_SNAPSHOT_MARKER = ".invalid"
 _SESSION_OWNER_MARKER = ".browser_stealth_session_owner"
 _SESSION_FILE_PATTERNS = (
     "Session_*",
@@ -80,23 +81,57 @@ def _session_entry_files(root: Path, entries: list[Path]) -> list[Path]:
     return files
 
 
-def _mark_backup_invalid(profile_path: Path) -> None:
-    """Помечает оставшийся снимок сессии недействительным для восстановления."""
+def _snapshot_is_invalid(snapshot_dir: Path) -> bool:
+    """Проверяет, помечен ли снимок сессии недействительным."""
+    return (snapshot_dir / _INVALID_SNAPSHOT_MARKER).exists()
+
+
+def _mark_snapshot_invalid(snapshot_dir: Path) -> bool:
+    """Помечает снимок сессии недействительным; возвращает успех записи маркера."""
     try:
-        atomic_write(profile_path / _PRESERVED_SESSIONS_BACKUP_INVALID, content="1")
+        atomic_write(snapshot_dir / _INVALID_SNAPSHOT_MARKER, content="1")
+        return True
     except OSError as exc:
         logger.warning(
-            "Не удалось пометить резервную копию сессии профиля '%s' недействительной: %s",
-            profile_path,
+            "Не удалось пометить резервную копию сессии '%s' недействительной: %s",
+            snapshot_dir,
             exc,
         )
+        return False
+
+
+def _remove_snapshot(snapshot_dir: Path) -> None:
+    """Удаляет снимок сессии, предварительно помечая его недействительным.
+
+    Raises:
+        OSError: Если снимок не удалось ни удалить, ни пометить недействительным.
+    """
+    if not snapshot_dir.exists():
+        return
+    _mark_snapshot_invalid(snapshot_dir)
+    try:
+        shutil.rmtree(snapshot_dir)
+    except OSError as exc:
+        if not _snapshot_is_invalid(snapshot_dir):
+            if not _mark_snapshot_invalid(snapshot_dir):
+                raise OSError(
+                    f"Не удалось удалить или пометить недействительным снимок сессии {snapshot_dir}"
+                ) from exc
+            return
+        logger.warning("Не удалось удалить снимок сессии '%s': %s", snapshot_dir, exc)
 
 
 def _recover_previous_backup(profile_path: Path) -> None:
-    """Возвращает прежнюю резервную копию после прерывания между переименованиями."""
+    """Возвращает прежнюю резервную копию после прерывания между переименованиями.
+
+    Raises:
+        OSError: Если переименовать `.old` в основную резервную копию не удалось.
+    """
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
     old_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.old"
     if old_dir.exists() and not backup_dir.exists():
+        if _snapshot_is_invalid(old_dir):
+            return
         try:
             old_dir.replace(backup_dir)
         except OSError as exc:
@@ -105,11 +140,50 @@ def _recover_previous_backup(profile_path: Path) -> None:
                 profile_path,
                 exc,
             )
+            raise
+
+
+def _clear_profile_session_entries(profile_path: Path) -> None:
+    """Удаляет сессионные файлы профиля, оставшиеся после незавершённого восстановления."""
+    for rel in _session_entries(profile_path):
+        target = profile_path / rel
+        try:
+            if target.is_dir():
+                shutil.rmtree(target)
+            else:
+                target.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("Не удалось удалить частично восстановленный файл '%s': %s", target, exc)
+            raise
+
+
+def _remove_restore_marker(profile_path: Path, restore_marker: Path) -> None:
+    """Снимает признак незавершённого восстановления сессии профиля."""
+    if not restore_marker.exists():
+        return
+    try:
+        restore_marker.unlink()
+    except OSError as exc:
+        logger.warning(
+            "Не удалось снять признак незавершённого восстановления сессии профиля '%s': %s",
+            profile_path,
+            exc,
+        )
+        raise
 
 
 def _backup_preserved_sessions(profile_path: Path) -> None:
     """Атомарно сохраняет резервную копию сессии, не теряя прежнюю при ошибке."""
-    _recover_previous_backup(profile_path)
+    if (profile_path / _RESTORE_IN_PROGRESS_MARKER).exists():
+        logger.warning(
+            "Восстановление сессии профиля '%s' не завершено; резервная копия не заменяется",
+            profile_path,
+        )
+        return
+    try:
+        _recover_previous_backup(profile_path)
+    except OSError:
+        return
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
     temp_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.tmp"
     old_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.old"
@@ -129,7 +203,7 @@ def _backup_preserved_sessions(profile_path: Path) -> None:
         return
     try:
         if old_dir.exists():
-            shutil.rmtree(old_dir, ignore_errors=True)
+            _remove_snapshot(old_dir)
         moved_old = False
         if backup_dir.exists():
             backup_dir.replace(old_dir)
@@ -148,11 +222,14 @@ def _backup_preserved_sessions(profile_path: Path) -> None:
                     )
             raise
         if moved_old:
-            shutil.rmtree(old_dir, ignore_errors=True)
-        try:
-            (profile_path / _PRESERVED_SESSIONS_BACKUP_INVALID).unlink(missing_ok=True)
-        except OSError:
-            pass
+            try:
+                _remove_snapshot(old_dir)
+            except OSError as exc:
+                logger.warning(
+                    "Не удалось удалить прежнюю резервную копию сессии профиля '%s': %s",
+                    profile_path,
+                    exc,
+                )
     except OSError as exc:
         logger.warning(
             "Не удалось заменить резервную копию сессии профиля '%s': %s", profile_path, exc
@@ -169,51 +246,61 @@ def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
     """
     _recover_previous_backup(profile_path)
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
-    if (profile_path / _PRESERVED_SESSIONS_BACKUP_INVALID).exists():
+    restore_marker = profile_path / _RESTORE_IN_PROGRESS_MARKER
+    if restore_marker.exists():
+        _clear_profile_session_entries(profile_path)
+    if _snapshot_is_invalid(backup_dir):
         logger.warning(
             "Резервная копия сессии профиля '%s' помечена недействительной; восстановление пропущено",
             profile_path,
         )
+        _remove_restore_marker(profile_path, restore_marker)
         return
-    if not backup_dir.is_dir() or _session_entries(profile_path):
+    if not backup_dir.is_dir():
+        _remove_restore_marker(profile_path, restore_marker)
+        return
+    if _session_entries(profile_path):
         return
     entries = _session_entries(backup_dir)
     if not entries:
+        _remove_restore_marker(profile_path, restore_marker)
         return
     temp_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.restore"
     if temp_dir.exists():
         shutil.rmtree(temp_dir, ignore_errors=True)
     try:
         _copy_session_entries(backup_dir, temp_dir, entries)
+        atomic_write(restore_marker, content="1")
         _copy_session_entries(temp_dir, profile_path, entries)
     except OSError as exc:
-        for rel in _session_entry_files(temp_dir, entries):
-            try:
-                (profile_path / rel).unlink(missing_ok=True)
-            except OSError:
-                pass
+        try:
+            _clear_profile_session_entries(profile_path)
+        except OSError:
+            pass
         logger.warning(
             "Не удалось восстановить сессию профиля '%s' из резервной копии: %s",
             profile_path,
             exc,
         )
         raise
+    else:
+        _remove_restore_marker(profile_path, restore_marker)
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 def _remove_preserved_sessions_backup(profile_path: Path) -> None:
-    """Удаляет резервную копию сохранённой сессии профиля."""
-    _recover_previous_backup(profile_path)
+    """Удаляет или инвалидирует все снимки сессии профиля.
+
+    Raises:
+        OSError: Если снимок или признак восстановления не удалось удалить или
+            пометить недействительным.
+    """
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
-    if backup_dir.exists():
-        try:
-            shutil.rmtree(backup_dir)
-        except OSError as exc:
-            logger.warning(
-                "Не удалось удалить резервную копию сессии профиля '%s': %s", profile_path, exc
-            )
-            _mark_backup_invalid(profile_path)
+    old_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.old"
+    _remove_snapshot(backup_dir)
+    _remove_snapshot(old_dir)
+    _remove_restore_marker(profile_path, profile_path / _RESTORE_IN_PROGRESS_MARKER)
 
 
 def _sanitize_profile_state(profile_path: Path, *, preserve_session_tabs: bool) -> None:
@@ -238,6 +325,7 @@ class ChromiumProcessManager:
         self._preserved_browsers: set[int] = set()
         self._launch_tokens: dict[Path, str] = {}
         self._browser_launch_tokens: dict[int, str] = {}
+        self._known_browsers: dict[int, Any] = {}
 
     def _owns_profile(self, profile_path: Path, *, token: str | None = None) -> bool:
         """Проверяет, что профиль всё ещё принадлежит этому запуску менеджера."""
@@ -249,6 +337,34 @@ class ChromiumProcessManager:
             return marker.read_text(encoding="utf-8").strip() == expected
         except OSError:
             return True
+
+    def _rollback_owner_state(
+        self,
+        profile_path: Path,
+        marker_path: Path,
+        failed_token: str,
+        previous_marker: str | None,
+        previous_token: str | None,
+    ) -> None:
+        """Откатывает смену владельца профиля, если запуск браузера не состоялся."""
+        if self._launch_tokens.get(profile_path) == failed_token:
+            if previous_token is None:
+                self._launch_tokens.pop(profile_path, None)
+            else:
+                self._launch_tokens[profile_path] = previous_token
+        try:
+            current_marker = marker_path.read_text(encoding="utf-8")
+        except OSError:
+            return
+        if current_marker.strip() != failed_token:
+            return
+        try:
+            if previous_marker is None:
+                marker_path.unlink(missing_ok=True)
+            else:
+                atomic_write(marker_path, content=previous_marker)
+        except OSError as exc:
+            logger.warning("Не удалось восстановить прежний маркер владельца профиля: %s", exc)
 
     async def launch(
         self,
@@ -335,25 +451,34 @@ class ChromiumProcessManager:
                 "Каталог профиля '%s' заблокирован существующим процессом Chromium. Санитизация...",
                 profile_name or p_path.name,
             )
-        if preserve_session_tabs:
-            try:
-                _restore_preserved_sessions_if_needed(p_path)
-            except OSError:
-                if proxy_tunnel is not None:
-                    try:
-                        await proxy_tunnel.stop()
-                    except Exception:
-                        pass
-                raise
-        _sanitize_profile_state(p_path, preserve_session_tabs=preserve_session_tabs)
-
-        logger.info(
-            "Запуск Chromium через nodriver (профиль: %s, headless=%s)...",
-            profile_name or p_path.name,
-            headless,
-        )
+        marker_path = p_path / _SESSION_OWNER_MARKER
+        previous_marker: str | None = None
+        try:
+            if marker_path.exists():
+                previous_marker = marker_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            logger.debug("Не удалось прочитать прежний маркер владельца профиля: %s", exc)
+        previous_launch_token = self._launch_tokens.get(p_path)
+        owner_token = uuid4().hex
+        owner_committed = False
+        profile_sanitized = False
         uc = _nd._get_nodriver_module()
         try:
+            atomic_write(marker_path, content=owner_token)
+            self._launch_tokens[p_path] = owner_token
+
+            if preserve_session_tabs:
+                _restore_preserved_sessions_if_needed(p_path)
+            else:
+                _remove_preserved_sessions_backup(p_path)
+            _sanitize_profile_state(p_path, preserve_session_tabs=preserve_session_tabs)
+            profile_sanitized = True
+
+            logger.info(
+                "Запуск Chromium через nodriver (профиль: %s, headless=%s)...",
+                profile_name or p_path.name,
+                headless,
+            )
             start_kwargs: dict[str, Any] = {
                 "user_data_dir": user_data_str,
                 "headless": headless,
@@ -363,12 +488,10 @@ class ChromiumProcessManager:
             if browser_executable_path is not None:
                 start_kwargs["browser_executable_path"] = str(browser_executable_path)
 
-            owner_token = uuid4().hex
-            atomic_write(p_path / _SESSION_OWNER_MARKER, content=owner_token)
-            self._launch_tokens[p_path] = owner_token
-
             browser = await uc.start(**start_kwargs)
+            owner_committed = True
             self._browser_launch_tokens[id(browser)] = owner_token
+            self._known_browsers[id(browser)] = browser
 
             for _ in range(15):
                 try:
@@ -397,10 +520,18 @@ class ChromiumProcessManager:
             else:
                 self._preserved_profiles.discard(p_path)
                 self._preserved_browsers.discard(id(browser))
-                _remove_preserved_sessions_backup(p_path)
             return browser, proxy_tunnel
         except Exception:
-            _sanitize_profile_state(p_path, preserve_session_tabs=preserve_session_tabs)
+            if not owner_committed:
+                self._rollback_owner_state(
+                    p_path,
+                    marker_path,
+                    owner_token,
+                    previous_marker,
+                    previous_launch_token,
+                )
+            if profile_sanitized:
+                _sanitize_profile_state(p_path, preserve_session_tabs=preserve_session_tabs)
             if proxy_tunnel is not None:
                 try:
                     await proxy_tunnel.stop()
@@ -437,6 +568,7 @@ class ChromiumProcessManager:
         browser_token = (
             self._browser_launch_tokens.get(id(browser)) if browser is not None else None
         )
+        known_browser = browser is not None and self._known_browsers.get(id(browser)) is browser
         if browser is not None:
             logger.info("Закрытие сеанса Chromium...")
             try:
@@ -479,7 +611,13 @@ class ChromiumProcessManager:
             except Exception as exc:
                 logger.debug("Ошибка при вызове browser.stop(): %s", exc)
             finally:
-                if p_path is not None and self._owns_profile(p_path, token=browser_token):
+                owns_profile = False
+                if p_path is not None:
+                    if browser_token is not None:
+                        owns_profile = self._owns_profile(p_path, token=browser_token)
+                    elif not known_browser:
+                        owns_profile = self._owns_profile(p_path)
+                if owns_profile and p_path is not None:
                     if is_profile_locked(p_path):
                         logger.info(
                             "Профиль '%s' занят другим процессом; пропуск пост-санитизации",

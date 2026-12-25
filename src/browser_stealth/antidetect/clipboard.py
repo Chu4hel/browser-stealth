@@ -25,6 +25,8 @@ _CLIPBOARD_CONTEXT_TOKENS: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKey
 _CLIPBOARD_CONTEXT_FALLBACK_TOKENS: dict[int, str] = {}
 _CLIPBOARD_PENDING_TOKENS: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
 _CLIPBOARD_PENDING_FALLBACK_TOKENS: dict[int, str] = {}
+_CLIPBOARD_REGISTERED_TOKENS: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
+_CLIPBOARD_REGISTERED_FALLBACK_TOKENS: dict[int, str] = {}
 
 
 def _remember_single_clipboard_token(target: Any, token: str) -> None:
@@ -71,6 +73,25 @@ def _remember_pending_token(target: Any, token: str) -> None:
         _CLIPBOARD_PENDING_TOKENS[target] = token
     except TypeError:
         _CLIPBOARD_PENDING_FALLBACK_TOKENS[id(target)] = token
+
+
+def _remember_registered_token(target: Any, token: str) -> None:
+    """Запоминает токен init-скрипта, зарегистрированного для будущих документов."""
+    try:
+        _CLIPBOARD_REGISTERED_TOKENS[target] = token
+    except TypeError:
+        _CLIPBOARD_REGISTERED_FALLBACK_TOKENS[id(target)] = token
+
+
+def _get_registered_token(target: Any) -> str | None:
+    """Возвращает токен зарегистрированного для цели init-скрипта."""
+    try:
+        token = _CLIPBOARD_REGISTERED_TOKENS.get(target)
+    except TypeError:
+        token = None
+    if token is None:
+        token = _CLIPBOARD_REGISTERED_FALLBACK_TOKENS.get(id(target))
+    return token
 
 
 def _get_pending_token(target: Any) -> str | None:
@@ -146,6 +167,9 @@ def _clipboard_token_for_install(target: Any) -> str | None:
         token = _get_pending_token(candidate)
         if token is not None:
             return token
+        token = _get_registered_token(candidate)
+        if token is not None:
+            return token
     return None
 
 
@@ -194,6 +218,7 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
             )
             if inspect.isawaitable(res_send):
                 await res_send
+            _remember_registered_token(page_or_tab, token)
             installed = True
             if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
                 res_eval = page_or_tab.evaluate(hook_js)
@@ -213,6 +238,7 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
             res_init = page_or_tab.add_init_script(hook_js)
             if inspect.isawaitable(res_init):
                 await res_init
+            _remember_registered_token(page_or_tab, token)
             installed = True
             if hasattr(page_or_tab, "evaluate") and callable(page_or_tab.evaluate):
                 res_eval = page_or_tab.evaluate(hook_js)
@@ -233,6 +259,7 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
                 "Page.addScriptToEvaluateOnNewDocument",
                 {"source": hook_js},
             )
+            _remember_registered_token(page_or_tab, token)
             installed = True
             if hasattr(page_or_tab, "execute_script") and callable(page_or_tab.execute_script):
                 hook_body = hook_js.strip().rstrip(";")
@@ -257,7 +284,7 @@ async def apply_clipboard_isolation(page_or_tab: Any) -> bool:
         except Exception as exc:
             logger.debug("Сбой установки изоляции буфера обмена через evaluate: %s", exc)
 
-    if not success:
+    if not success and _get_registered_token(page_or_tab) != token:
         _clear_pending_token(_clipboard_reservation_key(page_or_tab), token)
     return success
 

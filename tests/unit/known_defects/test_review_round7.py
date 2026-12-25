@@ -359,11 +359,13 @@ async def test_clipboard_concurrent_apply_without_context_uses_single_token() ->
 
 
 @pytest.mark.asyncio
-async def test_clipboard_failed_install_clears_pending_token() -> None:
-    """Неудачная установка очищает ожидающий токен, следующий вызов выбирает новый."""
+async def test_clipboard_failed_install_reuses_registered_token() -> None:
+    """Зарегистрированный init-скрипт сохраняет токен для повторной установки."""
     context = MagicMock()
     del context.send
     del context.context
+    del context.execute_cdp_cmd
+    del context.execute_script
     context.add_init_script = AsyncMock()
     context.evaluate = AsyncMock(return_value=False)
 
@@ -374,7 +376,9 @@ async def test_clipboard_failed_install_clears_pending_token() -> None:
     assert await apply_clipboard_isolation(context) is True
     second_token = _extract_grant(context.add_init_script.await_args.args[0])
 
-    assert first_token != second_token
+    assert first_token == second_token
+    assert await copy_to_system_clipboard(context, "секрет") is True
+    assert json.dumps(first_token) in context.evaluate.await_args.args[0]
 
 
 def test_failed_backup_removal_marks_snapshot_invalid(
@@ -397,7 +401,7 @@ def test_failed_backup_removal_marks_snapshot_invalid(
     monkeypatch.setattr(cm_mod.shutil, "rmtree", failing_rmtree)
     cm_mod._remove_preserved_sessions_backup(profile_dir)
 
-    assert (profile_dir / ".browser_stealth_preserved_sessions.invalid").exists()
+    assert (backup_dir / ".invalid").exists()
 
     cm_mod._restore_preserved_sessions_if_needed(profile_dir)
     assert not (profile_dir / "Default" / "Sessions" / "Session_1").exists()
@@ -407,6 +411,6 @@ def test_failed_backup_removal_marks_snapshot_invalid(
     (sessions_dir / "Session_1").write_text("new", encoding="utf-8")
     cm_mod._backup_preserved_sessions(profile_dir)
 
-    assert not (profile_dir / ".browser_stealth_preserved_sessions.invalid").exists()
     new_backup = backup_dir / "Default" / "Sessions" / "Session_1"
     assert new_backup.read_text(encoding="utf-8") == "new"
+    assert not (backup_dir / ".invalid").exists()
