@@ -81,8 +81,9 @@ async def test_copy_to_system_clipboard_uses_context_token() -> None:
 def test_clipboard_hook_does_not_expose_programmatic_copy_text() -> None:
     """Программное копирование не сохраняет текст в window.__lastCopiedText."""
     assert "saveIsolatedText(value)" not in INSTALL_CLIPBOARD_HOOK_JS
-    assert "__bsVirtualClipboard" in COPY_TO_SYSTEM_CLIPBOARD_JS
+    assert "__bsVirtualClipboard" in INSTALL_CLIPBOARD_HOOK_JS
     assert "configurable: false" in INSTALL_CLIPBOARD_HOOK_JS
+    assert "navigator.clipboard" not in COPY_TO_SYSTEM_CLIPBOARD_JS
 
 
 def test_context_menu_background_shares_offscreen_creation() -> None:

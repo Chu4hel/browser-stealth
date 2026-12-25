@@ -66,9 +66,10 @@ async def test_clipboard_token_not_authorized_for_other_page() -> None:
     assert await apply_clipboard_isolation(page_a) is True
     token_a = _extract_grant(page_a.add_init_script.await_args.args[0])
 
-    await copy_to_system_clipboard(page_b, "секрет")
-    script = page_b.evaluate.await_args.args[0]
-    assert json.dumps(token_a) not in script
+    assert await copy_to_system_clipboard(page_b, "секрет") is False
+    assert page_b.evaluate.await_count == 0
+    scripts = [call.args[0] for call in page_a.add_init_script.await_args_list]
+    assert all(json.dumps(token_a) in script for script in scripts)
 
 
 @pytest.mark.asyncio

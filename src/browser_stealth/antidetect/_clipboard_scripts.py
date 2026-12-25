@@ -513,11 +513,6 @@ COPY_TO_SYSTEM_CLIPBOARD_JS = """
         if (token && typeof window !== 'undefined' && typeof window.__bsCopyToSystemClipboard === 'function') {
             return await window.__bsCopyToSystemClipboard(token, text);
         }
-        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText
-            && !navigator.clipboard.writeText.__bsVirtualClipboard) {
-            await navigator.clipboard.writeText(text);
-            return true;
-        }
     } catch (err) {}
     return false;
 })

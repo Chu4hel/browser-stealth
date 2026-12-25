@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -60,10 +59,9 @@ async def test_apply_clipboard_isolation_failure_not_authorized() -> None:
 
     assert await apply_clipboard_isolation(page) is False
 
-    await copy_to_system_clipboard(page, "секрет")
-    script = page.evaluate.await_args.args[0]
-    assert "(null, " in script
-    assert json.dumps("секрет", ensure_ascii=False) in script
+    page.evaluate.reset_mock()
+    assert await copy_to_system_clipboard(page, "секрет") is False
+    page.evaluate.assert_not_called()
 
 
 @pytest.mark.asyncio

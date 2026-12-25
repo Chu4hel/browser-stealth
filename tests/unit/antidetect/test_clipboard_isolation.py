@@ -86,8 +86,11 @@ async def test_copy_to_system_clipboard_none() -> None:
 async def test_copy_to_system_clipboard_playwright() -> None:
     page = MagicMock()
     del page.send
+    page.add_init_script = AsyncMock()
     page.evaluate = AsyncMock(return_value=True)
 
+    assert await apply_clipboard_isolation(page) is True
+    page.evaluate.reset_mock()
     result = await copy_to_system_clipboard(page, 'привет "мир"')
     assert result is True
     script = page.evaluate.await_args.args[0]
@@ -96,11 +99,21 @@ async def test_copy_to_system_clipboard_playwright() -> None:
 
 
 @pytest.mark.asyncio
-async def test_copy_to_system_clipboard_nodriver_awaits_promise() -> None:
+async def test_copy_to_system_clipboard_nodriver_awaits_promise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mock_cdp_page = MagicMock()
+    mock_cdp_page.add_script_to_evaluate_on_new_document.return_value = "cdp_cmd"
+    monkeypatch.setitem(sys.modules, "nodriver.cdp", MagicMock(page=mock_cdp_page))
+    monkeypatch.setitem(sys.modules, "nodriver.cdp.page", mock_cdp_page)
+
     tab = MagicMock()
     tab.send = AsyncMock()
     tab.evaluate = AsyncMock(return_value=True)
+    del tab.add_init_script
 
+    assert await apply_clipboard_isolation(tab) is True
+    tab.evaluate.reset_mock()
     result = await copy_to_system_clipboard(tab, "текст")
     assert result is True
     tab.evaluate.assert_awaited_once()
@@ -124,9 +137,15 @@ async def test_copy_to_system_clipboard_uses_token_after_isolation() -> None:
 @pytest.mark.asyncio
 async def test_copy_to_system_clipboard_selenium() -> None:
     driver = MagicMock()
+    del driver.send
     del driver.evaluate
+    del driver.add_init_script
+    driver.execute_cdp_cmd = MagicMock()
+    driver.execute_script = MagicMock(return_value=True)
     driver.execute_async_script = MagicMock(return_value=True)
 
+    assert await apply_clipboard_isolation(driver) is True
+    driver.execute_async_script.assert_not_called()
     result = await copy_to_system_clipboard(driver, "текст")
     assert result is True
     driver.execute_async_script.assert_called_once()
@@ -135,13 +154,17 @@ async def test_copy_to_system_clipboard_selenium() -> None:
 @pytest.mark.asyncio
 async def test_copy_to_system_clipboard_fallback_execute_script() -> None:
     driver = MagicMock()
+    del driver.send
     del driver.evaluate
     del driver.execute_async_script
-    driver.execute_script = MagicMock(return_value=False)
+    del driver.add_init_script
+    driver.execute_cdp_cmd = MagicMock()
+    driver.execute_script = MagicMock(side_effect=[True, False])
 
+    assert await apply_clipboard_isolation(driver) is True
     result = await copy_to_system_clipboard(driver, "текст")
     assert result is False
-    driver.execute_script.assert_called_once()
+    assert driver.execute_script.call_count == 2
     assert driver.execute_script.call_args.args[0].startswith("return ")
 
 
