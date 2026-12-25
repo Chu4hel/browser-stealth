@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import json
 import math
@@ -17,6 +18,8 @@ from .._actions_helpers import (
     _run_with_timeout,
 )
 from ..math_utils import BezierCurveGenerator
+
+_TOUCH_END_CLEANUP_TIMEOUT = 1.0
 
 __all__ = [
     "TouchGestureGenerator",
@@ -333,8 +336,10 @@ async def async_touch_tap(
                     "  var target = document.elementFromPoint(ev.x, ev.y) || document.body;"
                     "  var event = null;"
                     "  try {"
+                    "    var t = new Touch({ identifier: 1, target: target,"
+                    "      clientX: ev.x, clientY: ev.y, pageX: ev.x, pageY: ev.y });"
                     "    event = new TouchEvent('touchend', { bubbles: true, cancelable: true,"
-                    "      touches: [], targetTouches: [], changedTouches: [] });"
+                    "      touches: [], targetTouches: [], changedTouches: [t] });"
                     "  } catch (e) {"
                     "    event = new Event('touchend', { bubbles: true, cancelable: true });"
                     "  }"
@@ -342,9 +347,10 @@ async def async_touch_tap(
                     "  return true;"
                     f"}})({end_payload})"
                 )
-                res = evaluate(end_script)
-                if inspect.isawaitable(res):
-                    await res
+                with contextlib.suppress(TimeoutError):
+                    res = evaluate(end_script)
+                    if inspect.isawaitable(res):
+                        await asyncio.wait_for(res, timeout=_TOUCH_END_CLEANUP_TIMEOUT)
 
     async def _tap() -> None:
         generator = TouchGestureGenerator()
@@ -377,9 +383,13 @@ async def async_touch_tap(
                         await asyncio.sleep(pt.delay)
             finally:
                 if sent_any:
-                    await page.send(
-                        cdp_input.dispatch_touch_event(type_="touchEnd", touch_points=[])
-                    )
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(
+                            page.send(
+                                cdp_input.dispatch_touch_event(type_="touchEnd", touch_points=[])
+                            ),
+                            timeout=_TOUCH_END_CLEANUP_TIMEOUT,
+                        )
         elif hasattr(page, "touchscreen") and callable(getattr(page.touchscreen, "tap", None)):
             await page.touchscreen.tap(x, y)
         elif _is_playwright(page):
