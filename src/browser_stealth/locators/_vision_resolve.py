@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from browser_stealth.errors import CapabilityOperation
 from browser_stealth.exceptions import (
     AmbiguousElementError,
     ElementNotFoundError,
@@ -40,6 +41,53 @@ from browser_stealth.locators.vision import (
     bind_vision_match,
     validate_vision_source,
 )
+
+
+async def _get_document_identity_bounded(
+    backend: LocatorBackend,
+    frame_ctx: Any,
+    frame_path: tuple[str, ...],
+    frame_id: str,
+    deadline: Deadline,
+    *,
+    operation: CapabilityOperation = "vision",
+) -> DocumentIdentity:
+    """Читает identity документа, не превышая оставшийся бюджет deadline.
+
+    Args:
+        backend: Адаптер бэкенда локаторов.
+        frame_ctx: Контекст фрейма.
+        frame_path: Путь фреймов.
+        frame_id: Идентификатор фрейма.
+        deadline: Единый дедлайн операции.
+        operation: Имя операции для ошибки таймаута.
+
+    Returns:
+        Актуальная идентичность документа.
+
+    Raises:
+        ElementNotFoundError: Если бюджет истёк или чтение не уложилось в него.
+    """
+    remaining = deadline.remaining()
+    if remaining <= 0:
+        raise ElementNotFoundError(
+            "Истёк общий таймаут разрешения локатора",
+            code="resolution_timeout",
+            retryable=True,
+            operation=operation,
+        )
+    try:
+        return await asyncio.wait_for(
+            backend.get_document_identity(frame_ctx, frame_path, frame_id),
+            timeout=remaining,
+        )
+    except TimeoutError as exc:
+        raise ElementNotFoundError(
+            "Истёк общий таймаут разрешения локатора",
+            code="resolution_timeout",
+            retryable=True,
+            operation=operation,
+        ) from exc
 
 
 async def vision_center_to_top_level(
@@ -132,7 +180,9 @@ async def resolve_vision_match(
         raise StaleTargetError("VisionMatch ссылается на устаревший снимок", operation="vision")
 
     frame_ctx, frame_path, frame_id = await backend.resolve_frame_path((), deadline)
-    identity = await backend.get_document_identity(frame_ctx, frame_path, frame_id)
+    identity = await _get_document_identity_bounded(
+        backend, frame_ctx, frame_path, frame_id, deadline
+    )
     if not validate_vision_source(
         match,
         expected_frame_path=frame_path,
@@ -155,7 +205,9 @@ async def resolve_vision_match(
     if probe.count == 0:
         raise ElementNotFoundError("В точке VisionMatch не найден DOM-кандидат", operation="vision")
 
-    latest_identity = await backend.get_document_identity(frame_ctx, frame_path, frame_id)
+    latest_identity = await _get_document_identity_bounded(
+        backend, frame_ctx, frame_path, frame_id, deadline
+    )
     if not document_identity_matches(identity, latest_identity):
         raise StaleTargetError(
             "Документ изменился во время поиска vision-элемента", operation="vision"
@@ -245,7 +297,10 @@ async def probe_vision_step(
         raise AmbiguousElementError(candidate_count=len(qualified), operation="vision")
 
     if len(qualified) >= 1:
-        chosen = qualified[0 if strict else (candidate_index or 0)]
+        index = 0 if strict else (candidate_index or 0)
+        if index >= len(qualified):
+            return None, attempts
+        chosen = qualified[index]
         probe = await _probe_vision_point(
             backend,
             frame_ctx,
@@ -256,8 +311,8 @@ async def probe_vision_step(
             strict=strict,
         )
         if probe.count >= 1:
-            latest_identity = await backend.get_document_identity(
-                frame_ctx, frame_path, identity.frame_id
+            latest_identity = await _get_document_identity_bounded(
+                backend, frame_ctx, frame_path, identity.frame_id, deadline
             )
             if not document_identity_matches(identity, latest_identity):
                 raise StaleTargetError(

@@ -29,7 +29,11 @@ from browser_stealth.locators._target import (
     build_resolved_target,
     document_identity_matches,
 )
-from browser_stealth.locators._vision_resolve import probe_vision_step, resolve_vision_match
+from browser_stealth.locators._vision_resolve import (
+    _get_document_identity_bounded,
+    probe_vision_step,
+    resolve_vision_match,
+)
 from browser_stealth.locators.backends.protocol import DocumentIdentity, LocatorBackend
 from browser_stealth.locators.backends.session import resolve_backend
 from browser_stealth.locators.models import (
@@ -319,8 +323,13 @@ class ElementResolver:
                     ):
                         # Handle мог быть получен уже в новом документе после навигации:
                         # сверяем identity, чтобы handle и identity относились к одному документу.
-                        latest_identity = await backend.get_document_identity(
-                            frame_ctx, frame_path, identity.frame_id
+                        latest_identity = await _get_document_identity_bounded(
+                            backend,
+                            frame_ctx,
+                            frame_path,
+                            identity.frame_id,
+                            deadline,
+                            operation="resolve",
                         )
                         if not document_identity_matches(identity, latest_identity):
                             raise StaleTargetError(

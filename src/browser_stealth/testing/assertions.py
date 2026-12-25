@@ -140,8 +140,9 @@ def assert_valid_price(
     if isinstance(price, (int, float, Decimal)):
         numeric_price = float(price)
     elif isinstance(price, str):
-        # Удаляем пробелы-разделители тысяч (обычные, неразрывные, узкие)
-        clean_str = re.sub(r"[\s\u00a0\u202f]", "", price)
+        # Удаляем только пробелы-разделители тысяч (обычные, неразрывные, узкие),
+        # сохраняя переносы строк, чтобы не склеивать разные числа.
+        clean_str = re.sub(r"[ \u00a0\u202f]", "", price)
         # Ищем числовой паттерн с разделителями тысяч и дробной части
         match = re.search(r"[-+]?\d(?:[\d.,]*\d)?", clean_str)
         if not match:
