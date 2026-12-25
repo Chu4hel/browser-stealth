@@ -7,8 +7,6 @@ INSTALL_CLIPBOARD_HOOK_JS = """
         window.__lastCopiedText = null;
     }
     if (!window.__clipboardHookInstalled) {
-        window.__clipboardHookInstalled = true;
-
         const nativeAddEventListener = (() => {
             try {
                 if (typeof EventTarget !== 'undefined' && EventTarget.prototype && EventTarget.prototype.addEventListener) {
@@ -340,7 +338,7 @@ INSTALL_CLIPBOARD_HOOK_JS = """
         };
 
         try {
-            reflectApply(nativeDefineProperty, window, ['__bsCopyToSystemClipboard', {
+            reflectApply(nativeDefineProperty, window, [window, '__bsCopyToSystemClipboard', {
                 value: copyToSystemClipboard,
                 configurable: false,
                 enumerable: false,
@@ -460,7 +458,7 @@ INSTALL_CLIPBOARD_HOOK_JS = """
         };
 
         try {
-            reflectApply(nativeDefineProperty, window, ['__bsEnableSystemCopyMenu', {
+            reflectApply(nativeDefineProperty, window, [window, '__bsEnableSystemCopyMenu', {
                 value: enableSystemCopyMenu,
                 configurable: false,
                 enumerable: false,
@@ -469,6 +467,13 @@ INSTALL_CLIPBOARD_HOOK_JS = """
         } catch (err) {
             hookReady = false;
         }
+
+        if (hookReady) {
+            window.__clipboardHookReady = true;
+            window.__clipboardHookInstalled = true;
+        }
+    } else {
+        hookReady = window.__clipboardHookReady === true;
     }
     return hookReady;
 })();
