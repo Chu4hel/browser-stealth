@@ -24,6 +24,7 @@ from browser_stealth.launchers._session_storage import (
     _clear_profile_session_entries,
     _copy_session_entries,
     _remove_restore_marker,
+    _rollback_owner_state,
     _sanitize_profile_state,
     _session_entries,
 )
@@ -273,16 +274,14 @@ def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
 
 
 def _remove_preserved_sessions_backup(profile_path: Path) -> None:
-    """Удаляет или инвалидирует все снимки сессии профиля.
+    """Удаляет или инвалидирует все снимки и временные копии сессии профиля.
 
     Raises:
         OSError: Если снимок или признак восстановления не удалось удалить или
             пометить недействительным.
     """
-    backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
-    old_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.old"
-    _remove_snapshot(backup_dir)
-    _remove_snapshot(old_dir)
+    for suffix in ("", ".old", ".tmp", ".restore"):
+        _remove_snapshot(profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}{suffix}")
     _remove_restore_marker(profile_path, profile_path / _RESTORE_IN_PROGRESS_MARKER)
 
 
@@ -331,34 +330,6 @@ class ChromiumProcessManager:
             return marker.read_text(encoding="utf-8").strip() == expected
         except OSError:
             return True
-
-    def _rollback_owner_state(
-        self,
-        profile_path: Path,
-        marker_path: Path,
-        failed_token: str,
-        previous_marker: str | None,
-        previous_token: str | None,
-    ) -> None:
-        """Откатывает смену владельца профиля, если запуск браузера не состоялся."""
-        if self._launch_tokens.get(profile_path) == failed_token:
-            if previous_token is None:
-                self._launch_tokens.pop(profile_path, None)
-            else:
-                self._launch_tokens[profile_path] = previous_token
-        try:
-            current_marker = marker_path.read_text(encoding="utf-8")
-        except OSError:
-            return
-        if current_marker.strip() != failed_token:
-            return
-        try:
-            if previous_marker is None:
-                marker_path.unlink(missing_ok=True)
-            else:
-                atomic_write(marker_path, content=previous_marker)
-        except OSError as exc:
-            logger.warning("Не удалось восстановить прежний маркер владельца профиля: %s", exc)
 
     async def launch(
         self,
@@ -532,15 +503,17 @@ class ChromiumProcessManager:
                     )
             return browser, proxy_tunnel
         except BaseException:
-            if not owner_committed:
+            owns_profile = self._owns_profile(p_path, token=owner_token)
+            if owns_profile and not owner_committed:
                 _restore_snapshot_validity(invalidated_snapshot_markers)
-                self._rollback_owner_state(
-                    p_path,
-                    marker_path,
-                    owner_token,
-                    previous_marker,
-                    previous_launch_token,
-                )
+            _rollback_owner_state(
+                self._launch_tokens,
+                p_path,
+                marker_path,
+                owner_token,
+                previous_marker,
+                previous_launch_token,
+            )
             pending = browser
             if pending is None:
                 pending = pick_pending_browser(uc, known_browsers)
@@ -553,8 +526,25 @@ class ChromiumProcessManager:
                     )
                 except Exception as exc:
                     logger.debug("Ошибка очистки незавершённого запуска Chromium: %s", exc)
-            if profile_sanitized:
-                _sanitize_profile_state(p_path, preserve_session_tabs=preserve_session_tabs)
+            if browser is not None:
+                browser_id = id(browser)
+                self._known_browsers.pop(browser_id, None)
+                self._known_browsers_strong.pop(browser_id, None)
+                self._preserved_browsers.discard(browser_id)
+                self._browser_launch_tokens.pop(browser_id, None)
+            if profile_sanitized and owns_profile:
+                if is_profile_locked(p_path):
+                    logger.info(
+                        "Профиль '%s' занят другим процессом; пропуск пост-санитизации",
+                        p_path,
+                    )
+                else:
+                    _sanitize_profile_state(
+                        p_path,
+                        preserve_session_tabs=preserve_session_tabs,
+                    )
+                    if preserve_session_tabs:
+                        _backup_preserved_sessions(p_path)
             if proxy_tunnel is not None:
                 try:
                     await proxy_tunnel.stop()
