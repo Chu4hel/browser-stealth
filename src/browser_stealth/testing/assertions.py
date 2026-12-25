@@ -140,15 +140,18 @@ def assert_valid_price(
     if isinstance(price, (int, float, Decimal)):
         numeric_price = float(price)
     elif isinstance(price, str):
-        # Ищем ценовое число в исходной строке: пробелы-разделители тысяч
-        # допускаем только между группами из трёх цифр, а пунктуацию с пробелом
-        # после неё (например, "19.99, 2 шт.") считаем границей числа.
-        match = re.search(r"[-+]?\d++(?:[.,]\d++|[ \u00a0\u202f]\d{3}(?!\d))*", price)
+        # Ищем ценовое число в исходной строке: несколько горизонтальных пробелов
+        # допускаем как разделители тысяч только между группами из трёх цифр,
+        # а пунктуацию с пробелом после неё ("19.99, 2 шт.") считаем границей.
+        match = re.search(
+            r"(?:[-+][^\S\r\n]*)?\d++(?:[.,]\d++|[^\S\r\n]+\d{3}(?!\d))*",
+            price,
+        )
         if not match:
             raise AssertionError(
                 f"Не удалось распознать числовое значение цены из строки: {price!r}"
             )
-        raw_num = _normalize_price_number(re.sub(r"[ \u00a0\u202f]", "", match.group(0)))
+        raw_num = _normalize_price_number(re.sub(r"[^\S\r\n]+", "", match.group(0)))
         try:
             numeric_price = float(raw_num)
         except ValueError:
