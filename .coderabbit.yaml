@@ -13,6 +13,9 @@ reviews:
     enabled: true
     drafts: false
     auto_pause_after_reviewed_commits: 2
+    base_branches:
+      - "^master$"
+      - "^0\\.8\\.0-part1$"
 
 chat:
   auto_reply: true
