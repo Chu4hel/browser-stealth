@@ -7,9 +7,11 @@ import inspect
 import shutil
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from browser_stealth.antidetect import get_browser_launch_args
 from browser_stealth.antidetect.flags import FlagPolicy, sanitize_browser_args
+from browser_stealth.fs import atomic_write, ensure_dir
 from browser_stealth.launchers._browser_paths import resolve_profile_dir
 from browser_stealth.launchers._nodriver_tabs import close_tab
 from browser_stealth.logging import get_logger as setup_logger
@@ -22,6 +24,7 @@ from browser_stealth.profiles.hygiene import (
 logger = setup_logger(__name__)
 
 _PRESERVED_SESSIONS_BACKUP_DIR = ".browser_stealth_preserved_sessions"
+_SESSION_OWNER_MARKER = ".browser_stealth_session_owner"
 _SESSION_FILE_PATTERNS = (
     "Session_*",
     "Tabs_*",
@@ -36,7 +39,8 @@ def _session_entries(profile_path: Path) -> list[Path]:
     """Возвращает относительные пути сессионных артефактов профиля."""
     entries: list[Path] = []
     for rel_dir in (Path("Default") / "Sessions", Path("Sessions")):
-        if (profile_path / rel_dir).is_dir():
+        directory = profile_path / rel_dir
+        if directory.is_dir() and any(item.is_file() for item in directory.rglob("*")):
             entries.append(rel_dir)
     for parent_rel in (Path("Default"), Path(".")):
         parent = profile_path / parent_rel
@@ -52,43 +56,80 @@ def _session_entries(profile_path: Path) -> list[Path]:
 
 
 def _copy_session_entries(source_root: Path, target_root: Path, entries: list[Path]) -> None:
-    """Копирует перечисленные сессионные артефакты из одного корня в другой."""
+    """Копирует перечисленные сессионные артефакты; ошибки пробрасывает вызывающему."""
     for rel in entries:
         source = source_root / rel
         target = target_root / rel
-        try:
-            if source.is_dir():
-                shutil.copytree(source, target, dirs_exist_ok=True)
-            elif source.is_file():
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, target)
-        except OSError:
-            logger.debug("Не удалось скопировать сессионный артефакт %s", source)
+        if source.is_dir():
+            shutil.copytree(source, target, dirs_exist_ok=True)
+        elif source.is_file():
+            ensure_dir(target.parent)
+            shutil.copy2(source, target)
 
 
 def _backup_preserved_sessions(profile_path: Path) -> None:
-    """Сохраняет резервную копию сессионных файлов вне очищаемых каталогов."""
+    """Атомарно сохраняет резервную копию сессии, не теряя прежнюю при ошибке."""
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
-    if backup_dir.exists():
-        shutil.rmtree(backup_dir, ignore_errors=True)
+    temp_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.tmp"
     entries = _session_entries(profile_path)
-    if entries:
-        _copy_session_entries(profile_path, backup_dir, entries)
+    if not entries:
+        logger.warning("Не найдено файлов сессии для резервной копии профиля '%s'", profile_path)
+        return
+    if temp_dir.exists():
+        shutil.rmtree(temp_dir, ignore_errors=True)
+    try:
+        _copy_session_entries(profile_path, temp_dir, entries)
+    except OSError as exc:
+        logger.warning(
+            "Не удалось создать резервную копию сессии профиля '%s': %s", profile_path, exc
+        )
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        return
+    try:
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir)
+        temp_dir.replace(backup_dir)
+    except OSError as exc:
+        logger.warning(
+            "Не удалось заменить резервную копию сессии профиля '%s': %s", profile_path, exc
+        )
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
-    """Восстанавливает сессию из резервной копии, если рабочие файлы отсутствуют."""
+    """Восстанавливает сессию из резервной копии, если рабочих файлов нет."""
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
     if not backup_dir.is_dir() or _session_entries(profile_path):
         return
-    _copy_session_entries(backup_dir, profile_path, _session_entries(backup_dir))
+    entries = _session_entries(backup_dir)
+    if not entries:
+        return
+    temp_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.restore"
+    if temp_dir.exists():
+        shutil.rmtree(temp_dir, ignore_errors=True)
+    try:
+        _copy_session_entries(backup_dir, temp_dir, entries)
+        _copy_session_entries(temp_dir, profile_path, entries)
+    except OSError as exc:
+        logger.warning(
+            "Не удалось восстановить сессию профиля '%s' из резервной копии: %s",
+            profile_path,
+            exc,
+        )
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 def _remove_preserved_sessions_backup(profile_path: Path) -> None:
     """Удаляет резервную копию сохранённой сессии профиля."""
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
     if backup_dir.exists():
-        shutil.rmtree(backup_dir, ignore_errors=True)
+        try:
+            shutil.rmtree(backup_dir)
+        except OSError as exc:
+            logger.warning(
+                "Не удалось удалить резервную копию сессии профиля '%s': %s", profile_path, exc
+            )
 
 
 def _sanitize_profile_state(profile_path: Path, *, preserve_session_tabs: bool) -> None:
@@ -111,6 +152,18 @@ class ChromiumProcessManager:
         """Инициализирует менеджер процессов."""
         self._preserved_profiles: set[Path] = set()
         self._preserved_browsers: set[int] = set()
+        self._launch_tokens: dict[Path, str] = {}
+
+    def _owns_profile(self, profile_path: Path) -> bool:
+        """Проверяет, что профиль всё ещё принадлежит этому запуску менеджера."""
+        token = self._launch_tokens.get(profile_path)
+        if token is None:
+            return True
+        marker = profile_path / _SESSION_OWNER_MARKER
+        try:
+            return marker.read_text(encoding="utf-8").strip() == token
+        except OSError:
+            return True
 
     async def launch(
         self,
@@ -240,6 +293,12 @@ class ChromiumProcessManager:
                     for extra_tab in current_tabs[1:]:
                         await close_tab(extra_tab, timeout=3.0)
 
+            owner_token = uuid4().hex
+            self._launch_tokens[p_path] = owner_token
+            try:
+                atomic_write(p_path / _SESSION_OWNER_MARKER, content=owner_token)
+            except Exception as exc:
+                logger.debug("Не удалось записать маркер владельца профиля: %s", exc)
             if preserve_session_tabs:
                 self._preserved_profiles.add(p_path)
                 self._preserved_browsers.add(id(browser))
@@ -273,7 +332,11 @@ class ChromiumProcessManager:
             profile_path: Директория профиля для пост-санитизации состояния краша.
             preserve_session_tabs: Не удалять сохранённые вкладки сессии при остановке.
         """
-        p_path = Path(profile_path).resolve() if profile_path is not None else None
+        p_path = (
+            resolve_profile_dir(profile_path, create=False).resolve()
+            if profile_path is not None
+            else None
+        )
         preserve_sessions = (
             preserve_session_tabs
             or (p_path is not None and p_path in self._preserved_profiles)
@@ -321,7 +384,7 @@ class ChromiumProcessManager:
             except Exception as exc:
                 logger.debug("Ошибка при вызове browser.stop(): %s", exc)
             finally:
-                if p_path is not None:
+                if p_path is not None and self._owns_profile(p_path):
                     if is_profile_locked(p_path):
                         logger.info(
                             "Профиль '%s' занят другим процессом; пропуск пост-санитизации",
@@ -334,6 +397,11 @@ class ChromiumProcessManager:
                         )
                         if preserve_sessions:
                             _backup_preserved_sessions(p_path)
+                elif p_path is not None:
+                    logger.info(
+                        "Профиль '%s' уже передан другому запуску; пропуск пост-санитизации",
+                        p_path,
+                    )
                 if browser is not None:
                     self._preserved_browsers.discard(id(browser))
                 await asyncio.sleep(0.1)
