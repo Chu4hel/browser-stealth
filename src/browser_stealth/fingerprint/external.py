@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import math
 import random
 import re
 from typing import Any
@@ -66,20 +67,8 @@ def _parse_client_hints_headers(headers: object) -> dict[str, Any]:
         return {}
 
     lowered = {str(key).lower(): str(value) for key, value in headers.items()}
-    brands: list[dict[str, str]] = []
     raw_brands = lowered.get("sec-ch-ua", "")
-    if raw_brands:
-        for chunk in raw_brands.split(","):
-            parts = [part.strip() for part in chunk.split(";")]
-            if not parts or not parts[0]:
-                continue
-            brand = parts[0].strip('"')
-            version = ""
-            for extra in parts[1:]:
-                if extra.startswith("v="):
-                    version = extra[2:].strip('"')
-                    break
-            brands.append({"brand": brand, "version": version})
+    brands = _parse_brands(raw_brands) if raw_brands else []
 
     platform = lowered.get("sec-ch-ua-platform", "").strip('"')
     mobile = lowered.get("sec-ch-ua-mobile", "") in {"?1", "true", "True"}
@@ -114,9 +103,9 @@ def _ensure_fpgen() -> Any:
         from fpgen import Generator
     except Exception as exc:
         raise OptionalDependencyError(
-            "Модель fpgen не скачана или повреждена. Скачайте её командой 'python -m fpgen'.",
+            "Модель fpgen не скачана или повреждена. Скачайте её командой 'python -m fpgen fetch'.",
             dependency="fpgen",
-            hint="Выполните: python -m fpgen",
+            hint="Выполните: python -m fpgen fetch",
         ) from exc
     return Generator
 
@@ -134,6 +123,25 @@ def _parse_brands(sec_ch_ua: str) -> list[dict[str, str]]:
     for match in re.finditer(r'"([^"]+)"\s*;\s*v="([^"]+)"', sec_ch_ua):
         brands.append({"brand": match.group(1), "version": match.group(2)})
     return brands
+
+
+def _normalize_memory_gb(value: Any, default: int = 8) -> int:
+    """Приводит значение deviceMemory к целому числу ГБ не меньше 1.
+
+    Args:
+        value: Сырое значение deviceMemory (число, строка или None).
+        default: Значение по умолчанию для некорректных данных.
+
+    Returns:
+        Целое число ГБ, не меньше 1.
+    """
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(numeric) or numeric < 1:
+        return default
+    return int(numeric)
 
 
 class BrowserForgeProvider:
@@ -188,8 +196,7 @@ class BrowserForgeProvider:
         nav = raw_fp.navigator
         scr = raw_fp.screen
         video = raw_fp.videoCard
-        memory = getattr(nav, "deviceMemory", None)
-        memory_gb = int(memory) if memory is not None else 8
+        memory_gb = _normalize_memory_gb(getattr(nav, "deviceMemory", None))
 
         return FingerprintProfile(
             seed=seed,
@@ -224,7 +231,7 @@ class FpgenProvider:
 
     Использует готовую байесовскую сеть fpgen с условиями-ограничениями
     (браузер, ОС, языки) и трассировкой корреляций между полями отпечатка.
-    Требует предварительной загрузки модели: ``python -m fpgen``.
+    Требует предварительной загрузки модели: ``python -m fpgen fetch``.
     """
 
     def __init__(
@@ -282,9 +289,19 @@ class FpgenProvider:
                 f"Доступные: {sorted(_FPGEN_BROWSER_MAP)}."
             )
 
+        from fpgen import exceptions as fpgen_exceptions
         from fpgen.exceptions import RestrictiveConstraints
 
         from .database import LINUX_ONLY_FONTS, MACOS_ONLY_FONTS, WINDOWS_ONLY_FONTS
+
+        constraint_errors: tuple[type[BaseException], ...] = (RestrictiveConstraints,)
+        invalid_constraints = getattr(fpgen_exceptions, "InvalidConstraints", None)
+        if (
+            isinstance(invalid_constraints, type)
+            and issubclass(invalid_constraints, BaseException)
+            and invalid_constraints not in constraint_errors
+        ):
+            constraint_errors = (*constraint_errors, invalid_constraints)
 
         foreign_fonts = (
             MACOS_ONLY_FONTS | LINUX_ONLY_FONTS
@@ -302,7 +319,7 @@ class FpgenProvider:
                 random.seed(seed_int)
             try:
                 raw_fp = generator_cls().generate(self._build_conditions(with_languages=True))
-            except RestrictiveConstraints:
+            except constraint_errors:
                 # Модель не содержит комбинации локали с браузером/ОС:
                 # повторяем без ограничения languages
                 logger.warning(
@@ -353,7 +370,7 @@ class FpgenProvider:
             ),
             hardware=HardwareFingerprint(
                 concurrency=int(nav.get("hardwareConcurrency", 8)),
-                memory_gb=int(nav.get("deviceMemory", 8)),
+                memory_gb=_normalize_memory_gb(nav.get("deviceMemory", 8)),
             ),
             audio=AudioFingerprint(),
             media_devices=[],
