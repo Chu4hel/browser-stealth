@@ -144,6 +144,10 @@ INSTALL_CLIPBOARD_HOOK_JS = """
                 return Promise.resolve([]);
             }
         };
+        try {
+            virtualClipboard.writeText.__bsVirtualClipboard = true;
+            virtualClipboard.write.__bsVirtualClipboard = true;
+        } catch (err) {}
 
         try {
             if (typeof DataTransfer !== 'undefined' && DataTransfer.prototype) {
@@ -327,16 +331,15 @@ INSTALL_CLIPBOARD_HOOK_JS = """
                     }
                 }
             }
-            if (ok) {
-                saveIsolatedText(value);
-            }
+            // Не сохраняем программно скопированный текст в window.__lastCopiedText:
+            // он не должен становиться доступен недоверенному контексту страницы.
             return ok;
         };
 
         try {
             Object.defineProperty(window, '__bsCopyToSystemClipboard', {
                 value: copyToSystemClipboard,
-                configurable: true,
+                configurable: false,
                 enumerable: false,
                 writable: false
             });
@@ -494,7 +497,8 @@ COPY_TO_SYSTEM_CLIPBOARD_JS = """
         if (typeof window !== 'undefined' && typeof window.__bsCopyToSystemClipboard === 'function') {
             return await window.__bsCopyToSystemClipboard(token, text);
         }
-        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText
+            && !navigator.clipboard.writeText.__bsVirtualClipboard) {
             await navigator.clipboard.writeText(text);
             return true;
         }
