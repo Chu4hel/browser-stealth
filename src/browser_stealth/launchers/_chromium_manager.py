@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +25,75 @@ from browser_stealth.profiles.hygiene import (
 )
 
 logger = setup_logger(__name__)
+
+_PRESERVED_SESSIONS_BACKUP_DIR = ".browser_stealth_preserved_sessions"
+_SESSION_FILE_PATTERNS = (
+    "Session_*",
+    "Tabs_*",
+    "Current Session",
+    "Current Tabs",
+    "Last Session",
+    "Last Tabs",
+)
+
+
+def _session_entries(profile_path: Path) -> list[Path]:
+    """Возвращает относительные пути сессионных артефактов профиля."""
+    entries: list[Path] = []
+    for rel_dir in (Path("Default") / "Sessions", Path("Sessions")):
+        if (profile_path / rel_dir).is_dir():
+            entries.append(rel_dir)
+    for parent_rel in (Path("Default"), Path(".")):
+        parent = profile_path / parent_rel
+        if not parent.is_dir():
+            continue
+        for pattern in _SESSION_FILE_PATTERNS:
+            for item in parent.glob(pattern):
+                if item.is_file():
+                    rel = item.relative_to(profile_path)
+                    if rel not in entries:
+                        entries.append(rel)
+    return entries
+
+
+def _copy_session_entries(source_root: Path, target_root: Path, entries: list[Path]) -> None:
+    """Копирует перечисленные сессионные артефакты из одного корня в другой."""
+    for rel in entries:
+        source = source_root / rel
+        target = target_root / rel
+        try:
+            if source.is_dir():
+                shutil.copytree(source, target, dirs_exist_ok=True)
+            elif source.is_file():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+        except OSError:
+            logger.debug("Не удалось скопировать сессионный артефакт %s", source)
+
+
+def _backup_preserved_sessions(profile_path: Path) -> None:
+    """Сохраняет резервную копию сессионных файлов вне очищаемых каталогов."""
+    backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
+    if backup_dir.exists():
+        shutil.rmtree(backup_dir, ignore_errors=True)
+    entries = _session_entries(profile_path)
+    if entries:
+        _copy_session_entries(profile_path, backup_dir, entries)
+
+
+def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
+    """Восстанавливает сессию из резервной копии, если рабочие файлы отсутствуют."""
+    backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
+    if not backup_dir.is_dir() or _session_entries(profile_path):
+        return
+    _copy_session_entries(backup_dir, profile_path, _session_entries(backup_dir))
+
+
+def _remove_preserved_sessions_backup(profile_path: Path) -> None:
+    """Удаляет резервную копию сохранённой сессии профиля."""
+    backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
+    if backup_dir.exists():
+        shutil.rmtree(backup_dir, ignore_errors=True)
 
 
 def _sanitize_profile_state(profile_path: Path, *, preserve_session_tabs: bool) -> None:
@@ -81,11 +152,7 @@ class ChromiumProcessManager:
         from browser_stealth.launchers import nodriver as _nd
 
         _nd.ensure_local_no_proxy()
-        p_path = resolve_profile_dir(profile_path)
-        if preserve_session_tabs:
-            self._preserved_profiles.add(p_path)
-        else:
-            self._preserved_profiles.discard(p_path)
+        p_path = resolve_profile_dir(profile_path).resolve()
         user_data_str = str(p_path)
         if browser_executable_path is None:
             browser_executable_path = _nd.discover_browser_executable()
@@ -140,6 +207,8 @@ class ChromiumProcessManager:
                 f"Каталог профиля '{p_path}' заблокирован существующим процессом Chromium; "
                 "повторный запуск запрещён"
             )
+        if preserve_session_tabs:
+            _restore_preserved_sessions_if_needed(p_path)
         _sanitize_profile_state(p_path, preserve_session_tabs=preserve_session_tabs)
 
         logger.info(
@@ -184,7 +253,12 @@ class ChromiumProcessManager:
                         await close_tab(extra_tab, timeout=3.0)
 
             if preserve_session_tabs:
+                self._preserved_profiles.add(p_path)
                 self._preserved_browsers.add(id(browser))
+            else:
+                self._preserved_profiles.discard(p_path)
+                self._preserved_browsers.discard(id(browser))
+                _remove_preserved_sessions_backup(p_path)
             return browser, proxy_tunnel
         except BaseException:
             pending = browser
@@ -238,8 +312,20 @@ class ChromiumProcessManager:
                     except Exception:
                         pass
 
+                stop_fn = getattr(browser, "stop", None)
+                if callable(stop_fn):
+                    stop_fn()
+
                 proc = getattr(browser, "_process", None)
                 if proc is not None:
+                    wait_fn = getattr(proc, "wait", None)
+                    if callable(wait_fn):
+                        try:
+                            wait_result = wait_fn()
+                            if inspect.isawaitable(wait_result):
+                                await asyncio.wait_for(wait_result, timeout=2.0)
+                        except Exception:
+                            pass
                     for pipe in (
                         getattr(proc, "stdin", None),
                         getattr(proc, "stdout", None),
@@ -270,10 +356,20 @@ class ChromiumProcessManager:
                     await force_kill_process(proc, pid)
             finally:
                 if p_path is not None:
-                    _sanitize_profile_state(
-                        p_path,
-                        preserve_session_tabs=preserve_sessions,
-                    )
+                    if is_profile_locked(p_path):
+                        logger.info(
+                            "Профиль '%s' занят другим процессом; пропуск пост-санитизации",
+                            p_path,
+                        )
+                    else:
+                        _sanitize_profile_state(
+                            p_path,
+                            preserve_session_tabs=preserve_sessions,
+                        )
+                        if preserve_sessions:
+                            _backup_preserved_sessions(p_path)
+                if browser is not None:
+                    self._preserved_browsers.discard(id(browser))
                 await asyncio.sleep(0.1)
 
         if proxy_tunnel is not None:
