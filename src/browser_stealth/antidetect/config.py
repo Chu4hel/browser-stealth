@@ -473,11 +473,14 @@ class AntidetectConfig(BaseModel):
         """
         from .scripts import _get_antidetect_js
 
-        # Неявные значения по умолчанию не должны навязывать Windows-renderer
-        # минимальным пресетам без профиля: подменяем WebGL только при явном задании.
+        # В минимальном режиме неявные значения по умолчанию не должны навязывать
+        # Windows-renderer; в полном режиме сохраняем подмену WebGL по умолчанию.
         fields_set = self.model_fields_set
-        webgl_vendor = self.webgl_vendor if "webgl_vendor" in fields_set else None
-        webgl_renderer = self.webgl_renderer if "webgl_renderer" in fields_set else None
+        keep_defaults = not self.stealth_minimal
+        webgl_vendor = self.webgl_vendor if keep_defaults or "webgl_vendor" in fields_set else None
+        webgl_renderer = (
+            self.webgl_renderer if keep_defaults or "webgl_renderer" in fields_set else None
+        )
         return _get_antidetect_js(
             webgl_vendor=webgl_vendor,
             webgl_renderer=webgl_renderer,
