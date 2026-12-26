@@ -41,11 +41,17 @@ async def test_repeated_cancellation_during_close_still_rolls_back(tmp_path: Pat
     marker_path = profile_dir / ".browser_stealth_session_owner"
     browser = _make_browser()
     browser.update_targets = AsyncMock(side_effect=asyncio.CancelledError())
+    tunnel = MagicMock()
+    tunnel.stop = AsyncMock()
     mgr = ChromiumProcessManager()
 
     with (
         patch("nodriver.start", new=AsyncMock(return_value=browser)),
         patch("browser_stealth.launchers.nodriver.ensure_local_no_proxy"),
+        patch(
+            "browser_stealth.proxy.tunnel.setup_browser_proxy",
+            new=AsyncMock(return_value=tunnel),
+        ),
         patch.object(
             cm_mod,
             "close_nodriver_browser",
@@ -56,9 +62,11 @@ async def test_repeated_cancellation_during_close_still_rolls_back(tmp_path: Pat
             await mgr.launch(
                 profile_path=profile_dir,
                 headless=True,
+                proxy_server="http://proxy.example:8080",
                 browser_executable_path=Path("chrome"),
             )
 
+    tunnel.stop.assert_awaited_once()
     assert not (backup_dir / ".invalid").exists()
     assert (backup_dir / "Default" / "Sessions" / "Session_1").read_text(encoding="utf-8") == "old"
     assert not marker_path.exists()

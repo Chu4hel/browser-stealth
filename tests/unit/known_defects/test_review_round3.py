@@ -21,8 +21,8 @@ from browser_stealth.antidetect.clipboard import (
     apply_clipboard_isolation,
     copy_to_system_clipboard,
 )
-from browser_stealth.antidetect.config import AntidetectConfig
 from browser_stealth.antidetect.context_menu_extension import get_context_menu_extension_dir
+from browser_stealth.antidetect.scripts import _get_antidetect_js
 from browser_stealth.exceptions import OptionalDependencyError
 from browser_stealth.fingerprint import external
 from browser_stealth.humanize.pointer import _backends
@@ -96,7 +96,7 @@ def test_context_menu_background_shares_offscreen_creation() -> None:
 
 def test_webgl_iframe_checks_unspecified_params() -> None:
     """В iframe незаданные WebGL vendor/renderer вызывают исходный getParameter."""
-    js = AntidetectConfig(stealth_minimal=False).get_init_script()
+    js = _get_antidetect_js(webgl_vendor=None, webgl_renderer=None, stealth_minimal=False)
     assert "const subWebGlVendor = null;" in js
     assert "const subWebGlRenderer = null;" in js
     assert "subWebGlVendor !== null" in js
