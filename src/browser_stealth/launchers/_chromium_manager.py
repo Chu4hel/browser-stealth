@@ -510,33 +510,25 @@ class ChromiumProcessManager:
                     for extra_tab in current_tabs[1:]:
                         await close_tab(extra_tab, timeout=3.0)
 
+            still_owner = self._owns_profile(p_path, token=owner_token)
             if preserve_session_tabs:
-                self._preserved_profiles.add(p_path)
+                if still_owner:
+                    self._preserved_profiles.add(p_path)
                 self._preserved_browsers.add(id(browser))
             else:
-                self._preserved_profiles.discard(p_path)
+                if still_owner:
+                    self._preserved_profiles.discard(p_path)
+                    try:
+                        _remove_preserved_sessions_backup(p_path)
+                    except OSError as exc:
+                        logger.warning(
+                            "Не удалось удалить резервную копию сессии профиля '%s': %s",
+                            p_path,
+                            exc,
+                        )
                 self._preserved_browsers.discard(id(browser))
-                try:
-                    _remove_preserved_sessions_backup(p_path)
-                except OSError as exc:
-                    logger.warning(
-                        "Не удалось удалить резервную копию сессии профиля '%s': %s",
-                        p_path,
-                        exc,
-                    )
             return browser, proxy_tunnel
         except BaseException:
-            owns_profile = self._owns_profile(p_path, token=owner_token)
-            if owns_profile and not owner_committed:
-                _restore_snapshot_validity(invalidated_snapshot_markers)
-            _rollback_owner_state(
-                self._launch_tokens,
-                p_path,
-                marker_path,
-                owner_token,
-                previous_marker,
-                previous_launch_token,
-            )
             if browser is not None:
                 try:
                     await close_nodriver_browser(
@@ -551,19 +543,31 @@ class ChromiumProcessManager:
                 self._known_browsers_strong.pop(browser_id, None)
                 self._preserved_browsers.discard(browser_id)
                 self._browser_launch_tokens.pop(browser_id, None)
-            if profile_sanitized and owns_profile:
-                if is_profile_locked(p_path):
-                    logger.info(
-                        "Профиль '%s' занят другим процессом; пропуск пост-санитизации",
-                        p_path,
-                    )
-                else:
-                    _sanitize_profile_state(
-                        p_path,
-                        preserve_session_tabs=preserve_session_tabs,
-                    )
-                    if preserve_session_tabs:
-                        _backup_preserved_sessions(p_path)
+            owns_profile = self._owns_profile(p_path, token=owner_token)
+            if owns_profile:
+                if not owner_committed:
+                    _restore_snapshot_validity(invalidated_snapshot_markers)
+                if profile_sanitized:
+                    if is_profile_locked(p_path):
+                        logger.info(
+                            "Профиль '%s' занят другим процессом; пропуск пост-санитизации",
+                            p_path,
+                        )
+                    else:
+                        _sanitize_profile_state(
+                            p_path,
+                            preserve_session_tabs=preserve_session_tabs,
+                        )
+                        if preserve_session_tabs:
+                            _backup_preserved_sessions(p_path)
+            _rollback_owner_state(
+                self._launch_tokens,
+                p_path,
+                marker_path,
+                owner_token,
+                previous_marker,
+                previous_launch_token,
+            )
             if proxy_tunnel is not None:
                 try:
                     await proxy_tunnel.stop()
