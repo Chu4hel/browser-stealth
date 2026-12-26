@@ -1,6 +1,6 @@
 """Безопасное хранилище учетных данных прокси на базе системного Keyring."""
 
-from typing import Any, ClassVar
+from typing import Any
 
 from browser_stealth.logging import get_logger as setup_logger
 from browser_stealth.proxy.parser import parse_proxy
@@ -62,7 +62,6 @@ class KeyringProxyStorage:
 
     DEFAULT_SERVICE_NAME: str = "chutils_proxy_storage"
     DEFAULT_KEY_PREFIX: str = "proxy:"
-    _shared_memory_fallback: ClassVar[dict[str, str]] = {}
 
     def __init__(
         self,
@@ -119,7 +118,7 @@ class KeyringProxyStorage:
                 type(exc).__name__,
             )
 
-        return self._shared_memory_fallback.get(key)
+        return None
 
     def set_proxy(self, profile_name: str, proxy_url: str | None) -> bool:
         """Сохраняет или удаляет прокси профиля в безопасном хранилище.
@@ -144,9 +143,8 @@ class KeyringProxyStorage:
                 key,
                 type(exc).__name__,
             )
+            return False
 
-        # Синхронизируем in-memory fallback для сред без системного keyring
-        self._shared_memory_fallback[key] = clean_url
         return True
 
     def delete_proxy(self, profile_name: str) -> bool:
@@ -159,7 +157,6 @@ class KeyringProxyStorage:
             True при успешном удалении.
         """
         key = self._make_key(profile_name)
-        self._shared_memory_fallback.pop(key, None)
         try:
             self._secrets.delete_secret(key)
         except Exception as exc:
@@ -168,6 +165,7 @@ class KeyringProxyStorage:
                 key,
                 type(exc).__name__,
             )
+            return False
         return True
 
     def get_masked_proxy(self, profile_name: str) -> str | None:

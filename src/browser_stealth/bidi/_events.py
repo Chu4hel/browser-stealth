@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from browser_stealth.logging import get_logger as setup_logger
 
@@ -19,6 +21,7 @@ class BiDiEventBus:
     def __init__(self) -> None:
         """Инициализирует пустую шину событий."""
         self._listeners: dict[str, list[EventHandler]] = defaultdict(list)
+        self._tasks: set[asyncio.Task[Any]] = set()
 
     def on(self, event_name: str, handler: EventHandler) -> None:
         """Регистрирует обработчик события WebDriver BiDi.
@@ -63,15 +66,72 @@ class BiDiEventBus:
         for handler in handlers:
             try:
                 result = handler(params)
-                if inspect.isawaitable(result):
-                    await result
             except Exception as exc:
-                error_text = format_error(exc) if format_error is not None else str(exc)
-                logger.debug(
-                    "Ошибка в обработчике события BiDi '%s': %s",
-                    event_name,
-                    error_text,
-                )
+                self._log_error(event_name, exc, format_error)
+                continue
+            if inspect.isawaitable(result):
+                try:
+                    task: asyncio.Task[Any] = asyncio.ensure_future(result)
+                except RuntimeError:
+                    self._log_error(
+                        event_name,
+                        RuntimeError("Нет активного event loop для async-обработчика"),
+                        format_error,
+                    )
+                    continue
+                self._tasks.add(task)
+
+                def _on_task_done(
+                    completed: asyncio.Task[Any],
+                    name: str = event_name,
+                    fmt: Callable[[object], str] | None = format_error,
+                ) -> None:
+                    self._finish_task(completed, name, fmt)
+
+                task.add_done_callback(_on_task_done)
+
+    def _finish_task(
+        self,
+        task: asyncio.Task[Any],
+        event_name: str,
+        format_error: Callable[[object], str] | None,
+    ) -> None:
+        """Убирает завершённую задачу и логирует её ошибку.
+
+        Args:
+            task: Завершённая задача обработчика.
+            event_name: Имя события для диагностики.
+            format_error: Функция безопасного форматирования ошибок.
+        """
+        self._tasks.discard(task)
+        if task.cancelled():
+            return
+        try:
+            exc = task.exception()
+        except asyncio.CancelledError:
+            return
+        if exc is not None:
+            self._log_error(event_name, exc, format_error)
+
+    @staticmethod
+    def _log_error(
+        event_name: str,
+        exc: BaseException,
+        format_error: Callable[[object], str] | None,
+    ) -> None:
+        """Записывает ошибку обработчика без прерывания доставки события.
+
+        Args:
+            event_name: Имя события для диагностики.
+            exc: Исключение обработчика.
+            format_error: Функция безопасного форматирования ошибок.
+        """
+        error_text = format_error(exc) if format_error is not None else str(exc)
+        logger.debug(
+            "Ошибка в обработчике события BiDi '%s': %s",
+            event_name,
+            error_text,
+        )
 
 
 __all__ = ["BiDiEventBus", "EventHandler"]

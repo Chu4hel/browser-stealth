@@ -25,6 +25,9 @@ class AsyncProxyTunnel:
         proxy: ProxyConfig | str,
         local_host: str = "127.0.0.1",
         local_port: int = 0,
+        timeout: float = 30.0,
+        connect_timeout: float | None = None,
+        read_timeout: float | None = None,
     ) -> None:
         """Инициализирует туннель.
 
@@ -32,10 +35,20 @@ class AsyncProxyTunnel:
             proxy: Удаленный прокси-сервер (ProxyConfig или строка).
             local_host: Локальный адрес для прослушивания (по умолчанию 127.0.0.1).
             local_port: Локальный порт для прослушивания (0 для выбора свободного порта).
+            timeout: Таймаут сетевых операций с удаленным прокси в секундах.
+            connect_timeout: Отдельный таймаут установки соединения (переопределяет timeout).
+            read_timeout: Отдельный таймаут чтения ответа прокси (переопределяет timeout).
         """
+        if timeout <= 0:
+            raise ValueError("timeout должен быть положительным")
         self.proxy: ProxyConfig = parse_proxy(proxy)
         self.local_host: str = local_host
         self.local_port: int = local_port
+        self.timeout: float = timeout
+        self.connect_timeout: float = connect_timeout if connect_timeout is not None else timeout
+        self.read_timeout: float = read_timeout if read_timeout is not None else timeout
+        if self.connect_timeout <= 0 or self.read_timeout <= 0:
+            raise ValueError("Таймауты туннеля должны быть положительными")
         self._server: asyncio.Server | None = None
         self._actual_port: int = 0
         self._active_tasks: set[asyncio.Task[None]] = set()
@@ -168,8 +181,9 @@ class AsyncProxyTunnel:
     ) -> None:
         """Обрабатывает CONNECT запрос для HTTPS соединений."""
         try:
-            remote_reader, remote_writer = await asyncio.open_connection(
-                self.proxy.host, self.proxy.port
+            remote_reader, remote_writer = await asyncio.wait_for(
+                asyncio.open_connection(self.proxy.host, self.proxy.port),
+                timeout=self.connect_timeout,
             )
         except Exception as e:
             logger.warning(
@@ -194,8 +208,10 @@ class AsyncProxyTunnel:
                 remote_writer.write(connect_req.encode("iso-8859-1"))
                 await remote_writer.drain()
 
-                # Читаем ответ upstream прокси
-                resp = await remote_reader.readuntil(b"\r\n\r\n")
+                # Читаем ответ upstream прокси с таймаутом
+                resp = await asyncio.wait_for(
+                    remote_reader.readuntil(b"\r\n\r\n"), timeout=self.read_timeout
+                )
                 if not resp.startswith((b"HTTP/1.1 200", b"HTTP/1.0 200")):
                     first_line = resp.split(b"\r\n", 1)[0].decode("iso-8859-1", errors="replace")
                     logger.warning(
@@ -219,6 +235,16 @@ class AsyncProxyTunnel:
                 self._pipe(client_reader, remote_writer),
                 self._pipe(remote_reader, client_writer),
             )
+        except TimeoutError:
+            logger.warning(
+                "Таймаут ответа удаленного прокси %s",
+                safe_url(self.proxy.url),
+            )
+            try:
+                client_writer.write(b"HTTP/1.1 504 Gateway Timeout\r\n\r\n")
+                await client_writer.drain()
+            except Exception:
+                pass
         finally:
             try:
                 remote_writer.close()
@@ -234,8 +260,9 @@ class AsyncProxyTunnel:
     ) -> None:
         """Обрабатывает стандартные HTTP запросы (GET, POST и др.)."""
         try:
-            remote_reader, remote_writer = await asyncio.open_connection(
-                self.proxy.host, self.proxy.port
+            remote_reader, remote_writer = await asyncio.wait_for(
+                asyncio.open_connection(self.proxy.host, self.proxy.port),
+                timeout=self.connect_timeout,
             )
         except Exception as e:
             logger.warning(

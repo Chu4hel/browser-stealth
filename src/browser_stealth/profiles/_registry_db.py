@@ -120,6 +120,36 @@ def run_sqlite_tx(
         conn.close()
 
 
+def run_sqlite_read(
+    db_path: Path,
+    busy_timeout_ms: int,
+    fn: Callable[[sqlite3.Connection], _T],
+) -> _T:
+    """Выполняет только чтение без ``BEGIN IMMEDIATE`` и переводит ошибки в ``StorageError``.
+
+    Файловый ввод-вывод (проверка блокировки профиля, чтение Web Data) должен
+    выполняться вне транзакции, чтобы не удерживать блокировку записи SQLite.
+
+    Args:
+        db_path: Путь к файлу SQLite.
+        busy_timeout_ms: Таймаут ожидания блокировки.
+        fn: Синхронная функция, принимающая ``sqlite3.Connection``.
+
+    Returns:
+        Результат выполнения ``fn``.
+
+    Raises:
+        StorageError: При ошибке SQLite.
+    """
+    conn = connect_sqlite(db_path, busy_timeout_ms)
+    try:
+        return fn(conn)
+    except sqlite3.Error as exc:
+        raise StorageError(f"Ошибка SQLite реестра профилей: {type(exc).__name__}") from exc
+    finally:
+        conn.close()
+
+
 def is_lease_row_active(row: sqlite3.Row | None, now: float) -> bool:
     """Проверяет, активна ли строка аренды на момент времени ``now``.
 
@@ -233,6 +263,7 @@ __all__ = [
     "normalize_windows_aware_path",
     "row_to_lease",
     "row_to_profile",
+    "run_sqlite_read",
     "run_sqlite_tx",
     "verify_lease_active_sync",
 ]

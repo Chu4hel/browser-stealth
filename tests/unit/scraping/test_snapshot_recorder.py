@@ -17,6 +17,9 @@ def test_snapshot_recorder_basic(tmp_path: Path) -> None:
     """Проверяет базовое сохранение, проверку наличия и загрузку снапшотов."""
     recorder = SnapshotRecorder(snapshot_dir=tmp_path)
 
+    with pytest.raises(ValueError):
+        recorder.save("../../outside", "<h1>escape</h1>")
+
     assert not recorder.exists("page_one")
 
     saved_path = recorder.save("page_one", "<h1>Title 1</h1>")
@@ -87,6 +90,20 @@ async def test_use_html_snapshot_async_fetcher(tmp_path: Path) -> None:
 
     # Проверяем, что файл сохранен
     assert (tmp_path / "async_card.html").exists()
+
+
+@pytest.mark.asyncio
+async def test_use_html_snapshot_sync_with_async_fetcher_in_loop_raises(tmp_path: Path) -> None:
+    """Синхронный контекст с async fetcher внутри работающего loop не зависает."""
+
+    async def async_fetch() -> str:
+        await asyncio.sleep(0.01)
+        return "<p>Should not hang</p>"
+
+    snapshot = use_html_snapshot("loop_card", snapshot_dir=tmp_path, fetcher=async_fetch)
+    with pytest.raises(RuntimeError, match="event loop"):
+        with snapshot:
+            pass
 
 
 @pytest.mark.asyncio

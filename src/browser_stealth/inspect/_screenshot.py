@@ -13,9 +13,11 @@ import base64
 import binascii
 import inspect
 import json
+import math
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from browser_stealth.exceptions import InspectionError
 from browser_stealth.fs import atomic_write, ensure_dir
@@ -66,8 +68,13 @@ _VIEWPORT_CLIP_SCRIPT = """(() => JSON.stringify({
   height: window.innerHeight,
 }))()"""
 
-_FREEZE_SCRIPT = """(() => {
-  if (window.__browserStealthShotFreeze) { return true; }
+_FREEZE_SCRIPT = """(function(token) {
+  const id = token === undefined || token === null ? 'default' : String(token);
+  let state = window.__browserStealthShotFreeze;
+  if (state && typeof state === 'object' && state.tokens) {
+    state.tokens[id] = true;
+    return true;
+  }
   const paused = [];
   if (document.getAnimations) {
     for (const animation of document.getAnimations()) {
@@ -82,23 +89,31 @@ _FREEZE_SCRIPT = """(() => {
   const queue = [];
   const nativeRaf = window.requestAnimationFrame.bind(window);
   const nativeCancel = window.cancelAnimationFrame.bind(window);
-  window.__browserStealthShotFreeze = {
+  state = {
     raf: nativeRaf,
     cancel: nativeCancel,
     paused: paused,
     queue: queue,
+    tokens: {},
   };
+  state.tokens[id] = true;
+  window.__browserStealthShotFreeze = state;
   window.requestAnimationFrame = (callback) => {
     queue.push(callback);
     return 0;
   };
   window.cancelAnimationFrame = () => {};
   return true;
-})()"""
+})"""
 
-_THAW_SCRIPT = """(() => {
+_THAW_SCRIPT = """(function(token) {
+  const id = token === undefined || token === null ? 'default' : String(token);
   const saved = window.__browserStealthShotFreeze;
   if (!saved) { return false; }
+  if (saved.tokens && Object.prototype.hasOwnProperty.call(saved.tokens, id)) {
+    delete saved.tokens[id];
+  }
+  if (saved.tokens && Object.keys(saved.tokens).length > 0) { return true; }
   window.requestAnimationFrame = saved.raf;
   window.cancelAnimationFrame = saved.cancel;
   for (const animation of saved.paused) {
@@ -108,7 +123,7 @@ _THAW_SCRIPT = """(() => {
   delete window.__browserStealthShotFreeze;
   for (const callback of pending) { saved.raf(callback); }
   return true;
-})()"""
+})"""
 
 
 def _uses_save_screenshot(tab: Any) -> bool:
@@ -167,13 +182,13 @@ async def _evaluate(tab: Any, expression: str, arg: str | None = None, *, timeou
     evaluate = getattr(tab, "evaluate", None)
     if not callable(evaluate):
         raise InspectionError("Вкладка не поддерживает evaluate: нужен nodriver или Playwright.")
-    if arg is None:
-        call = evaluate(expression)
-    elif _uses_save_screenshot(tab):
-        call = evaluate(f"({expression})({json.dumps(arg, ensure_ascii=False)})")
-    else:
-        call = evaluate(expression, arg)
     try:
+        if arg is None:
+            call = evaluate(expression)
+        elif _uses_save_screenshot(tab):
+            call = evaluate(f"({expression})({json.dumps(arg, ensure_ascii=False)})")
+        else:
+            call = evaluate(expression, arg)
         if inspect.isawaitable(call):
             return await asyncio.wait_for(call, timeout=timeout)
     except TimeoutError as exc:
@@ -211,14 +226,14 @@ async def _resolve_clip(
     return _clip_from_rect(raw, "страница" if full_page else "видимая область")
 
 
-async def _freeze(tab: Any, *, timeout: float) -> bool:
-    result = await _evaluate(tab, _FREEZE_SCRIPT, timeout=timeout)
+async def _freeze(tab: Any, *, timeout: float, token: str) -> bool:
+    result = await _evaluate(tab, _FREEZE_SCRIPT, token, timeout=timeout)
     return bool(result)
 
 
-async def _thaw(tab: Any, *, timeout: float) -> None:
+async def _thaw(tab: Any, *, timeout: float, token: str) -> None:
     try:
-        await _evaluate(tab, _THAW_SCRIPT, timeout=timeout)
+        await _evaluate(tab, _THAW_SCRIPT, token, timeout=timeout)
     except Exception as exc:
         logger.debug("Не удалось снять заморозку анимаций: %s", exc)
 
@@ -532,7 +547,8 @@ async def screenshot(
         scale=scale,
         timeout=timeout,
     )
-    frozen = await _freeze(tab, timeout=timeout) if freeze else False
+    freeze_token = uuid4().hex
+    frozen = await _freeze(tab, timeout=timeout, token=freeze_token) if freeze else False
     try:
         data = await _capture(
             tab,
@@ -544,7 +560,7 @@ async def screenshot(
         )
     finally:
         if frozen:
-            await _thaw(tab, timeout=timeout)
+            await _thaw(tab, timeout=timeout, token=freeze_token)
     return _deliver(data, path, as_base64)
 
 
@@ -594,9 +610,14 @@ async def burst(
     """
     _validate_image_format(image_format)
     _validate_scale(scale)
-    if not 1 <= frames <= 100:
+    if isinstance(frames, bool) or not isinstance(frames, int) or not 1 <= frames <= 100:
         raise ValueError(f"Количество кадров должно быть от 1 до 100, получено: {frames}.")
-    if interval < 0:
+    if (
+        isinstance(interval, bool)
+        or not isinstance(interval, int | float)
+        or not math.isfinite(interval)
+        or interval < 0
+    ):
         raise ValueError(f"Интервал между кадрами не может быть отрицательным: {interval}.")
 
     resolved_clip = await _resolve_clip(
@@ -608,7 +629,8 @@ async def burst(
         timeout=timeout,
     )
     targets = _frame_paths(path, frames, image_format)
-    frozen = await _freeze(tab, timeout=timeout) if freeze else False
+    freeze_token = uuid4().hex
+    frozen = await _freeze(tab, timeout=timeout, token=freeze_token) if freeze else False
     results: list[str] = []
     try:
         for index in range(frames):
@@ -625,7 +647,7 @@ async def burst(
             results.append(_deliver(data, targets[index], as_base64))
     finally:
         if frozen:
-            await _thaw(tab, timeout=timeout)
+            await _thaw(tab, timeout=timeout, token=freeze_token)
     return results
 
 

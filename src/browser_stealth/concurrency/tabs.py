@@ -45,6 +45,8 @@ class SessionTabPool:
         max_tabs: int = 5,
         session_ttl_seconds: float = 600.0,
         close_tab_fn: Callable[[Any], Awaitable[None]] | None = None,
+        close_orphan_tabs: bool = False,
+        cleanup_orphan_tabs: bool | None = None,
     ) -> None:
         """Инициализирует менеджер пула сессионных вкладок.
 
@@ -52,10 +54,16 @@ class SessionTabPool:
             max_tabs: Максимальное количество одновременно открытых сессионных вкладок.
             session_ttl_seconds: Время жизни неактивной сессии в секундах до закрытия по TTL.
             close_tab_fn: Пользовательская асинхронная функция безопасного закрытия вкладки.
+            close_orphan_tabs: Явно разрешить закрытие вкладок браузера, не принадлежащих
+                сессиям пула (по умолчанию выключено, чтобы не закрывать чужие вкладки).
+            cleanup_orphan_tabs: Псевдоним флага close_orphan_tabs.
         """
         self.max_tabs = max_tabs
         self.session_ttl_seconds = session_ttl_seconds
         self._close_tab_fn = close_tab_fn or _default_close_tab
+        self._close_orphan_tabs = (
+            close_orphan_tabs if cleanup_orphan_tabs is None else cleanup_orphan_tabs
+        )
         self._sessions: dict[str, TabSession] = {}
         self._lock = asyncio.Lock()
 
@@ -121,6 +129,8 @@ class SessionTabPool:
         target_url: str | None = None,
         tab_factory: Callable[[str], Awaitable[Any]] | None = None,
         on_tab_created: Callable[[Any], Awaitable[None]] | None = None,
+        cleanup_orphan_tabs: bool | None = None,
+        close_orphan_tabs: bool | None = None,
     ) -> tuple[Any, bool]:
         """Возвращает существующую вкладку для session_id или создает новую с соблюдением лимитов.
 
@@ -131,6 +141,8 @@ class SessionTabPool:
             target_url: Стартовый URL новой вкладки.
             tab_factory: Опциональная кастомная фабрика создания новой вкладки.
             on_tab_created: Асинхронный хук инициализации после создания вкладки (например, антидетект).
+            cleanup_orphan_tabs: Разрешить закрытие осиротевших вкладок браузера для этого вызова.
+            close_orphan_tabs: Псевдоним cleanup_orphan_tabs.
 
         Returns:
             Кортеж (tab, is_new_tab).
@@ -164,27 +176,36 @@ class SessionTabPool:
                     logger.info("Сессия '%s' устарела по TTL, закрытие вкладки...", exp_k)
                     await self._safe_close_tab(exp_s.tab)
 
-            # 3. Закрытие осиротевших вкладок браузера (если список доступен)
-            browser_tabs = getattr(browser, "tabs", None)
-            if isinstance(browser_tabs, list):
-                active_session_tab_ids = {id(s.tab) for s in self._sessions.values()}
-                for extra_tab in list(browser_tabs):
-                    if (
-                        extra_tab is not default_tab
-                        and id(extra_tab) not in active_session_tab_ids
-                        and hasattr(extra_tab, "close")
-                    ):
-                        try:
-                            logger.debug("Закрытие осиротевшей вкладки браузера: %s", extra_tab)
-                            await self._safe_close_tab(extra_tab)
-                        except Exception:
-                            pass
+            # 3. Закрытие осиротевших вкладок браузера только по явному флагу
+            orphan_cleanup_enabled = (
+                close_orphan_tabs
+                if close_orphan_tabs is not None
+                else (
+                    cleanup_orphan_tabs
+                    if cleanup_orphan_tabs is not None
+                    else self._close_orphan_tabs
+                )
+            )
+            if orphan_cleanup_enabled:
+                browser_tabs = getattr(browser, "tabs", None)
+                if isinstance(browser_tabs, list):
+                    active_session_tab_ids = {id(s.tab) for s in self._sessions.values()}
+                    for extra_tab in list(browser_tabs):
+                        if (
+                            extra_tab is not default_tab
+                            and id(extra_tab) not in active_session_tab_ids
+                            and hasattr(extra_tab, "close")
+                        ):
+                            try:
+                                logger.debug("Закрытие осиротевшей вкладки браузера: %s", extra_tab)
+                                await self._safe_close_tab(extra_tab)
+                            except Exception:
+                                pass
 
-            # 4. LRU-вытеснение старейшей сессии при превышении лимита
-            while self._sessions and (
-                len(self._sessions) >= self.max_tabs
-                or (isinstance(browser_tabs, list) and len(browser_tabs) >= self.max_tabs)
-            ):
+            # 4. LRU-вытеснение старейшей сессии при превышении лимита.
+            # Опираемся только на собственный реестр сессий, а не на устаревший
+            # снимок browser.tabs.
+            while self._sessions and len(self._sessions) >= self.max_tabs:
                 oldest_key = min(
                     self._sessions.keys(), key=lambda k: self._sessions[k].last_used_at
                 )
@@ -214,7 +235,12 @@ class SessionTabPool:
                 )
 
             if on_tab_created is not None:
-                await on_tab_created(new_tab)
+                try:
+                    await on_tab_created(new_tab)
+                except BaseException:
+                    # Вкладка не регистрируется в пуле — закрываем её, чтобы не течь.
+                    await self._safe_close_tab(new_tab)
+                    raise
 
             session = TabSession(
                 session_id=session_id,

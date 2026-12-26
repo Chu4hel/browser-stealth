@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+
+from chutils.secret_manager.providers import EnvProvider
 
 from browser_stealth.antidetect import get_browser_launch_args
 from browser_stealth.antidetect.config import AntidetectConfig
@@ -48,7 +49,7 @@ from browser_stealth.launchers._nodriver_tabs import (
     refresh_target_url,
     safe_get_or_open_tab,
 )
-from browser_stealth.lifecycle import register_cleanup
+from browser_stealth.lifecycle import register_cleanup, unregister_cleanup
 from browser_stealth.logging import get_logger as setup_logger
 from browser_stealth.profiles.hygiene import (
     is_profile_locked,
@@ -59,6 +60,44 @@ from browser_stealth.proxy.adapters import get_nodriver_proxy_args
 from browser_stealth.proxy.models import ProxyConfig
 
 logger = setup_logger(__name__)
+
+_CLEANUP_CALLBACK_ATTR = "_browser_stealth_cleanup_callback"
+_RESERVED_BROWSER_ARG_NAMES = frozenset(
+    {
+        "--user-data-dir",
+        "--remote-debugging-port",
+        "--proxy-server",
+        "--user-agent",
+    }
+)
+
+
+def _is_reserved_browser_arg(argument: str) -> bool:
+    """Проверяет, относится ли аргумент к служебным флагам браузера.
+
+    Args:
+        argument: Аргумент командной строки Chromium.
+
+    Returns:
+        ``True``, если флаг управляется библиотекой и не должен задаваться пользователем.
+    """
+    name = argument.split("=", 1)[0].strip()
+    return name in _RESERVED_BROWSER_ARG_NAMES
+
+
+def _unregister_browser_cleanup(browser: Any) -> None:
+    """Снимает зарегистрированный lifecycle-cleanup после штатного закрытия.
+
+    Args:
+        browser: Экземпляр nodriver.Browser.
+    """
+    callback = getattr(browser, _CLEANUP_CALLBACK_ATTR, None)
+    if callback is not None:
+        unregister_cleanup(callback)
+    try:
+        delattr(browser, _CLEANUP_CALLBACK_ATTR)
+    except (AttributeError, TypeError):
+        pass
 
 
 def _get_nodriver_module() -> Any:
@@ -83,12 +122,15 @@ def _get_nodriver_module() -> Any:
 
 async def _close_browser(browser: Any, *, timeout: float, strict: bool = False) -> None:
     """Закрывает соединение с браузером, используя ``_force_kill_process`` модуля."""
-    await close_nodriver_browser(
-        browser,
-        timeout=timeout,
-        strict=strict,
-        force_kill_fn=_force_kill_process,
-    )
+    try:
+        await close_nodriver_browser(
+            browser,
+            timeout=timeout,
+            strict=strict,
+            force_kill_fn=_force_kill_process,
+        )
+    finally:
+        _unregister_browser_cleanup(browser)
 
 
 async def _configure_browser(
@@ -133,6 +175,10 @@ async def _configure_browser(
             return None
 
         register_cleanup(_cleanup_browser)
+        try:
+            setattr(browser, _CLEANUP_CALLBACK_ATTR, _cleanup_browser)
+        except (AttributeError, TypeError):
+            pass
 
     if cleanup_duplicate_tabs:
         await cleanup_duplicate_empty_tabs(browser)
@@ -294,6 +340,13 @@ async def launch_nodriver(
                 merged_args.append(p_arg)
     if browser_args:
         for b_arg in browser_args:
+            if _is_reserved_browser_arg(b_arg):
+                logger.warning(
+                    "Пользовательский аргумент %r запрещён: служебный флаг управляется "
+                    "browser-stealth",
+                    b_arg,
+                )
+                continue
             if b_arg not in merged_args:
                 merged_args.append(b_arg)
     if config.user_agent and not any(a.startswith("--user-agent=") for a in merged_args):
@@ -307,10 +360,9 @@ async def launch_nodriver(
             logger.debug(f"Не удалось выполнить sanitize_profile для {user_data_dir}: {exc}")
 
     if browser_executable_path is None:
-        env_path = os.environ.get(  # chutils: ignore[ChutilsIntegrationRule]
-            "BROWSER_EXECUTABLE_PATH"
-        ) or os.environ.get(  # chutils: ignore[ChutilsIntegrationRule]
-            "CHROME_BIN"  # chutils: ignore[ChutilsIntegrationRule]
+        env_provider = EnvProvider()
+        env_path = env_provider.get("BROWSER_EXECUTABLE_PATH", "browser_stealth") or (
+            env_provider.get("CHROME_BIN", "browser_stealth")
         )
         browser_executable_path = discover_browser_executable(env_path)
 
@@ -341,7 +393,14 @@ async def launch_nodriver(
             exc,
             STARTUP_TIMEOUT,
         )
-        browser = await await_cdp_ready(uc, pending, timeout=STARTUP_TIMEOUT)
+        try:
+            browser = await await_cdp_ready(uc, pending, timeout=STARTUP_TIMEOUT)
+        except BaseException:
+            try:
+                await _close_browser(pending, timeout=5.0)
+            except Exception as cleanup_exc:
+                logger.debug("Ошибка очистки Chromium после сбоя CDP: %s", cleanup_exc)
+            raise
 
     try:
         await _configure_browser(

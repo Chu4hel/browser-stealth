@@ -37,6 +37,7 @@ from browser_stealth.session._errors import translate_backend_error
 from browser_stealth.session._helpers import (
     SessionTargetSnapshot,
     build_safe_cause,
+    coerce_profile_dir,
     ensure_profile_lease_active,
     prepare_temporary_profile_dir,
     safe_cdp_endpoint,
@@ -221,7 +222,10 @@ class BrowserSession:
                 raise BrowserSessionError("Сессия уже открывается")
 
             try:
-                await self._ensure_profile_lease_valid(close_on_loss=False)
+                await self._ensure_profile_lease_valid(
+                    close_on_loss=False,
+                    operation=self._startup_operation(),
+                )
                 proxy = normalize_proxy(self.config)
                 plan = preflight_session_config(
                     self.config,
@@ -293,7 +297,7 @@ class BrowserSession:
             ownership=lease.ownership,
             endpoint=self._safe_endpoint(lease.endpoint),
             proxy=lease.proxy_status,
-            profile_dir=self._coerce_profile_dir(lease.provider_state.get("profile_dir")),
+            profile_dir=coerce_profile_dir(lease.provider_state.get("profile_dir")),
             capabilities=lease.capabilities,
             warnings=request.warnings,
         )
@@ -330,17 +334,23 @@ class BrowserSession:
         )
         await self._emit("ready")
 
-    async def _ensure_profile_lease_valid(self, *, close_on_loss: bool = True) -> None:
+    async def _ensure_profile_lease_valid(
+        self,
+        *,
+        close_on_loss: bool = True,
+        operation: CapabilityOperation = "profile_data",
+    ) -> None:
         await ensure_profile_lease_active(
             self.config.profile_ref,
             state=self.state,
             close_on_loss=close_on_loss,
             close_fn=self.close,
+            operation=operation,
         )
 
     async def _action_target_snapshot(self) -> SessionTargetSnapshot:
         """Возвращает атомарный снимок активной цели под lock для locators/actions."""
-        await self._ensure_profile_lease_valid()
+        await self._ensure_profile_lease_valid(operation="resolve")
         async with self._lock:
             if self.state == "disconnected":
                 raise BrowserSessionDisconnectedError("Сессия отключена от браузера")
@@ -370,7 +380,7 @@ class BrowserSession:
         Returns:
             Provider-native объект созданной страницы.
         """
-        await self._ensure_profile_lease_valid()
+        await self._ensure_profile_lease_valid(operation="new_page")
         async with self._lock:
             lease = self._require_ready_lease()
             ensure_capability(self._status.capabilities, self.config.provider, "new_page")
@@ -416,7 +426,7 @@ class BrowserSession:
         Returns:
             Результат навигации ``NavigationResult``.
         """
-        await self._ensure_profile_lease_valid()
+        await self._ensure_profile_lease_valid(operation="navigation")
         async with self._lock:
             lease = self._require_ready_lease()
 
@@ -682,10 +692,6 @@ class BrowserSession:
     @staticmethod
     def _safe_endpoint(endpoint: CDPEndpoint | None) -> CDPEndpoint | None:
         return safe_cdp_endpoint(endpoint)
-
-    @staticmethod
-    def _coerce_profile_dir(value: object) -> Path | None:
-        return Path(value) if isinstance(value, (str, Path)) else None
 
     def _update(self, **changes: Any) -> None:
         self._status = self._status.model_copy(update=changes)

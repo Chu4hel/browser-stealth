@@ -1,6 +1,6 @@
 """Адаптер экспорта и импорта профилей для nodriver (CDP)."""
 
-from typing import Any
+from typing import Any, Literal
 
 from browser_stealth.logging import get_logger as setup_logger
 from browser_stealth.profiles.models import (
@@ -81,11 +81,15 @@ async def export_nodriver_profile(tab: Any) -> BrowserProfile:
         secure = bool(_extract_cookie_field(c, "secure", default=False))
 
         raw_same_site = _extract_cookie_field(c, "sameSite", "same_site", default=None)
-        same_site_normalized = None
+        same_site_normalized: Literal["Strict", "Lax", "None"] | None = None
         if raw_same_site is not None:
             val_str = str(getattr(raw_same_site, "value", raw_same_site)).capitalize()
-            if val_str in ("Strict", "Lax", "None"):
-                same_site_normalized = val_str
+            if val_str == "Strict":
+                same_site_normalized = "Strict"
+            elif val_str == "Lax":
+                same_site_normalized = "Lax"
+            elif val_str == "None":
+                same_site_normalized = "None"
 
         cookies_list.append(
             CookieData(
@@ -96,7 +100,7 @@ async def export_nodriver_profile(tab: Any) -> BrowserProfile:
                 expires=float(expires) if expires is not None else None,
                 http_only=http_only,
                 secure=secure,
-                same_site=same_site_normalized,  # type: ignore[arg-type]
+                same_site=same_site_normalized,
             )
         )
 

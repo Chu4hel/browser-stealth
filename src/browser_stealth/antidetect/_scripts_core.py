@@ -41,12 +41,19 @@ _JS_CORE_PART = """(function() {{
     try {{
         if (Error.captureStackTrace) {{
             const origCapture = Error.captureStackTrace;
-            Error.captureStackTrace = function(targetObj, constructorOpt) {{
+            Error.captureStackTrace = function captureStackTrace(targetObj, constructorOpt) {{
                 origCapture(targetObj, constructorOpt);
                 if (targetObj && targetObj.stack && typeof targetObj.stack === 'string') {{
                     targetObj.stack = targetObj.stack.replace(/at patched.*\\(eval at.*?\\)/g, 'at <anonymous>');
                 }}
             }};
+            try {{
+                Object.defineProperty(Error.captureStackTrace, 'name', {{
+                    value: 'captureStackTrace',
+                    configurable: true
+                }});
+                customToStringMap.set(Error.captureStackTrace, 'captureStackTrace');
+            }} catch (e3) {{}}
         }}
     }} catch (e) {{}}
 
@@ -64,9 +71,9 @@ _JS_CORE_PART = """(function() {{
         return fn;
     }};
 
-    // 0.1. Полноценная эмуляция объекта window.chrome
+    // 0.1. Полноценная эмуляция объекта window.chrome (только Chromium)
     try {{
-        if (typeof window !== 'undefined') {{
+        if (!{is_ios_js} && typeof window !== 'undefined') {{
             const chromeObj = window.chrome || {{}};
             if (!chromeObj.app) {{
                 chromeObj.app = {{
@@ -165,39 +172,75 @@ _JS_CORE_PART = """(function() {{
                 }};
                 makeNative(pc.createAnswer, 'createAnswer');
 
+                const findOnIceDescriptor = () => {{
+                    let proto = OrigPeerConnection.prototype;
+                    while (proto) {{
+                        const desc = Object.getOwnPropertyDescriptor(proto, 'onicecandidate');
+                        if (desc && desc.set) {{
+                            return desc;
+                        }}
+                        proto = Object.getPrototypeOf(proto);
+                    }}
+                    return null;
+                }};
+                const origOnIceDescriptor = findOnIceDescriptor();
+                const filterHostCandidate = (evt) => evt && evt.candidate && evt.candidate.candidate && evt.candidate.candidate.includes('typ host');
                 let customOnIceCandidate = null;
                 Object.defineProperty(pc, 'onicecandidate', {{
                     get: () => customOnIceCandidate,
                     set: function(handler) {{
+                        customOnIceCandidate = handler;
+                        let wrappedHandler = handler;
                         if (typeof handler === 'function') {{
-                            customOnIceCandidate = function(evt) {{
-                                if (evt && evt.candidate && evt.candidate.candidate && evt.candidate.candidate.includes('typ host')) {{
+                            wrappedHandler = function(evt) {{
+                                if (filterHostCandidate(evt)) {{
                                     return;
                                 }}
                                 return handler.apply(this, arguments);
                             }};
-                        }} else {{
-                            customOnIceCandidate = handler;
+                        }}
+                        if (origOnIceDescriptor && origOnIceDescriptor.set) {{
+                            try {{
+                                origOnIceDescriptor.set.call(pc, wrappedHandler);
+                            }} catch (e) {{}}
                         }}
                     }},
                     configurable: true,
                     enumerable: true
                 }});
 
+                const listenerMap = new WeakMap();
                 const origAddEventListener = pc.addEventListener;
                 pc.addEventListener = function(type, listener, options) {{
                     if (type === 'icecandidate' && typeof listener === 'function') {{
-                        const wrapped = function(evt) {{
-                            if (evt && evt.candidate && evt.candidate.candidate && evt.candidate.candidate.includes('typ host')) {{
-                                return;
-                            }}
-                            return listener.apply(this, arguments);
-                        }};
+                        let wrapped = listenerMap.get(listener);
+                        if (!wrapped) {{
+                            wrapped = function(evt) {{
+                                if (filterHostCandidate(evt)) {{
+                                    return;
+                                }}
+                                return listener.apply(this, arguments);
+                            }};
+                            listenerMap.set(listener, wrapped);
+                        }}
                         return origAddEventListener.call(this, type, wrapped, options);
                     }}
                     return origAddEventListener.apply(this, arguments);
                 }};
                 makeNative(pc.addEventListener, 'addEventListener');
+
+                const origRemoveEventListener = pc.removeEventListener;
+                pc.removeEventListener = function(type, listener, options) {{
+                    if (type === 'icecandidate' && typeof listener === 'function') {{
+                        const wrapped = listenerMap.get(listener);
+                        if (wrapped) {{
+                            listenerMap.delete(listener);
+                            return origRemoveEventListener.call(this, type, wrapped, options);
+                        }}
+                    }}
+                    return origRemoveEventListener.apply(this, arguments);
+                }};
+                makeNative(pc.removeEventListener, 'removeEventListener');
 
                 return pc;
             }};
@@ -219,6 +262,32 @@ _JS_CORE_PART = """(function() {{
                     }}
                     return res;
                 }}, 'resolvedOptions');
+            }}
+            if (typeof Date !== 'undefined' && Date.prototype && Intl && Intl.DateTimeFormat) {{
+                const tzFormatter = new Intl.DateTimeFormat('en-US', {{
+                    timeZone: targetTimezone,
+                    year: 'numeric', month: '2-digit', day: '2-digit',
+                    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+                }});
+                const tzOffsetMinutes = (date) => {{
+                    const parts = {{}};
+                    for (const part of tzFormatter.formatToParts(date)) {{
+                        parts[part.type] = part.value;
+                    }}
+                    const hour = parseInt(parts.hour, 10) % 24;
+                    const asUTC = Date.UTC(
+                        parseInt(parts.year, 10), parseInt(parts.month, 10) - 1, parseInt(parts.day, 10),
+                        hour, parseInt(parts.minute, 10), parseInt(parts.second, 10)
+                    );
+                    return Math.round((date.getTime() - asUTC) / 60000);
+                }};
+                Date.prototype.getTimezoneOffset = makeNative(function getTimezoneOffset() {{
+                    try {{
+                        return tzOffsetMinutes(this);
+                    }} catch (e) {{
+                        return 0;
+                    }}
+                }}, 'getTimezoneOffset');
             }}
         }} catch (e) {{}}
     }}

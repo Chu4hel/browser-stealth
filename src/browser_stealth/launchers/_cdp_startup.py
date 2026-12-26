@@ -12,6 +12,7 @@ import time
 from typing import Any
 
 from browser_stealth.logging import get_logger
+from browser_stealth.redaction import safe_message
 
 logger = get_logger(__name__)
 
@@ -140,13 +141,21 @@ async def await_cdp_ready(uc: Any, browser: Any, *, timeout: float | None = None
         )
         message = f"Chromium не открыл порт отладки за {limit:.0f} с: {reason}."
         if stderr_text:
-            message += f"\nstderr Chromium:\n{stderr_text[-4000:]}"
+            message += f"\nstderr Chromium:\n{safe_message(stderr_text[-4000:])}"
         raise RuntimeError(message)
 
-    browser.info = info
-    browser.websocket_url = info.webSocketDebuggerUrl
-    await browser.attach()
-    await browser.update_targets()
+    try:
+        browser.info = info
+        browser.websocket_url = info.webSocketDebuggerUrl
+        await browser.attach()
+        await browser.update_targets()
+    except BaseException as exc:
+        stderr_text = await collect_process_stderr(process)
+        reason = safe_message(exc) if isinstance(exc, Exception) else type(exc).__name__
+        message = f"Chromium открыл порт отладки, но подключение не завершено: {reason}."
+        if stderr_text:
+            message += f"\nstderr Chromium:\n{safe_message(stderr_text[-4000:])}"
+        raise RuntimeError(message) from exc
     logger.info("Chromium открыл порт CDP после штатного таймаута nodriver, подключение завершено")
     return browser
 

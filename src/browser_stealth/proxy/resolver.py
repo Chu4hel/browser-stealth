@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import time
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -60,12 +61,14 @@ class ProxyCandidate(BaseModel):
         Returns:
             Сконфигурированный объект ProxyConfig.
         """
-        return ProxyConfig(
-            protocol=self.protocol,  # type: ignore[arg-type]
-            host=self.host,
-            port=self.port,
-            username=self.username,
-            password=self.password,
+        return ProxyConfig.model_validate(
+            {
+                "protocol": self.protocol,
+                "host": self.host,
+                "port": self.port,
+                "username": self.username,
+                "password": self.password,
+            }
         )
 
 
@@ -89,6 +92,7 @@ class SmartProxyResolver:
             use_memory_cache: Использовать ли защищенный кэш в RAM вместо дискового файла (предотвращает сохранение паролей на диск).
             max_cache_entries: Максимальное количество записей в памяти при use_memory_cache=True.
         """
+        self._use_disk_cache = not use_memory_cache and cache_path is not None
         if use_memory_cache or cache_path is None:
             self.cache: BaseCacheBackend[str] = BoundedMemoryCacheBackend(
                 max_entries=max_cache_entries
@@ -98,8 +102,40 @@ class SmartProxyResolver:
             self.cache = FileCacheBackend(p)
         self.probe_timeout = probe_timeout
         self.target_url = target_url
-        self.probe_timeout = probe_timeout
-        self.target_url = target_url
+
+    @staticmethod
+    def _contains_credentials(raw: str) -> bool:
+        """Проверяет, содержит ли строка прокси учетные данные.
+
+        Args:
+            raw: Исходная строка прокси.
+
+        Returns:
+            True, если строка потенциально содержит логин или пароль.
+        """
+        if "@" in raw:
+            return True
+        try:
+            if parse_proxy(raw).has_auth:
+                return True
+        except Exception:
+            pass
+        parts = raw.split(":")
+        return len(parts) >= 4 and (parts[1].isdigit() or parts[-1].isdigit())
+
+    @staticmethod
+    def _cache_key(raw: str) -> str:
+        """Формирует безопасный ключ кэша без секретов.
+
+        Args:
+            raw: Исходная строка прокси.
+
+        Returns:
+            Исходная строка либо SHA-256 хеш для строк с учетными данными.
+        """
+        if SmartProxyResolver._contains_credentials(raw):
+            return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        return raw
 
     def generate_candidates(self, raw_proxy: str | None) -> list[str]:
         """Генерирует список кандидатов URL прокси в порядке приоритета проверки.
@@ -444,9 +480,7 @@ class SmartProxyResolver:
             await writer.drain()
 
             resp = await asyncio.wait_for(reader.read(8), timeout=timeout)
-            if len(resp) >= 2 and resp[1] in (0x5A, 0x5B):
-                return True
-            return False
+            return len(resp) >= 2 and resp[1] == 0x5A
         except Exception:
             return False
         finally:
@@ -481,10 +515,12 @@ class SmartProxyResolver:
         clean_raw = raw_proxy.strip().strip("'\"")
         should_force = force_check or force
 
-        # 1. Проверяем дисковый кэш
+        # 1. Проверяем кэш (дисковый кэш не хранит секреты и не отдаёт их)
+        cache_key = self._cache_key(clean_raw) if self._use_disk_cache else clean_raw
+        has_credentials = self._contains_credentials(clean_raw)
         if not should_force:
-            cached = self.cache.get(clean_raw)
-            if cached:
+            cached = self.cache.get(cache_key)
+            if cached and not ("***" in cached and has_credentials):
                 try:
                     masked_cached = parse_proxy(cached).masked_url
                 except Exception:
@@ -506,7 +542,12 @@ class SmartProxyResolver:
             logger.debug("Проверка кандидата прокси: %s", masked_cand)
             if await self.probe_proxy(cand):
                 logger.info("Кандидат прокси успешно верифицирован: %s", masked_cand)
-                self.cache.set(clean_raw, cand, ttl=7 * 86400)
+                if self._use_disk_cache and (has_credentials or self._contains_credentials(cand)):
+                    # В файловом кэше сохраняем только безопасную форму без пароля.
+                    safe_value = masked_cand if masked_cand != "***" else "***"
+                    self.cache.set(cache_key, safe_value, ttl=7 * 86400)
+                else:
+                    self.cache.set(cache_key, cand, ttl=7 * 86400)
                 return cand
 
         logger.warning(

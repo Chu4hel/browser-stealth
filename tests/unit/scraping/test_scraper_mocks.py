@@ -122,3 +122,60 @@ def test_mock_selenium_driver() -> None:
 
     link = first_card.find_element("css selector", "a.buy-btn")
     assert link.get_attribute("href") == "/items/101"
+
+
+@pytest.mark.asyncio
+async def test_mocks_support_child_combinator_and_compound_selectors() -> None:
+    """CSS-движок моков поддерживает `>` и compound-селекторы tag[attr=...]."""
+    html = """
+    <div class="wrap">
+        <a class="btn" data-id="101" href="/a">A</a>
+    </div>
+    <div class="wrap">
+        <span class="btn" data-id="102">B</span>
+    </div>
+    """
+    page = MockPlaywrightPage(html)
+    assert await page.locator("div.wrap > a.btn").count() == 1
+    assert await page.locator("div.wrap > .btn").count() == 2
+    assert await page.locator('a.btn[data-id="101"]').count() == 1
+    assert await page.locator('span[data-id="102"]').count() == 1
+    assert await page.locator('div.wrap > span[data-id="102"]').inner_text() == "B"
+
+    driver = MockSeleniumDriver(html)
+    assert len(driver.find_elements("css selector", "div.wrap > .btn")) == 2
+    assert driver.find_element("css selector", 'a.btn[data-id="101"]').text == "A"
+
+
+@pytest.mark.asyncio
+async def test_mocks_visibility_respects_hidden_and_styles() -> None:
+    """is_visible/is_displayed учитывают hidden, aria-hidden и инлайновые стили."""
+    html = """
+    <div id="visible">Visible</div>
+    <div hidden><span id="hidden-parent">Hidden</span></div>
+    <div aria-hidden="true">Aria</div>
+    <div style="display: none">None</div>
+    <div style="visibility: hidden">Vis</div>
+    <div style="opacity: 0">Opacity</div>
+    <input type="hidden" id="hidden-input">
+    """
+    page = MockPlaywrightPage(html)
+    assert await page.locator("#visible").is_visible() is True
+    assert await page.locator("#hidden-parent").is_visible() is False
+    assert await page.locator('[aria-hidden="true"]').is_visible() is False
+    assert await page.locator('div[style="display: none"]').is_visible() is False
+    assert await page.locator('div[style="visibility: hidden"]').is_visible() is False
+    assert await page.locator('div[style="opacity: 0"]').is_visible() is False
+    assert await page.locator("#hidden-input").is_visible() is False
+
+    driver = MockSeleniumDriver(html)
+    assert driver.find_element("css selector", "#visible").is_displayed() is True
+    assert driver.find_element("css selector", "#hidden-parent").is_displayed() is False
+
+
+@pytest.mark.asyncio
+async def test_mock_nodriver_evaluate_accepts_cdp_keyword_arguments() -> None:
+    """MockNodriverTab.evaluate принимает return_by_value и await_promise."""
+    tab = MockNodriverTab(SAMPLE_HTML)
+    result = await tab.evaluate("document.title", return_by_value=True, await_promise=False)
+    assert result == "Test Store"

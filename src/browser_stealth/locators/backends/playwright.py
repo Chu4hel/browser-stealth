@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from browser_stealth.exceptions import BrowserSessionDisconnectedError, StaleTargetError
@@ -13,10 +14,12 @@ from browser_stealth.locators.backends._pw_frames import (
     attach_navigation_listener,
     get_page_doc_states,
     get_pw_document_identity,
+    get_pw_frame_path,
     pw_frame_content_origin,
     pw_hit_test_top_level,
     resolve_pw_frame_path,
 )
+from browser_stealth.locators.backends._pw_locator_scripts import ELEMENT_AT_POINT_JS
 from browser_stealth.locators.backends.protocol import (
     DocumentIdentity,
     FrameLocalPoint,
@@ -102,6 +105,37 @@ class PlaywrightLocatorBackend:
             Кортеж ``(frame_ctx, frame_path, frame_id)``.
         """
         return await resolve_pw_frame_path(self._target, steps)
+
+    async def resolve_frame_by_path(
+        self,
+        frame_path: tuple[str, ...],
+        deadline: Deadline,
+    ) -> tuple[Any, tuple[str, ...], str]:
+        """Находит Playwright ``Frame`` по сохранённому ``frame_path``.
+
+        Args:
+            frame_path: Путь идентификаторов фреймов от main frame.
+            deadline: Единый дедлайн операции.
+
+        Returns:
+            Кортеж ``(frame_ctx, frame_path, frame_id)``.
+
+        Raises:
+            StaleTargetError: Если frame с таким путём отсутствует на странице.
+        """
+        _ = deadline
+        main_frame = getattr(self._page, "main_frame", self._page)
+        if not frame_path:
+            return main_frame, (), "main"
+        frames = getattr(self._page, "frames", None)
+        candidates = list(frames) if isinstance(frames, (list, tuple)) else [main_frame]
+        for fr in candidates:
+            path, frame_id = get_pw_frame_path(self._page, fr)
+            if path == frame_path:
+                return fr, path, frame_id
+        raise StaleTargetError(
+            "Целевой frame из VisionMatch не найден на странице", operation="vision"
+        )
 
     async def get_document_identity(
         self,
@@ -248,31 +282,35 @@ class PlaywrightLocatorBackend:
         Returns:
             Кортеж ``(frame_ctx, frame_path, frame_id, ProbeResult)``.
         """
-        handles = await locator.element_handles()
         state_fn = build_element_state_script()
         qualified_handles: list[Any] = []
         candidates: list[ProbeMatch] = []
-        for h in handles:
-            st = await h.evaluate(state_fn)
-            ok = (
-                bool(st.get(expected_state, False))
-                if expected_state != "attached"
-                else bool(st.get("attached", False))
-            )
-            if ok:
-                qualified_handles.append(h)
-                candidates.append(
-                    ProbeMatch(
-                        index=len(candidates),
-                        kind=to_candidate_kind(st.get("kind")),
-                        attached=bool(st.get("attached", True)),
-                        visible=bool(st.get("visible", False)),
-                        enabled=bool(st.get("enabled", False)),
-                        editable=bool(st.get("editable", False)),
-                    )
+        while True:
+            handles = await locator.element_handles()
+            for h in handles:
+                st = await h.evaluate(state_fn)
+                ok = (
+                    bool(st.get(expected_state, False))
+                    if expected_state != "attached"
+                    else bool(st.get("attached", False))
                 )
-            else:
-                await h.dispose()
+                if ok:
+                    qualified_handles.append(h)
+                    candidates.append(
+                        ProbeMatch(
+                            index=len(candidates),
+                            kind=to_candidate_kind(st.get("kind")),
+                            attached=bool(st.get("attached", True)),
+                            visible=bool(st.get("visible", False)),
+                            enabled=bool(st.get("enabled", False)),
+                            editable=bool(st.get("editable", False)),
+                        )
+                    )
+                else:
+                    await h.dispose()
+            if qualified_handles or deadline.expired():
+                break
+            await asyncio.sleep(min(0.05, max(0.0, deadline.remaining())))
 
         count = len(qualified_handles)
         selected_handle = None
@@ -285,14 +323,17 @@ class PlaywrightLocatorBackend:
                     await h.dispose()
 
         frame_ctx = self._target
+        frame_path: tuple[str, ...] = ()
+        frame_id = "main"
         if selected_handle is not None:
             owner_frame = await selected_handle.owner_frame()
             if owner_frame is not None:
                 frame_ctx = owner_frame
+                frame_path, frame_id = get_pw_frame_path(self._page, owner_frame)
         return (
             frame_ctx,
-            (),
-            "main",
+            frame_path,
+            frame_id,
             ProbeResult(count=count, candidates=tuple(candidates), handle=selected_handle),
         )
 
@@ -465,22 +506,7 @@ class PlaywrightLocatorBackend:
         lx = point.x - origin.x
         ly = point.y - origin.y
         res_handle = await frame_ctx.evaluate_handle(
-            """({ x, y, expectedState }) => {
-              const stack = document.elementsFromPoint(x, y);
-              if (!stack || !stack.length) return { count: 0, candidates: [], element: null };
-              const top = stack[0];
-              const visible = Boolean(top && top.isConnected && top.getBoundingClientRect().width > 0);
-              const enabled = Boolean(top && !top.disabled && top.getAttribute('aria-disabled') !== 'true');
-              const ok = expectedState === 'attached' ? Boolean(top && top.isConnected)
-                       : expectedState === 'visible' ? visible
-                       : visible && enabled;
-              if (!ok) return { count: 0, candidates: [], element: null };
-              return {
-                count: 1,
-                candidates: [{ index: 0, kind: 'element', attached: true, visible, enabled, editable: false }],
-                element: top,
-              };
-            }""",
+            ELEMENT_AT_POINT_JS,
             {"x": lx, "y": ly, "expectedState": expected_state},
         )
         try:

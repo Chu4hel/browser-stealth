@@ -245,6 +245,7 @@ class FingerprintProfile(BaseModel):
             screen_avail_top=self.screen.avail_top,
             screen_avail_left=self.screen.avail_left,
             device_pixel_ratio=self.screen.device_pixel_ratio,
+            color_depth=self.screen.color_depth,
             media_devices=[d.model_dump() for d in self.media_devices]
             if self.media_devices
             else None,

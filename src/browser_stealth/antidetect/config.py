@@ -94,6 +94,12 @@ class AntidetectConfig(BaseModel):
         default=None,
         description="Эмулируемый коэффициент масштабирования (window.devicePixelRatio).",
     )
+    color_depth: int | None = Field(
+        default=None,
+        ge=1,
+        le=64,
+        description="Эмулируемая глубина цвета экрана (screen.colorDepth/pixelDepth).",
+    )
     media_devices: list[dict[str, Any]] | None = Field(
         default=None,
         description="Список эмулируемых медиа-устройств (микрофоны, динамики, веб-камеры).",
@@ -493,6 +499,7 @@ class AntidetectConfig(BaseModel):
             screen_avail_top=self.screen_avail_top,
             screen_avail_left=self.screen_avail_left,
             device_pixel_ratio=self.device_pixel_ratio,
+            color_depth=self.color_depth,
             media_devices=self.media_devices,
             is_mobile=self.is_mobile,
             has_touch=self.has_touch,

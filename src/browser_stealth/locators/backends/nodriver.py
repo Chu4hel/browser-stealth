@@ -23,6 +23,15 @@ from browser_stealth.locators.backends._nd_frames import (
     require_nodriver_cdp,
     resolve_nd_frame_path,
 )
+from browser_stealth.locators.backends._nodriver_point import (
+    _build_handle_probe_script,
+    _is_point_handle,
+    _point_coords,
+    _point_target_expr,
+    build_elements_from_point_script,
+    build_hit_test_script,
+    build_point_state_script,
+)
 from browser_stealth.locators.backends._parsing import parse_probe_payload
 from browser_stealth.locators.backends.protocol import (
     DocumentIdentity,
@@ -41,25 +50,6 @@ from browser_stealth.locators.models import (
     LocatorState,
     StrategyKind,
 )
-
-
-def _build_handle_probe_script(handle: dict[str, Any]) -> str:
-    """Строит JS-скрипт повторного поиска элемента по сохранённому дескриптору handle."""
-    return build_probe_script(
-        kind=handle["kind"],
-        selector=handle.get("selector"),
-        xpath=handle.get("xpath"),
-        test_id=handle.get("test_id"),
-        role=handle.get("role"),
-        name=handle.get("name"),
-        text=handle.get("text"),
-        exact=bool(handle.get("exact", False)),
-        scope=handle.get("scope"),
-        shadow=bool(handle.get("shadow", False)),
-        expected_state="attached",
-        return_element=True,
-        select_index=int(handle.get("index", 0)),
-    )
 
 
 class NodriverLocatorBackend:
@@ -121,6 +111,25 @@ class NodriverLocatorBackend:
             Кортеж ``(frame_ctx, frame_path, frame_id)``.
         """
         return await resolve_nd_frame_path(self._tab, steps, self._eval_json)
+
+    async def resolve_frame_by_path(
+        self,
+        frame_path: tuple[str, ...],
+        deadline: Deadline,
+    ) -> tuple[Any, tuple[str, ...], str]:
+        """Возвращает контекст вкладки nodriver для сохранённого ``frame_path``.
+
+        Args:
+            frame_path: Путь идентификаторов фреймов от корня.
+            deadline: Единый дедлайн операции.
+
+        Returns:
+            Кортеж ``(tab, frame_path, frame_id)``.
+        """
+        _ = deadline
+        if not frame_path:
+            return await resolve_nd_frame_path(self._tab, (), self._eval_json)
+        return self._tab, frame_path, frame_path[-1]
 
     async def get_document_identity(
         self,
@@ -319,7 +328,22 @@ class NodriverLocatorBackend:
         Raises:
             StaleTargetError: Если целевой элемент больше недоступен.
         """
+        if _is_point_handle(handle):
+            x, y = _point_coords(handle)
+            st = await self._eval_json(build_point_state_script(handle))
+            if isinstance(st, dict):
+                return CandidateDescription(
+                    index=0,
+                    kind=st.get("kind", "element"),
+                    attached=bool(st.get("attached", True)),
+                    visible=bool(st.get("visible", False)),
+                    enabled=bool(st.get("enabled", False)),
+                    editable=bool(st.get("editable", False)),
+                )
+            _ = (x, y)
+            raise StaleTargetError("Целевой элемент nodriver больше недоступен", operation="action")
         if isinstance(handle, dict) and "kind" in handle:
+            expected_state = str(handle.get("expected_state", "attached"))
             res = await self.probe(
                 frame_ctx,
                 handle["kind"],
@@ -333,14 +357,14 @@ class NodriverLocatorBackend:
                     exact=bool(handle.get("exact", False)),
                     scope=handle.get("scope"),
                     shadow=bool(handle.get("shadow", False)),
-                    state="attached",
+                    state=expected_state,
                 ),
-                expected_state="attached",
+                expected_state=expected_state,
                 select_index=None,
                 deadline=Deadline.from_timeout(1.0),
             )
             idx = int(handle.get("index", 0))
-            if idx < len(res.candidates):
+            if 0 <= idx < len(res.candidates):
                 return res.candidates[idx].to_candidate_description()
         raise StaleTargetError("Целевой элемент nodriver больше недоступен", operation="action")
 
@@ -371,6 +395,9 @@ class NodriverLocatorBackend:
             )
         if not isinstance(handle, dict):
             raise StaleTargetError("Некорректный handle nodriver", operation="action")
+        if _is_point_handle(handle):
+            px, py = _point_coords(handle)
+            return ViewportRect(x=px, y=py, width=0.0, height=0.0)
         script = _build_handle_probe_script(handle)
         rect = await self._eval_json(
             f"(() => {{ const r = {script}; if (!r.element) return null; "
@@ -394,7 +421,7 @@ class NodriverLocatorBackend:
             handle: Дескриптор элемента nodriver.
             deadline: Единый дедлайн операции.
         """
-        if not isinstance(handle, dict):
+        if not isinstance(handle, dict) or _is_point_handle(handle):
             return
         script = _build_handle_probe_script(handle)
         await self._tab.evaluate(
@@ -454,31 +481,13 @@ class NodriverLocatorBackend:
                 "Hit-test дочернего frame nodriver требует явного преобразования",
                 operation="action",
             )
-        target_expr = (
-            f"({_build_handle_probe_script(handle)}).element"
-            if isinstance(handle, dict)
-            else "null"
-        )
-        res = await self._eval_json(
-            f"""(() => {{
-              const x = {point.x};
-              const y = {point.y};
-              const vw = window.innerWidth || document.documentElement.clientWidth || 0;
-              const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-              if (x < 0 || y < 0 || x >= vw || y >= vh) return {{ status: 'outside_viewport', top_element: null }};
-              const top = document.elementFromPoint(x, y);
-              if (!top) return {{ status: 'no_hit', top_element: null }};
-              const target = {target_expr};
-              const desc = (top.tagName || 'unknown').toLowerCase() + (top.id ? '#' + top.id : '');
-              if (!target || top === target) return {{ status: 'target', top_element: desc }};
-              let cur = top;
-              while (cur) {{
-                if (cur === target) return {{ status: 'descendant', top_element: desc }};
-                cur = cur.parentNode || cur.host || null;
-              }}
-              return {{ status: 'overlay', top_element: desc }};
-            }})()"""
-        )
+        if _is_point_handle(handle):
+            target_expr = _point_target_expr(handle)
+        elif isinstance(handle, dict):
+            target_expr = f"({_build_handle_probe_script(handle)}).element"
+        else:
+            target_expr = "null"
+        res = await self._eval_json(build_hit_test_script(point, target_expr))
         return HitTestOutcome(
             status=res.get("status", "no_hit"), top_element=res.get("top_element")
         )
@@ -502,23 +511,7 @@ class NodriverLocatorBackend:
         Returns:
             Результат ``ProbeResult`` с найденным элементом.
         """
-        res = await self._eval_json(
-            f"""(() => {{
-              const stack = document.elementsFromPoint({point.x}, {point.y});
-              if (!stack || !stack.length) return {{ count: 0, candidates: [] }};
-              const top = stack[0];
-              const visible = Boolean(top && top.isConnected && top.getBoundingClientRect().width > 0);
-              const enabled = Boolean(top && !top.disabled && top.getAttribute('aria-disabled') !== 'true');
-              const ok = {json.dumps(expected_state)} === 'attached' ? Boolean(top && top.isConnected)
-                       : {json.dumps(expected_state)} === 'visible' ? visible
-                       : visible && enabled;
-              if (!ok) return {{ count: 0, candidates: [] }};
-              return {{
-                count: 1,
-                candidates: [{{ index: 0, kind: 'element', attached: true, visible, enabled, editable: false }}]
-              }};
-            }})()"""
-        )
+        res = await self._eval_json(build_elements_from_point_script(point, expected_state))
         candidates = tuple(
             ProbeMatch(
                 index=0,
@@ -530,7 +523,17 @@ class NodriverLocatorBackend:
             )
             for c in (res.get("candidates") or [])
         )
-        handle = {"kind": "point", "x": point.x, "y": point.y} if candidates else None
+        token = res.get("token")
+        handle: dict[str, Any] | None = None
+        if candidates:
+            handle = {
+                "kind": "point",
+                "x": point.x,
+                "y": point.y,
+                "expected_state": expected_state,
+            }
+            if isinstance(token, str) and token:
+                handle["token"] = token
         return ProbeResult(count=int(res.get("count", 0)), candidates=candidates, handle=handle)
 
     async def capture_viewport(

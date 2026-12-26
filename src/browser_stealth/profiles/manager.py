@@ -285,6 +285,21 @@ class ProfileManager:
         """
         return migrate_profile_file(filepath, password=password, kdf=kdf)
 
+    @staticmethod
+    def _has_configured_attr(obj: Any, name: str) -> bool:
+        """Проверяет наличие явно заданного или классового атрибута без обхода mock-ов.
+
+        ``MagicMock`` генерирует любой атрибут при обращении, поэтому для
+        mock-подобных объектов проверяется только реальный ``__dict__``.
+        """
+        instance_dict = getattr(obj, "__dict__", None)
+        if isinstance(instance_dict, dict) and name in instance_dict:
+            return True
+        cls = type(obj)
+        if cls.__module__ == "unittest.mock":
+            return False
+        return any(name in base.__dict__ for base in cls.__mro__)
+
     @classmethod
     async def save_profile_after_warmup(
         cls,
@@ -315,41 +330,38 @@ class ProfileManager:
 
         from browser_stealth.humanize._deps import _is_nodriver
 
-        if driver_type == "selenium":
+        normalized_driver = (
+            driver_type.strip().lower() if isinstance(driver_type, str) else driver_type
+        )
+        if normalized_driver not in (None, "playwright", "nodriver", "selenium"):
+            raise ValueError(
+                f"Недопустимый driver_type: {driver_type!r}. "
+                "Ожидается 'playwright', 'nodriver' или 'selenium'."
+            )
+
+        if normalized_driver == "selenium":
             profile = cls.export_from_selenium(browser_obj)
-        elif driver_type == "nodriver":
+        elif normalized_driver == "nodriver":
             profile = await cls.export_from_nodriver(browser_obj)
-        elif driver_type == "playwright":
+        elif normalized_driver == "playwright":
             context = getattr(browser_obj, "context", browser_obj)
             profile = await cls.export_from_playwright(context)
+        elif _is_nodriver(browser_obj):
+            profile = await cls.export_from_nodriver(browser_obj)
+        elif cls._has_configured_attr(browser_obj, "context"):
+            context = getattr(browser_obj, "context", browser_obj)
+            profile = await cls.export_from_playwright(context)
+        elif (
+            cls._has_configured_attr(browser_obj, "storage_state")
+            or cls._has_configured_attr(browser_obj, "new_page")
+            or cls._has_configured_attr(browser_obj, "add_cookies")
+        ):
+            profile = await cls.export_from_playwright(browser_obj)
+        elif callable(getattr(browser_obj, "get_cookies", None)):
+            profile = cls.export_from_selenium(browser_obj)
         else:
-            try:
-                from unittest.mock import Mock
-
-                is_mock = isinstance(browser_obj, Mock)
-            except ImportError:
-                is_mock = False
-
-            if is_mock:
-                if getattr(browser_obj, "_is_nodriver", False) is True:
-                    profile = await cls.export_from_nodriver(browser_obj)
-                elif "context" in browser_obj.__dict__ or "storage_state" in browser_obj.__dict__:
-                    context = getattr(browser_obj, "context", browser_obj)
-                    profile = await cls.export_from_playwright(context)
-                else:
-                    try:
-                        profile = cls.export_from_selenium(browser_obj)
-                    except Exception:
-                        context = getattr(browser_obj, "context", browser_obj)
-                        profile = await cls.export_from_playwright(context)
-            else:
-                if _is_nodriver(browser_obj):
-                    profile = await cls.export_from_nodriver(browser_obj)
-                elif hasattr(browser_obj, "get_cookies"):
-                    profile = cls.export_from_selenium(browser_obj)
-                else:
-                    context = getattr(browser_obj, "context", browser_obj)
-                    profile = await cls.export_from_playwright(context)
+            context = getattr(browser_obj, "context", browser_obj)
+            profile = await cls.export_from_playwright(context)
 
         profile.metadata["warmed_up"] = "true"
         profile.metadata["last_warmed_up_at"] = datetime.datetime.now(datetime.UTC).isoformat()

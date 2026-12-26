@@ -14,6 +14,7 @@ from browser_stealth.antidetect import get_browser_launch_args
 from browser_stealth.antidetect.flags import FlagPolicy, sanitize_browser_args
 from browser_stealth.fs import atomic_write
 from browser_stealth.launchers._browser_paths import resolve_profile_dir
+from browser_stealth.launchers._cdp_startup import pick_pending_browser, registered_browsers
 from browser_stealth.launchers._nodriver_process import (
     close_nodriver_browser,
     force_kill_process,
@@ -22,15 +23,13 @@ from browser_stealth.launchers._nodriver_tabs import close_tab
 from browser_stealth.launchers._session_storage import (
     _clear_profile_session_entries,
     _copy_session_entries,
+    _remove_restore_marker,
     _rollback_owner_state,
+    _sanitize_profile_state,
     _session_entries,
 )
 from browser_stealth.logging import get_logger as setup_logger
-from browser_stealth.profiles.hygiene import (
-    is_profile_locked,
-    sanitize_profile,
-    sanitize_profile_crash_state,
-)
+from browser_stealth.profiles.hygiene import is_profile_locked
 
 logger = setup_logger(__name__)
 
@@ -155,21 +154,6 @@ def _recover_previous_backup(profile_path: Path) -> None:
                 exc,
             )
             raise
-
-
-def _remove_restore_marker(profile_path: Path, restore_marker: Path) -> None:
-    """Снимает признак незавершённого восстановления сессии профиля."""
-    if not restore_marker.exists():
-        return
-    try:
-        restore_marker.unlink()
-    except OSError as exc:
-        logger.warning(
-            "Не удалось снять признак незавершённого восстановления сессии профиля '%s': %s",
-            profile_path,
-            exc,
-        )
-        raise
 
 
 def _backup_preserved_sessions(profile_path: Path) -> None:
@@ -301,19 +285,6 @@ def _remove_preserved_sessions_backup(profile_path: Path) -> None:
     _remove_restore_marker(profile_path, profile_path / _RESTORE_IN_PROGRESS_MARKER)
 
 
-def _sanitize_profile_state(profile_path: Path, *, preserve_session_tabs: bool) -> None:
-    """Сбрасывает флаги краша профиля с сохранением или очисткой сессионных вкладок."""
-    if preserve_session_tabs:
-        sanitize_profile(
-            profile_path,
-            reset_crash_flags=True,
-            clear_sessions=False,
-            restore_on_startup=1,
-        )
-        return
-    sanitize_profile_crash_state(profile_path)
-
-
 class ChromiumProcessManager:
     """Управляет жизненным циклом процесса Chromium через nodriver, сетевым окружением и сессиями."""
 
@@ -441,9 +412,14 @@ class ChromiumProcessManager:
             )
 
         if is_profile_locked(p_path):
-            logger.warning(
-                "Каталог профиля '%s' заблокирован существующим процессом Chromium. Санитизация...",
-                profile_name or p_path.name,
+            if proxy_tunnel is not None:
+                try:
+                    await proxy_tunnel.stop()
+                except Exception:
+                    pass
+            raise RuntimeError(
+                f"Каталог профиля '{p_path}' заблокирован существующим процессом Chromium; "
+                "повторный запуск запрещён"
             )
         marker_path = p_path / _SESSION_OWNER_MARKER
         previous_marker: str | None = None
@@ -458,6 +434,7 @@ class ChromiumProcessManager:
         profile_sanitized = False
         invalidated_snapshot_markers: list[Path] = []
         uc = _nd._get_nodriver_module()
+        known_browsers = registered_browsers(uc)
         browser: Any | None = None
         try:
             atomic_write(marker_path, content=owner_token)
@@ -529,15 +506,19 @@ class ChromiumProcessManager:
                 self._preserved_browsers.discard(id(browser))
             return browser, proxy_tunnel
         except BaseException:
-            if browser is not None:
+            pending = browser
+            if pending is None:
+                pending = pick_pending_browser(uc, known_browsers)
+            if pending is not None:
                 try:
                     await close_nodriver_browser(
-                        browser,
+                        pending,
                         timeout=5.0,
                         force_kill_fn=force_kill_process,
                     )
                 except Exception as exc:
                     logger.debug("Ошибка очистки незавершённого запуска Chromium: %s", exc)
+            if browser is not None:
                 browser_id = id(browser)
                 self._known_browsers.pop(browser_id, None)
                 self._known_browsers_strong.pop(browser_id, None)
@@ -644,8 +625,18 @@ class ChromiumProcessManager:
                             transport.close()
                         except Exception:
                             pass
+
+                await close_nodriver_browser(
+                    browser,
+                    timeout=2.0,
+                    force_kill_fn=force_kill_process,
+                )
             except Exception as exc:
-                logger.debug("Ошибка при вызове browser.stop(): %s", exc)
+                logger.debug("Ошибка при закрытии браузера: %s", exc)
+                proc = getattr(browser, "_process", None)
+                pid = getattr(proc, "pid", None)
+                if isinstance(pid, int) and not isinstance(pid, bool):
+                    await force_kill_process(proc, pid)
             finally:
                 owns_profile = False
                 if p_path is not None:

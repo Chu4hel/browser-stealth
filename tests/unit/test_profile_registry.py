@@ -28,14 +28,22 @@ from browser_stealth.profiles.portability import (
 )
 
 
-def _mp_acquire_worker(db_path: str, profile_id: str, owner: str, out_q: Any) -> None:
+def _mp_acquire_worker(
+    db_path: str,
+    profile_id: str,
+    owner: str,
+    out_q: Any,
+    barrier: Any = None,
+) -> None:
     """Процесс-воркер для проверки межпроцессной атомарности SQLite acquire."""
 
     async def _run() -> str:
         reg = ProfileRegistry(db_path)
+        if barrier is not None:
+            barrier.wait(timeout=15)
         try:
             lease = await reg.acquire(profile_id, owner=owner, ttl=10.0)
-            await asyncio.sleep(0.25)
+            await asyncio.sleep(0.5)
             await lease.release()
             return "acquired"
         except ProfileLeaseLostError:
@@ -101,8 +109,9 @@ def test_registry_multiprocess_atomicity(tmp_path: Path) -> None:
 
     ctx = multiprocessing.get_context("spawn")
     q: Any = ctx.Queue()
-    p1 = ctx.Process(target=_mp_acquire_worker, args=(str(db_path), "mp-1", "proc-1", q))
-    p2 = ctx.Process(target=_mp_acquire_worker, args=(str(db_path), "mp-1", "proc-2", q))
+    barrier = ctx.Barrier(2)
+    p1 = ctx.Process(target=_mp_acquire_worker, args=(str(db_path), "mp-1", "proc-1", q, barrier))
+    p2 = ctx.Process(target=_mp_acquire_worker, args=(str(db_path), "mp-1", "proc-2", q, barrier))
     p1.start()
     p2.start()
     p1.join(timeout=15)

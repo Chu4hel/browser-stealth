@@ -18,6 +18,31 @@ logger = setup_logger(__name__)
 T = TypeVar("T")
 
 
+def _parse_bool(value: Any) -> bool:
+    """Корректно разбирает логическое значение из конфигурации.
+
+    Args:
+        value: Значение bool, числа или строки.
+
+    Returns:
+        Разобранное логическое значение.
+
+    Raises:
+        ValueError: Если значение не удалось однозначно распознать.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in ("1", "true", "yes", "on", "y", "да"):
+            return True
+        if normalized in ("0", "false", "no", "off", "n", "нет", ""):
+            return False
+    raise ValueError(f"Некорректное логическое значение: {value!r}")
+
+
 class IdleReaperConfig(BaseModel):
     """Декларативная конфигурация сторожевого таймера неактивности и Scale-to-Zero."""
 
@@ -120,11 +145,13 @@ class IdleReaperConfig(BaseModel):
 
                 raw_enabled = get_config_value(section, "enabled", fallback=None)
                 if raw_enabled is not None:
-                    data["enabled"] = bool(raw_enabled)
+                    data["enabled"] = _parse_bool(raw_enabled)
             except Exception:
                 pass
 
         data.update(overrides)
+        if "enabled" in data and not isinstance(data["enabled"], bool):
+            data["enabled"] = _parse_bool(data["enabled"])
         return cls(**data)
 
 
@@ -183,7 +210,11 @@ class IdleBrowserReaper(Generic[T]):
         if enabled is not None:
             overrides["enabled"] = enabled
 
-        self._config = base_config.model_copy(update=overrides) if overrides else base_config
+        self._config = (
+            IdleReaperConfig.model_validate({**base_config.model_dump(), **overrides})
+            if overrides
+            else base_config
+        )
         self._task: asyncio.Task[None] | None = None
 
     @classmethod
@@ -249,7 +280,11 @@ class IdleBrowserReaper(Generic[T]):
         if enabled is not None:
             overrides["enabled"] = enabled
 
-        self._config = base.model_copy(update=overrides) if overrides else base
+        self._config = (
+            IdleReaperConfig.model_validate({**base.model_dump(), **overrides})
+            if overrides
+            else base
+        )
 
     @property
     def config(self) -> IdleReaperConfig:

@@ -7,10 +7,12 @@ from .clipboard import (
     ENABLE_SYSTEM_COPY_MENU_JS,
     GET_COPIED_CLIPBOARD_JS,
     INSTALL_CLIPBOARD_HOOK_JS,
+    SET_COPIED_CLIPBOARD_JS,
     apply_clipboard_isolation,
     copy_to_system_clipboard,
     enable_system_copy_menu,
     get_isolated_clipboard_text,
+    set_isolated_clipboard_text,
 )
 from .config import AntidetectConfig
 from .context_menu_extension import (
@@ -61,6 +63,7 @@ __all__ = [
     "INSTALL_CLIPBOARD_HOOK_JS",
     "NATIVE_COPY_MENU_ID",
     "NATIVE_COPY_MENU_TITLE",
+    "SET_COPIED_CLIPBOARD_JS",
     "UNSUPPORTED_CHROMIUM_FLAGS",
     "AntidetectApplyReport",
     "AntidetectConfig",
@@ -88,4 +91,5 @@ __all__ = [
     "get_isolated_clipboard_text",
     "raise_for_unsupported_flags",
     "sanitize_browser_args",
+    "set_isolated_clipboard_text",
 ]

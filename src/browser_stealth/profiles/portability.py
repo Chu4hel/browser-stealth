@@ -19,6 +19,8 @@ from browser_stealth.profiles.models import BrowserProfile, CookieData
 
 _MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
 _MAX_MEMBER_BYTES = 50 * 1024 * 1024
+_MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
+_READ_CHUNK_SIZE = 64 * 1024
 
 
 def build_backend_manifest(
@@ -100,17 +102,39 @@ def validate_transfer_archive(path: str | Path) -> tuple[PortabilityManifest, Br
 
     try:
         with zipfile.ZipFile(archive_path, mode="r") as zf:
+            infos = zf.infolist()
+            names = [info.filename for info in infos]
+            if len(names) != len(set(names)):
+                raise StorageError("Архив профиля содержит дублирующиеся имена файлов")
+            if len(names) != 2 or set(names) != {"manifest.json", "profile.json"}:
+                raise StorageError("Архив должен содержать ровно manifest.json и profile.json")
+            total_size = 0
+            for info in infos:
+                if info.is_dir():
+                    raise StorageError("Архив профиля не должен содержать каталоги")
+                if info.file_size > _MAX_MEMBER_BYTES:
+                    raise StorageError("Превышен допустимый размер файла в архиве профиля")
+                total_size += info.file_size
+                if total_size > _MAX_UNCOMPRESSED_BYTES:
+                    raise StorageError("Превышен допустимый суммарный размер распакованных данных")
             bad = zf.testzip()
             if bad is not None:
                 raise StorageError("Архив профиля повреждён (CRC error)")
-            names = zf.namelist()
-            if set(names) != {"manifest.json", "profile.json"}:
-                raise StorageError("Архив должен содержать ровно manifest.json и profile.json")
-            for info in zf.infolist():
-                if info.file_size > _MAX_MEMBER_BYTES:
-                    raise StorageError("Превышен допустимый размер файла в архиве профиля")
-            manifest_raw = zf.read("manifest.json")
-            profile_raw = zf.read("profile.json")
+            chunks: dict[str, bytearray] = {
+                "manifest.json": bytearray(),
+                "profile.json": bytearray(),
+            }
+            for name in ("manifest.json", "profile.json"):
+                info = zf.getinfo(name)
+                with zf.open(info, mode="r") as member:
+                    while chunk := member.read(_READ_CHUNK_SIZE):
+                        chunks[name].extend(chunk)
+                        if len(chunks[name]) > _MAX_MEMBER_BYTES:
+                            raise StorageError("Превышен допустимый размер файла в архиве профиля")
+                if len(chunks[name]) != info.file_size:
+                    raise StorageError("Размер файла в архиве не соответствует заголовку")
+            manifest_raw = bytes(chunks["manifest.json"])
+            profile_raw = bytes(chunks["profile.json"])
     except zipfile.BadZipFile as exc:
         raise StorageError("Повреждённый ZIP-архив профиля") from exc
 

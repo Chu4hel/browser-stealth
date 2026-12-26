@@ -41,7 +41,10 @@ class RoundRobinRotation(ProfileRotationStrategy[TProfile]):
     """Циклическая стратегия ротации профилей (Round-Robin)."""
 
     def __init__(self) -> None:
-        self._last_index: int = -1
+        # Храним ключ последнего выбранного профиля, а не индекс в
+        # отфильтрованном списке: при исключениях индекс указывал на чужой
+        # элемент и давал повторы/пропуски.
+        self._last_key: str | None = None
 
     def select(
         self,
@@ -67,8 +70,14 @@ class RoundRobinRotation(ProfileRotationStrategy[TProfile]):
         if not candidates:
             return None
 
-        self._last_index = (self._last_index + 1) % len(candidates)
-        return candidates[self._last_index]
+        index = 0
+        if self._last_key is not None:
+            keys = [k_fn(candidate) for candidate in candidates]
+            if self._last_key in keys:
+                index = (keys.index(self._last_key) + 1) % len(candidates)
+        chosen = candidates[index]
+        self._last_key = k_fn(chosen)
+        return chosen
 
 
 class LeastUsedRotation(ProfileRotationStrategy[TProfile]):
@@ -160,6 +169,16 @@ class StickyAffinityRotation(ProfileRotationStrategy[TProfile]):
         self._ttl_seconds = ttl_seconds
         self._affinity_map: dict[str, tuple[str, float]] = {}
 
+    def _prune_expired(self, now: float) -> None:
+        """Удаляет просроченные привязки, чтобы карта не росла бесконечно."""
+        expired = [
+            session_id
+            for session_id, (_, bound_time) in self._affinity_map.items()
+            if now - bound_time > self._ttl_seconds
+        ]
+        for session_id in expired:
+            self._affinity_map.pop(session_id, None)
+
     def bind(self, session_id: str, profile_key: str) -> None:
         """Явно закрепляет сессию за профилем.
 
@@ -167,7 +186,9 @@ class StickyAffinityRotation(ProfileRotationStrategy[TProfile]):
             session_id: Идентификатор пользовательской сессии.
             profile_key: Уникальный ключ профиля, закрепляемого за сессией.
         """
-        self._affinity_map[session_id] = (profile_key, time.time())
+        now = time.time()
+        self._prune_expired(now)
+        self._affinity_map[session_id] = (profile_key, now)
 
     def unbind(self, session_id: str) -> None:
         """Снимает закрепление сессии.
@@ -198,6 +219,7 @@ class StickyAffinityRotation(ProfileRotationStrategy[TProfile]):
         """
         k_fn = key_fn or str
         now = time.time()
+        self._prune_expired(now)
 
         if session_id and session_id in self._affinity_map:
             bound_key, bound_time = self._affinity_map[session_id]
