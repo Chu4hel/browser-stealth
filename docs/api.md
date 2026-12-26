@@ -39,6 +39,12 @@
 | `find_unsupported_flags` | Диагностика: поиск опасных флагов Chromium без изменения списка |
 | `raise_for_unsupported_flags` | Строгая валидация аргументов с выбросом `UnsupportedBrowserFlagError` |
 | `FlagPolicy` | Политика обработки опасных флагов: `SANITIZE`, `ERROR`, `IGNORE` |
+| `apply_clipboard_isolation` | Изоляция виртуального буфера обмена страницы/вкладки с общим токеном разрешения для её контекста |
+| `copy_to_system_clipboard` | Явная запись текста в системный буфер ОС при наличии разрешения изоляции |
+| `enable_system_copy_menu` | Включение контекстного меню копирования при выделенном тексте (требует изоляции) |
+| `get_isolated_clipboard_text` | Чтение текста из виртуального буфера обмена без обращения к ОС |
+| `get_context_menu_launch_args`, `NATIVE_COPY_MENU_ID` | Аргументы запуска и идентификатор MV3-расширения нативного меню копирования; `existing_args` объединяет списки расширений |
+| `merge_extension_launch_args` | Объединение аргументов расширений Chromium в `context_menu_extension` без смешивания разрешённых и загружаемых списков |
 
 ---
 
@@ -86,6 +92,7 @@
 | `NavigationResult` | Нормализованный результат `goto()` с final URL и wait semantics |
 | `RouteDecision` | Разрешение или запрет навигации из route guard |
 | `verify_cdp_endpoint` | Проверка CDP через `/json/version` |
+| `ChromiumProcessManager` | Управление процессом Chromium через nodriver; `preserve_session_tabs=True` сохраняет вкладки, делает резервную копию сессии и восстанавливает её после очистки |
 
 ### BrowserSession
 
@@ -178,7 +185,7 @@
 |---|---|
 | `FingerprintSynthesizer` | Процедурный генератор непротиворечивых аппаратных профилей; импорт из `browser_stealth.fingerprint` |
 | `FingerprintProfile` | Структурированная модель цифровой личности |
-| `BrowserForgeProvider` | Опциональный ML-провайдер; импорт только из `browser_stealth.fingerprint.external`, не из `browser_stealth.fingerprint` |
+| `BrowserForgeProvider` | Опциональный ML-провайдер (`browserforge` 1.x и 2.x); импорт только из `browser_stealth.fingerprint.external`, не из `browser_stealth.fingerprint` |
 | `seed_to_chromium_int` | Преобразование строкового/числового `seed` в положительный `int32` для `--fingerprint` |
 | `build_fingerprint_chromium_args` | Генерация CLI-аргументов запуска для нативной сборки `adryfish/fingerprint-chromium` |
 | `discover_fingerprint_chromium_executable` | Автопоиск бинарника `fingerprint-chromium` в системе, `FINGERPRINT_CHROMIUM_PATH` и стандартных каталогах |

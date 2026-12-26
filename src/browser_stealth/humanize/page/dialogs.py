@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import inspect
 from typing import Any
-from unittest.mock import NonCallableMock
 
 from browser_stealth.logging import get_logger
 
@@ -18,11 +17,18 @@ logger = get_logger(__name__)
 
 _INSTALLED_ATTR = "_bs_auto_dialog_handler_installed"
 _PAGE_ENABLED_ATTR = "_bs_auto_dialog_page_enabled"
+_ENABLE_TASK_ATTR = "_bs_auto_dialog_enable_task"
+_BACKGROUND_TASKS: set[asyncio.Task[Any]] = set()
+
+
+def _is_mock_like(target: Any) -> bool:
+    """Определяет тестовый мок без импорта ``unittest.mock`` в прод-код."""
+    return type(target).__module__.startswith("unittest.mock")
 
 
 def _is_nodriver_target(target: Any) -> bool:
     """Определяет, является ли объект вкладкой nodriver с CDP-обработчиками."""
-    if isinstance(target, NonCallableMock):
+    if _is_mock_like(target):
         own_attrs = vars(target)
         if getattr(target, "_is_nodriver", False) is True:
             return True
@@ -37,7 +43,7 @@ def _is_nodriver_target(target: Any) -> bool:
 
 def _is_playwright_target(target: Any) -> bool:
     """Определяет, является ли объект страницей Playwright."""
-    if isinstance(target, NonCallableMock):
+    if _is_mock_like(target):
         own_attrs = vars(target)
         if "on" in own_attrs:
             return True
@@ -156,7 +162,13 @@ def _attach_nodriver_handler(
                 except Exception as exc:
                     logger.debug("Не удалось выполнить Page.enable на вкладке nodriver: %s", exc)
 
-            loop.create_task(_enable_page_domain())
+            task = loop.create_task(_enable_page_domain())
+            _BACKGROUND_TASKS.add(task)
+            task.add_done_callback(_BACKGROUND_TASKS.discard)
+            try:
+                setattr(tab, _ENABLE_TASK_ATTR, task)
+            except Exception:
+                pass
 
     return True
 

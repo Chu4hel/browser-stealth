@@ -1,0 +1,176 @@
+"""Регрессионные тесты на дефекты, найденные код-ревью версии 0.8.0.
+
+Каждый тест описывает ожидаемое (правильное) поведение и помечен
+``xfail(strict=False)``, пока соответствующий дефект не исправлен: тесты не
+ломают CI и автоматически превращаются в XPASS после исправления.
+
+Ссылки в reason указывают на файл и строки, зафиксированные в отчёте ревью.
+"""
+
+from __future__ import annotations
+
+import json
+import zipfile
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from browser_stealth.antidetect.core import get_client_hints
+from browser_stealth.exceptions import ElementNotFoundError
+from browser_stealth.fingerprint.chromium_cpp import _safe_extract_zip
+from browser_stealth.humanize import _actions_helpers as helpers
+from browser_stealth.profiles.storage import _normalize_save_path
+from browser_stealth.proxy.extension import ChromeProxyExtension
+from browser_stealth.proxy.models import ProxyConfig
+from browser_stealth.testing.assertions import assert_valid_price
+from browser_stealth.testing.session import LiveBrowserSession
+from browser_stealth.testing.snapshot import SnapshotRecorder
+
+
+def test_client_hints_detects_ios_platform() -> None:
+    """iPhone User-Agent должен давать platform='iOS' и mobile=True."""
+    ua = (
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    )
+
+    hints = get_client_hints(ua)
+
+    assert hints["platform"] == "iOS"
+    assert hints["mobile"] is True
+
+
+def test_safe_extract_zip_rejects_sibling_prefix_traversal(tmp_path: Path) -> None:
+    """Архив с путём ../staging-evil/evil.txt выходит из dest и должен отклоняться."""
+    archive = tmp_path / "payload.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("../staging-evil/evil.txt", "evil")
+    dest = tmp_path / "staging"
+    dest.mkdir()
+
+    with pytest.raises(RuntimeError):
+        _safe_extract_zip(archive, dest)
+
+
+def test_proxy_extension_escapes_password_special_chars(tmp_path: Path) -> None:
+    """Пароль со слэшем, кавычкой и переводом строки экранируется в JS-строке."""
+    password = 'a\\b"c\nd'
+    proxy = ProxyConfig(
+        protocol="http",
+        host="127.0.0.1",
+        port=8080,
+        username='us"er',
+        password=password,
+    )
+    extension = ChromeProxyExtension(
+        proxy,
+        output_dir=tmp_path / "ext",
+        register_lifecycle_cleanup=False,
+    )
+
+    extension.generate()
+    background = (tmp_path / "ext" / "background.js").read_text(encoding="utf-8")
+
+    assert f"      password: {json.dumps(password)}" in background
+    assert '      username: "us\\"er"' in background
+    assert "if (!details.isProxy) return {};" in background
+
+
+def test_normalize_save_path_does_not_replace_foreign_extension() -> None:
+    """Суффикс .chprofile дописывается, а не подменяет чужое расширение."""
+    normalized = _normalize_save_path(Path("backup/profile.old"))
+
+    assert normalized == Path("backup/profile.old.chprofile")
+
+
+def test_assert_valid_price_parses_european_thousands() -> None:
+    """Европейская запись 1.499,50 — это 1499.50 и проходит порог 1000."""
+    assert_valid_price("1.499,50", min_value=1000.0)
+    assert_valid_price("1,499.50", min_value=1000.0)
+
+
+def test_assert_valid_price_keeps_decimal_comma_after_leading_zero() -> None:
+    """0,125 — десятичная дробь, а не тысячи."""
+    assert_valid_price("0,125", max_value=1.0)
+
+
+def test_assert_valid_price_stops_before_trailing_punctuation() -> None:
+    """Завершающая запятая после числа не должна превращать 19.99 в 1999."""
+    with pytest.raises(AssertionError):
+        assert_valid_price("19.99, доставка", min_value=1000.0)
+
+
+def test_proxy_config_repr_hides_password() -> None:
+    """repr и str ProxyConfig не должны раскрывать пароль."""
+    proxy = ProxyConfig(host="127.0.0.1", port=8080, username="u", password="s3cr3t-value")
+
+    assert "s3cr3t-value" not in repr(proxy)
+    assert "s3cr3t-value" not in str(proxy)
+
+
+def test_snapshot_recorder_rejects_path_traversal(tmp_path: Path) -> None:
+    """Имя снапшота с '..' не должно выходить за пределы snapshot_dir."""
+    recorder = SnapshotRecorder(tmp_path / "snaps")
+
+    with pytest.raises(ValueError):
+        recorder._resolve_path("../../outside")
+
+    assert recorder._resolve_path("page").is_relative_to(recorder.snapshot_dir)
+
+
+def test_live_session_keeps_custom_user_data_dir(tmp_path: Path) -> None:
+    """Каталог, переданный пользователем, не должен удаляться при cleanup."""
+    profile_dir = tmp_path / "my-profile"
+    profile_dir.mkdir()
+    (profile_dir / "marker.txt").write_text("keep", encoding="utf-8")
+    session = LiveBrowserSession(
+        browser_name="chromium",
+        user_data_dir=profile_dir,
+        auto_cleanup_dir=True,
+    )
+
+    session.cleanup()
+
+    assert profile_dir.exists()
+    assert (profile_dir / "marker.txt").read_text(encoding="utf-8") == "keep"
+
+
+def test_live_session_removes_own_temp_user_data_dir() -> None:
+    """Временный каталог, созданный сессией, удаляется при cleanup."""
+    session = LiveBrowserSession(browser_name="chromium")
+    profile_dir = session.user_data_dir
+    assert profile_dir.exists()
+
+    session.cleanup()
+
+    assert not profile_dir.exists()
+
+
+class _MissingElementPage:
+    """Мок Playwright-страницы без элемента и с признаком focus."""
+
+    def focus(self) -> None:
+        """Метод-маркер, чтобы страница классифицировалась как Playwright."""
+
+    async def query_selector(self, selector: str) -> None:
+        """Всегда сообщает, что элемент не найден."""
+
+
+@pytest.mark.asyncio
+async def test_missing_element_does_not_fallback_to_corner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Отсутствующий элемент не превращается в клик по координатам (100, 100)."""
+    monkeypatch.setattr(helpers, "_ensure_playwright", lambda: None)
+    page = _MissingElementPage()
+
+    with pytest.raises(ElementNotFoundError):
+        await helpers._resolve_async_element_box_and_coordinates(page, "#missing")
+
+
+def _json_response(found: bool, **overrides: Any) -> str:
+    """Создаёт JSON-ответ детектора капчи для мок-вкладки."""
+    payload: dict[str, Any] = {"found": found, "loaded": False, "src": "", "data_url": ""}
+    payload.update(overrides)
+    return json.dumps(payload)

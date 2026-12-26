@@ -45,16 +45,22 @@ class SnapshotRecorder:
             self.snapshot_dir = Path("tests/fixtures/snapshots").resolve()
 
     def _resolve_path(self, name: str) -> Path:
-        """Формирует путь к файлу снапшота.
+        """Формирует путь к файлу снапшота внутри ``snapshot_dir``.
 
         Args:
             name: Имя снапшота.
 
         Returns:
             Объект Path к файлу снапшота.
+
+        Raises:
+            ValueError: Если имя снапшота выходит за пределы ``snapshot_dir``.
         """
         filename = name if name.endswith(".html") else f"{name}.html"
-        return self.snapshot_dir / filename
+        candidate = (self.snapshot_dir / filename).resolve()
+        if not candidate.is_relative_to(self.snapshot_dir):
+            raise ValueError(f"Недопустимое имя снапшота: {name!r}")
+        return candidate
 
     def exists(self, name: str) -> bool:
         """Проверяет, существует ли сохраненный снапшот.

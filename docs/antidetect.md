@@ -82,6 +82,27 @@ BiDi включается в опциях Selenium через `options.enable_bi
 как preload script и применяется к новым документам и вкладкам. Подробнее —
 [WebDriver BiDi](bidi.md).
 
+### Изоляция буфера обмена и нативное меню копирования
+
+`apply_clipboard_isolation(page_or_tab)` устанавливает виртуальный буфер обмена:
+страница не может читать системный буфер ОС или писать в него. Для страницы и её
+`BrowserContext` используется общий токен разрешения; вызов фиксирует разрешение
+только после успешной установки хука. `get_isolated_clipboard_text` и
+`set_isolated_clipboard_text` работают с виртуальным буфером. `copy_to_system_clipboard`
+выполняет явную запись в системный буфер ОС, а `enable_system_copy_menu` только
+устанавливает меню копирования: запись происходит после доверенного нажатия на его
+пункт, и `True` подтверждает установку меню, а не запись. Без выданного токена
+изоляции `copy_to_system_clipboard` возвращает `False` и не обращается к Clipboard
+API страницы. Привилегированные обработчики меню проверяют `isTrusted` и
+регистрируются через сохранённые нативные методы.
+
+Для нативного пункта контекстного меню Chrome используйте MV3-расширение
+`get_context_menu_extension_dir()`. Аргументы `get_context_menu_launch_args()`
+подключают расширение; если в запуске уже есть прокси-расширение, передайте его
+аргументы в `existing_args` — списки `--disable-extensions-except` и
+`--load-extension` объединяются без потери независимых разрешений
+(`merge_extension_launch_args` в `browser_stealth.antidetect.context_menu_extension`).
+
 ---
 
 ## 3. Мост авторизации (Clearance Bridge)

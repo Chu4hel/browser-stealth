@@ -96,6 +96,30 @@ def assert_valid_url(
         raise AssertionError(f"Отсутствует сетевой хост (domain/netloc) в URL: {url!r}")
 
 
+def _normalize_price_number(raw: str) -> str:
+    """Приводит числовую запись цены к строке формата float с точкой.
+
+    Поддерживает европейский формат ``1.499,50``, американский ``1,499.50``
+    и обычные записи вроде ``19,99`` или ``19.99``.
+    """
+    has_dot = "." in raw
+    has_comma = "," in raw
+    if has_dot and has_comma:
+        if raw.rfind(",") > raw.rfind("."):
+            return raw.replace(".", "").replace(",", ".")
+        return raw.replace(",", "")
+    if has_comma:
+        int_part, frac_part = raw.rsplit(",", 1)
+        int_digits = int_part.lstrip("+-")
+        # 1,499 — разделитель тысяч, но 0,125 — десятичная дробь.
+        if raw.count(",") > 1 or (len(frac_part) == 3 and not int_digits.startswith("0")):
+            return raw.replace(",", "")
+        return raw.replace(",", ".")
+    if has_dot and raw.count(".") > 1:
+        return raw.replace(".", "")
+    return raw
+
+
 def assert_valid_price(
     price: float | Decimal | str,
     min_value: float = 0.0,
@@ -116,15 +140,18 @@ def assert_valid_price(
     if isinstance(price, (int, float, Decimal)):
         numeric_price = float(price)
     elif isinstance(price, str):
-        # Удаляем неразрывные пробелы и пробелы
-        clean_str = price.replace("\xa0", " ").replace(" ", "")
-        # Ищем числовой паттерн
-        match = re.search(r"[-+]?\d+(?:[.,]\d+)?", clean_str)
+        # Ищем ценовое число в исходной строке: несколько горизонтальных пробелов
+        # допускаем как разделители тысяч только между группами из трёх цифр,
+        # а пунктуацию с пробелом после неё ("19.99, 2 шт.") считаем границей.
+        match = re.search(
+            r"(?:[-+][^\S\r\n]*)?\d++(?:[.,]\d++|[^\S\r\n]+\d{3}(?!\d))*",
+            price,
+        )
         if not match:
             raise AssertionError(
                 f"Не удалось распознать числовое значение цены из строки: {price!r}"
             )
-        raw_num = match.group(0).replace(",", ".")
+        raw_num = _normalize_price_number(re.sub(r"[^\S\r\n]+", "", match.group(0)))
         try:
             numeric_price = float(raw_num)
         except ValueError:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import io
 import json
 import re
@@ -31,7 +32,7 @@ from browser_stealth.fingerprint import (
     uninstall_fingerprint_chromium,
     update_fingerprint_chromium,
 )
-from browser_stealth.fingerprint.external import BrowserForgeProvider
+from browser_stealth.fingerprint.external import BrowserForgeProvider, FpgenProvider
 from browser_stealth.fingerprint.models import (
     FingerprintProfile,
 )
@@ -321,18 +322,82 @@ def test_synthesizer_auto_mode_fallback_on_browserforge_error(
 
 
 @pytest.mark.parametrize("package_available", [True, False])
-def test_fpgen_mode_fails_fast_regardless_of_package_availability(
+def test_fpgen_mode_uses_provider_when_package_available(
     mocker: MockerFixture,
     package_available: bool,
 ) -> None:
-    """Не реализованный fpgen не должен переходить в auto даже при наличии пакета."""
+    """Режим fpgen работает при наличии пакета и не делает fallback при его отсутствии."""
     mocker.patch(
         "importlib.util.find_spec",
         return_value=MagicMock() if package_available else None,
     )
 
-    with pytest.raises(NotImplementedError, match="fpgen.*пока не реализован"):
-        FingerprintSynthesizer(mode="fpgen")
+    if package_available:
+        fake_provider = MagicMock()
+        fake_profile = MagicMock(source="fpgen")
+        fake_provider.generate.return_value = fake_profile
+        mocker.patch(
+            "browser_stealth.fingerprint.synthesizer.FpgenProvider",
+            return_value=fake_provider,
+        )
+        synthesizer = FingerprintSynthesizer(mode="fpgen")
+        profile = synthesizer.synthesize("seed-fpgen-1")
+        assert profile.source == "fpgen"
+        fake_provider.generate.assert_called_once_with("seed-fpgen-1")
+    else:
+        with pytest.raises(OptionalDependencyError, match="fpgen"):
+            FingerprintSynthesizer(mode="fpgen").synthesize("seed-fpgen-1")
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("fpgen") is None, reason="необязательный пакет fpgen не установлен"
+)
+def test_fpgen_seed_determinism() -> None:
+    """Проверяет детерминированность FpgenProvider по сиду и изоляцию PRNG."""
+    import random
+
+    random.seed(12345)
+    _ = random.random()
+
+    provider = FpgenProvider(browser="chrome", os="windows", locale="ru-RU")
+    fp1 = provider.generate(seed="deterministic_acc_1")
+
+    # Имитируем стороннюю работу с random в приложении
+    _ = random.random()
+
+    fp2 = provider.generate(seed="deterministic_acc_1")
+
+    assert fp1 == fp2, "Профили по одному сиду должны совпадать"
+    fp3 = provider.generate(seed="deterministic_acc_2")
+    assert (
+        fp1.screen.width != fp3.screen.width
+        or fp1.screen.height != fp3.screen.height
+        or fp1.webgl.renderer != fp3.webgl.renderer
+        or fp1.hardware.concurrency != fp3.hardware.concurrency
+    )
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("fpgen") is None, reason="необязательный пакет fpgen не установлен"
+)
+def test_fpgen_os_mismatch_raises_value_error() -> None:
+    """Неподдерживаемая моделью fpgen ОС даёт понятную ошибку валидации."""
+    provider = FpgenProvider(browser="chrome", os="android")
+    with pytest.raises(ValueError, match="не поддерживается моделью fpgen"):
+        provider.generate("seed")
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("fpgen") is None, reason="необязательный пакет fpgen не установлен"
+)
+def test_fpgen_locale_fallback_keeps_profile_valid() -> None:
+    """Несовместимая с моделью локаль не должна ломать генерацию профиля."""
+    provider = FpgenProvider(browser="chrome", os="windows", locale="ru-RU")
+    profile = provider.generate("locale-fallback-1")
+    assert profile.source == "fpgen"
+    assert profile.locale == "ru-RU"
+    assert profile.hardware.concurrency > 0
+    assert profile.webgl.renderer
 
 
 def test_unknown_mode_raises_value_error() -> None:
@@ -344,9 +409,9 @@ def test_unknown_mode_raises_value_error() -> None:
 def test_mutated_mode_is_validated_before_synthesis() -> None:
     """Публично измененный mode проверяется повторно перед генерацией."""
     synthesizer = FingerprintSynthesizer(mode="procedural")
-    synthesizer.mode = "fpgen"
+    synthesizer.mode = "unknown"
 
-    with pytest.raises(NotImplementedError, match="fpgen"):
+    with pytest.raises(ValueError, match="Неизвестный режим синтеза"):
         synthesizer.synthesize("seed")
 
 
@@ -360,18 +425,18 @@ def test_mutated_unknown_mode_is_validated_before_synthesis() -> None:
 
 
 def test_get_or_create_validates_mode_before_cache_access(tmp_path: Path) -> None:
-    """Ошибочный fpgen не должен ни читать кэш, ни создавать директорию."""
+    """Ошибочный режим не должен ни читать кэш, ни создавать директорию."""
     synthesizer = FingerprintSynthesizer(mode="procedural")
-    synthesizer.mode = "fpgen"
+    synthesizer.mode = "unknown"
     cached_file = tmp_path / "cached.json"
     cached_file.write_text("not valid json", encoding="utf-8")
     new_directory = tmp_path / "new"
 
-    with pytest.raises(NotImplementedError, match="fpgen"):
+    with pytest.raises(ValueError, match="Неизвестный режим синтеза"):
         synthesizer.get_or_create("cached", tmp_path)
     assert cached_file.read_text(encoding="utf-8") == "not valid json"
 
-    with pytest.raises(NotImplementedError, match="fpgen"):
+    with pytest.raises(ValueError, match="Неизвестный режим синтеза"):
         synthesizer.get_or_create("new", new_directory)
     assert not new_directory.exists()
 

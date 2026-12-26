@@ -186,8 +186,8 @@ class WindMouseGenerator:
                 cur_max_s = max(2.0, max_s * factor)
 
             # Вектор случайного ветра (дрейф / мышечные микроколебания)
-            w_x = w_x / sqrt3 + (random.random() * (cur_wind * 2.0 + 1.0) - cur_wind) / sqrt5
-            w_y = w_y / sqrt5 + (random.random() * (cur_wind * 2.0 + 1.0) - cur_wind) / sqrt5
+            w_x = w_x / sqrt3 + random.uniform(-cur_wind, cur_wind) / sqrt5
+            w_y = w_y / sqrt5 + random.uniform(-cur_wind, cur_wind) / sqrt5
 
             # Сила гравитационного притяжения к цели
             v_x += w_x + cur_gravity * (dest_x - current_x) / dist
@@ -324,9 +324,6 @@ class BezierCurveGenerator:
         Returns:
             Список координат точек траектории движения.
         """
-        if steps < 2:
-            return [start, end]
-
         if bounds is not None:
             bounds_left, bounds_top, bounds_right, bounds_bottom = bounds
             if bounds_right <= bounds_left or bounds_bottom <= bounds_top:
@@ -343,16 +340,17 @@ class BezierCurveGenerator:
         dy = y3 - y0
         dist = math.hypot(dx, dy)
 
-        if dist < 10:
-            return [start, end]
+        if dist == 0:
+            return [start]
+
+        # Минимум три шага, чтобы даже короткое перемещение и steps<2
+        # не превращались в телепорт из одной точки в другую.
+        steps = max(steps, 3)
 
         # Генерируем случайные контрольные точки P1 и P2, отклоненные от прямой
         # Перпендикулярный вектор
-        if dist == 0:
-            nx, ny = 0.0, 0.0
-        else:
-            nx = -dy / dist
-            ny = dx / dist
+        nx = -dy / dist
+        ny = dx / dist
 
         offset_magnitude = dist * deviation
 
@@ -396,7 +394,10 @@ class BezierCurveGenerator:
             # Удерживаем поперечный дрейф внутри целевого элемента, чтобы
             # контрольные точки Безье не уводили курсор в соседний пункт
             # компактного меню (ISSUE-20261120-B7A1).
-            if bounds is not None:
+            if bounds is not None and (
+                i < steps - 1
+                or not (bounds_left <= x3 <= bounds_right and bounds_top <= y3 <= bounds_bottom)
+            ):
                 if bounds_right - bounds_left > 2.0 and bounds_left <= x0 <= bounds_right:
                     x = int(min(max(x, bounds_left + 1.0), bounds_right - 1.0))
                 if bounds_bottom - bounds_top > 2.0 and bounds_top <= y0 <= bounds_bottom:

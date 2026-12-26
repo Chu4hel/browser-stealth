@@ -10,6 +10,7 @@ from collections.abc import Coroutine
 from typing import Any
 
 from browser_stealth._tab_url import current_url
+from browser_stealth.exceptions import BrowserStealthError, ElementNotFoundError
 from browser_stealth.logging import get_logger as setup_logger
 
 from ._deps import (
@@ -97,10 +98,11 @@ async def _run_with_timeout(
         timeout: Таймаут в секундах. Если None, выполняется без таймаута.
 
     Returns:
-        Результат выполнения корутины или None, если браузер был закрыт.
+        Результат выполнения корутины.
 
     Raises:
         TimeoutError: При превышении допустимого таймаута.
+        BrowserStealthError: Если соединение с браузером закрыто во время выполнения.
     """
     try:
         if timeout is not None:
@@ -110,8 +112,11 @@ async def _run_with_timeout(
         raise TimeoutError(f"Действие превысило допустимый таймаут {timeout}с") from exc
     except Exception as exc:
         if _is_connection_closed(exc):
-            logger.debug("Соединение с браузером закрыто, действие прервано штатно: %s", exc)
-            return None
+            logger.debug("Соединение с браузером закрыто, действие прервано: %s", exc)
+            raise BrowserStealthError(
+                "Соединение с браузером закрыто во время выполнения действия.",
+                code="connection_closed",
+            ) from exc
         raise
 
 
@@ -211,6 +216,7 @@ def _generate_scroll_points(
     Returns:
         Список пар координат (px, py).
     """
+    steps = max(steps, 1)
     points: list[tuple[int, int]] = []
     for i in range(steps):
         t = (i + 1) / steps
@@ -274,7 +280,10 @@ async def _resolve_async_element_box_and_coordinates(
         except Exception:
             pass
 
-        return (100, 100), None
+        raise ElementNotFoundError(
+            f"Элемент не найден по селектору: {selector}",
+            operation="resolve",
+        )
     elif _is_playwright(page):
         _ensure_playwright()
         elem = await page.query_selector(selector) if hasattr(page, "query_selector") else None
@@ -287,7 +296,10 @@ async def _resolve_async_element_box_and_coordinates(
                     float(box["width"]),
                     float(box["height"]),
                 )
-        return (100, 100), None
+        raise ElementNotFoundError(
+            f"Элемент не найден по селектору: {selector}",
+            operation="resolve",
+        )
     else:
         raise ValueError(
             f"Не удалось определить тип переданного объекта: {type(page)}. "
@@ -310,6 +322,10 @@ def click(
     algorithm: str = "windmouse",
     hold_time: tuple[float, float] = (0.06, 0.12),
     bounds: tuple[float, float, float, float] | None = None,
+    gravity: float | None = None,
+    wind: float | None = None,
+    max_step: float | None = None,
+    target_area: float | None = None,
 ) -> None:
     """Имитирует реалистичный клик мышью Selenium.
 
@@ -323,6 +339,10 @@ def click(
         hold_time: Диапазон задержки удержания кнопки мыши (в секундах).
         bounds: Границы целевого элемента (x_min, y_min, x_max, y_max). Не даёт
             боковому дрейфу вынести курсор в соседний элемент.
+        gravity: Переопределение силы гравитации WindMouse.
+        wind: Переопределение силы ветра WindMouse.
+        max_step: Переопределение максимального шага WindMouse.
+        target_area: Переопределение радиуса целевой зоны WindMouse.
     """
     _ensure_selenium()
     from selenium.webdriver.common.action_chains import ActionChains
@@ -349,6 +369,10 @@ def click(
         start=start,
         algorithm=algorithm,
         bounds=bounds,
+        gravity=gravity,
+        wind=wind,
+        max_step=max_step,
+        target_area=target_area,
     )
     time.sleep(random.uniform(0.04, 0.12))
 

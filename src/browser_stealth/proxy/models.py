@@ -15,7 +15,7 @@ class ProxyConfig(BaseModel):
     host: str
     port: int = Field(ge=1, le=65535)
     username: str | None = None
-    password: str | None = None
+    password: str | None = Field(default=None, repr=False)
     country: str | None = None
     timezone: str | None = None
     locale: str | None = None

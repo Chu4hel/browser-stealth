@@ -16,6 +16,7 @@ wheels/
 .ruff_cache/
 .mypy_cache/
 *.log
+logs/
 .idea/
 site/
 

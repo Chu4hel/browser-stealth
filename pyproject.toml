@@ -1,6 +1,6 @@
 [project]
 name = "browser-stealth"
-version = "0.7.0"
+version = "0.8.0"
 description = "Next-generation browser antidetect, human-like behavior emulation (WindMouse), and profile warmer for Playwright, nodriver, and Selenium."
 readme = "README.md"
 authors = [
@@ -20,7 +20,9 @@ keywords = [
 ]
 dependencies = [
     "pydantic>=2.10.0",
-    "chutils>=4.0.0",
+    # chutils 4.2.0: fallback TLSAsyncClient/TLSSession не передаёт default_headers
+    # (User-Agent, Cookie) на абсолютные URL — теряется мост из браузерной сессии.
+    "chutils>=4.0.0,<4.2.0",
 ]
 
 [project.optional-dependencies]
@@ -30,7 +32,7 @@ selenium = ["selenium>=4.15.0"]
 camoufox = ["camoufox>=0.4.0"]
 bidi = ["websockets>=14.0.0"]
 crypto = ["cryptography>=41.0.0"]
-fingerprint = ["browserforge>=1.2.0"]
+fingerprint = ["browserforge>=1.2.0", "fpgen>=1.3.0"]
 redis = ["redis>=5.0.0"]
 testing = ["pytest>=8.0", "httpx>=0.27.0"]
 all = [

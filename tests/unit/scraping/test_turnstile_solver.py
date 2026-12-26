@@ -284,12 +284,12 @@ async def test_solve_cf_turnstile_box_model_fallback() -> None:
         }
     )
 
-    # Мокируем CDP fallback метод tab.get_position или find
+    # Мокируем CDP fallback метод tab.select / get_position
     mock_element = MagicMock()
     mock_element.get_position = AsyncMock(
         return_value=MagicMock(x=120, y=220, width=300, height=65)
     )
-    mock_tab.find = AsyncMock(return_value=mock_element)
+    mock_tab.select = AsyncMock(return_value=mock_element)
 
     # После клика статус solved
     state = {"clicked": False}

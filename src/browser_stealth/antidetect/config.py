@@ -361,7 +361,8 @@ class AntidetectConfig(BaseModel):
 
         Args:
             profile: Экземпляр FingerprintProfile.
-            stealth_minimal: Если True, не накладывать синтетический шум на Canvas.
+            stealth_minimal: Если True, не накладывать синтетический шум на Canvas
+                и AudioContext. WebGL vendor/renderer из профиля подменяются всегда.
 
         Returns:
             Сконфигурированный экземпляр AntidetectConfig.
@@ -385,7 +386,8 @@ class AntidetectConfig(BaseModel):
 
         Args:
             seed: Сид профиля или имя учетной записи.
-            stealth_minimal: Если True, сохраняет чистый отпечаток без искажения Canvas.
+            stealth_minimal: Если True, не накладывать синтетический шум на Canvas
+                и AudioContext. WebGL vendor/renderer из профиля подменяются всегда.
             os_target: Целевая ОС ('windows').
             locale: Локаль ('ru-RU', 'en-US').
 
@@ -421,7 +423,9 @@ class AntidetectConfig(BaseModel):
         """
         from browser_stealth.fingerprint import FingerprintSynthesizer
 
-        fp = FingerprintSynthesizer(mode="browserforge", os_target=os).synthesize(seed)
+        fp = FingerprintSynthesizer(mode="browserforge", os_target=os, browser=browser).synthesize(
+            seed
+        )
         return fp.to_antidetect_config(stealth_minimal=stealth_minimal)
 
     @classmethod
@@ -469,9 +473,14 @@ class AntidetectConfig(BaseModel):
         """
         from .scripts import _get_antidetect_js
 
+        # Неявные значения по умолчанию не должны навязывать Windows-renderer
+        # минимальным пресетам без профиля: подменяем WebGL только при явном задании.
+        fields_set = self.model_fields_set
+        webgl_vendor = self.webgl_vendor if "webgl_vendor" in fields_set else None
+        webgl_renderer = self.webgl_renderer if "webgl_renderer" in fields_set else None
         return _get_antidetect_js(
-            webgl_vendor=self.webgl_vendor,
-            webgl_renderer=self.webgl_renderer,
+            webgl_vendor=webgl_vendor,
+            webgl_renderer=webgl_renderer,
             hardware_concurrency=self.hardware_concurrency,
             device_memory=self.device_memory,
             stealth_minimal=self.stealth_minimal,

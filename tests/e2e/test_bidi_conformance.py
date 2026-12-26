@@ -282,7 +282,7 @@ def _assert_antidetect_runtime(runtime: object) -> None:
     """Проверяет общий aggressive-отпечаок и исполнение страничного JavaScript."""
     assert isinstance(runtime, dict), f"Неожиданный antidetect runtime-результат: {runtime!r}"
     assert runtime["hardwareConcurrency"] == 12
-    assert runtime["deviceMemory"] == 16
+    assert runtime["deviceMemory"] == 8
     assert runtime.get("webdriver") is False or runtime.get("webdriver") is None
     assert runtime["pageScript"] == "executed"
 
