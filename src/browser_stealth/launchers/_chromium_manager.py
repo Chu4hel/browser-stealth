@@ -358,7 +358,7 @@ class ChromiumProcessManager:
         try:
             return marker.read_text(encoding="utf-8").strip() == expected
         except OSError:
-            return True
+            return False
 
     async def launch(
         self,
@@ -454,7 +454,6 @@ class ChromiumProcessManager:
             logger.debug("Не удалось прочитать прежний маркер владельца профиля: %s", exc)
         previous_launch_token = self._launch_tokens.get(p_path)
         owner_token = uuid4().hex
-        owner_committed = False
         profile_sanitized = False
         invalidated_snapshot_markers: list[Path] = []
         uc = _nd._get_nodriver_module()
@@ -485,7 +484,6 @@ class ChromiumProcessManager:
                 start_kwargs["browser_executable_path"] = str(browser_executable_path)
 
             browser = await uc.start(**start_kwargs)
-            owner_committed = True
             self._browser_launch_tokens[id(browser)] = owner_token
             self._remember_known_browser(browser)
 
@@ -529,45 +527,47 @@ class ChromiumProcessManager:
                 self._preserved_browsers.discard(id(browser))
             return browser, proxy_tunnel
         except BaseException:
-            if browser is not None:
-                try:
-                    await close_nodriver_browser(
-                        browser,
-                        timeout=5.0,
-                        force_kill_fn=force_kill_process,
-                    )
-                except Exception as exc:
-                    logger.debug("Ошибка очистки незавершённого запуска Chromium: %s", exc)
-                browser_id = id(browser)
-                self._known_browsers.pop(browser_id, None)
-                self._known_browsers_strong.pop(browser_id, None)
-                self._preserved_browsers.discard(browser_id)
-                self._browser_launch_tokens.pop(browser_id, None)
-            owns_profile = self._owns_profile(p_path, token=owner_token)
-            if owns_profile:
-                if not owner_committed:
+            try:
+                if browser is not None:
+                    try:
+                        await close_nodriver_browser(
+                            browser,
+                            timeout=5.0,
+                            force_kill_fn=force_kill_process,
+                        )
+                    except Exception as exc:
+                        logger.debug("Ошибка очистки незавершённого запуска Chromium: %s", exc)
+            finally:
+                if browser is not None:
+                    browser_id = id(browser)
+                    self._known_browsers.pop(browser_id, None)
+                    self._known_browsers_strong.pop(browser_id, None)
+                    self._preserved_browsers.discard(browser_id)
+                    self._browser_launch_tokens.pop(browser_id, None)
+                owns_profile = self._owns_profile(p_path, token=owner_token)
+                if owns_profile:
                     _restore_snapshot_validity(invalidated_snapshot_markers)
-                if profile_sanitized:
-                    if is_profile_locked(p_path):
-                        logger.info(
-                            "Профиль '%s' занят другим процессом; пропуск пост-санитизации",
-                            p_path,
-                        )
-                    else:
-                        _sanitize_profile_state(
-                            p_path,
-                            preserve_session_tabs=preserve_session_tabs,
-                        )
-                        if preserve_session_tabs:
-                            _backup_preserved_sessions(p_path)
-            _rollback_owner_state(
-                self._launch_tokens,
-                p_path,
-                marker_path,
-                owner_token,
-                previous_marker,
-                previous_launch_token,
-            )
+                    if profile_sanitized:
+                        if is_profile_locked(p_path):
+                            logger.info(
+                                "Профиль '%s' занят другим процессом; пропуск пост-санитизации",
+                                p_path,
+                            )
+                        else:
+                            _sanitize_profile_state(
+                                p_path,
+                                preserve_session_tabs=preserve_session_tabs,
+                            )
+                            if preserve_session_tabs:
+                                _backup_preserved_sessions(p_path)
+                _rollback_owner_state(
+                    self._launch_tokens,
+                    p_path,
+                    marker_path,
+                    owner_token,
+                    previous_marker,
+                    previous_launch_token,
+                )
             if proxy_tunnel is not None:
                 try:
                     await proxy_tunnel.stop()
