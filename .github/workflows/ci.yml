@@ -157,6 +157,7 @@ jobs:
       # Ubuntu 24.04 блокирует unprivileged user namespaces через AppArmor,
       # из-за чего Chrome не стартует без отключения sandbox.
       CH_TESTING_NO_SANDBOX: "1"
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
