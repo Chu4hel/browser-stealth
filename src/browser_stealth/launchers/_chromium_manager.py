@@ -185,7 +185,11 @@ def _backup_preserved_sessions(profile_path: Path) -> None:
     backup_dir = profile_path / _PRESERVED_SESSIONS_BACKUP_DIR
     temp_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.tmp"
     old_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.old"
-    entries = _session_entries(profile_path)
+    try:
+        entries = _session_entries(profile_path)
+    except OSError as exc:
+        logger.warning("Не удалось прочитать файлы сессии профиля '%s': %s", profile_path, exc)
+        return
     if not entries:
         logger.warning("Не найдено файлов сессии для резервной копии профиля '%s'", profile_path)
         return
@@ -270,8 +274,7 @@ def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
     temp_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.restore"
     if not _remove_temp_session_dir(profile_path, temp_dir):
         logger.warning("Временный каталог восстановления сессии '%s' не очищен", profile_path)
-        _remove_restore_marker(profile_path, restore_marker)
-        return
+        raise OSError(f"Не удалось очистить временный каталог восстановления сессии {temp_dir}")
     try:
         _copy_session_entries(backup_dir, temp_dir, entries)
         atomic_write(restore_marker, content="1")
