@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import shutil
+from collections.abc import Iterator
 from pathlib import Path
 
 from browser_stealth.fs import atomic_write, ensure_dir
@@ -33,6 +35,19 @@ def _is_safe_session_path(root: Path, path: Path, *, allow_root: bool = False) -
     return False
 
 
+def _iter_safe_session_files(root: Path, directory: Path) -> Iterator[Path]:
+    """Обходит каталог, пробрасывая ошибки чтения и пропуская ссылки."""
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            path = Path(entry.path)
+            if not _is_safe_session_path(root, path):
+                continue
+            if entry.is_dir(follow_symlinks=False):
+                yield from _iter_safe_session_files(root, path)
+            elif entry.is_file(follow_symlinks=False):
+                yield path
+
+
 def _session_entries(profile_path: Path) -> list[Path]:
     """Возвращает относительные пути безопасных сессионных артефактов профиля."""
     entries: list[Path] = []
@@ -40,9 +55,10 @@ def _session_entries(profile_path: Path) -> list[Path]:
         directory = profile_path / rel_dir
         if not _is_safe_session_path(profile_path, directory) or not directory.is_dir():
             continue
-        if any(
-            _is_safe_path(profile_path, item) and item.is_file() for item in directory.rglob("*")
-        ):
+        has_files = False
+        for _ in _iter_safe_session_files(profile_path, directory):
+            has_files = True
+        if has_files:
             entries.append(rel_dir)
     for parent_rel in (Path("Default"), Path(".")):
         parent = profile_path / parent_rel
@@ -70,18 +86,13 @@ def _copy_session_entries(source_root: Path, target_root: Path, entries: list[Pa
             continue
         if source.is_dir():
             ensure_dir(target)
-            for item in source.rglob("*"):
+            for item in _iter_safe_session_files(source_root, source):
                 item_rel = item.relative_to(source_root)
                 target_item = target_root / item_rel
-                if not _is_safe_session_path(source_root, item):
-                    continue
                 if not _is_safe_session_path(target_root, target_item):
                     continue
-                if item.is_dir():
-                    ensure_dir(target_item)
-                elif item.is_file():
-                    ensure_dir(target_item.parent)
-                    shutil.copy2(item, target_item)
+                ensure_dir(target_item.parent)
+                shutil.copy2(item, target_item)
         elif source.is_file():
             ensure_dir(target.parent)
             shutil.copy2(source, target)
@@ -95,11 +106,7 @@ def _session_entry_files(root: Path, entries: list[Path]) -> list[Path]:
         if not _is_safe_session_path(root, source):
             continue
         if source.is_dir():
-            files.extend(
-                item.relative_to(root)
-                for item in source.rglob("*")
-                if _is_safe_path(root, item) and item.is_file()
-            )
+            files.extend(item.relative_to(root) for item in _iter_safe_session_files(root, source))
         elif source.is_file():
             files.append(rel)
     return files
