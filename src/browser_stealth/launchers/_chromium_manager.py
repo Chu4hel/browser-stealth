@@ -265,7 +265,16 @@ def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
     if not backup_dir.is_dir():
         _remove_restore_marker(profile_path, restore_marker)
         return
-    if _session_entries(profile_path):
+    try:
+        working_entries = _session_entries(profile_path)
+    except OSError as exc:
+        logger.warning(
+            "Не удалось прочитать рабочие файлы сессии профиля '%s': %s; восстановление пропущено",
+            profile_path,
+            exc,
+        )
+        return
+    if working_entries:
         return
     entries = _session_entries(backup_dir)
     if not entries:
