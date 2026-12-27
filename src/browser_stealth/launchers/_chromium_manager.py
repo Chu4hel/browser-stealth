@@ -24,6 +24,7 @@ from browser_stealth.launchers._session_storage import (
     _clear_profile_session_entries,
     _copy_session_entries,
     _remove_restore_marker,
+    _remove_temp_session_dir,
     _rollback_owner_state,
     _sanitize_profile_state,
     _session_entries,
@@ -175,15 +176,19 @@ def _backup_preserved_sessions(profile_path: Path) -> None:
     if not entries:
         logger.warning("Не найдено файлов сессии для резервной копии профиля '%s'", profile_path)
         return
-    if temp_dir.exists():
-        shutil.rmtree(temp_dir, ignore_errors=True)
+    if not _remove_temp_session_dir(profile_path, temp_dir):
+        logger.warning(
+            "Временный каталог снимка сессии '%s' не очищен; резервная копия не создаётся",
+            profile_path,
+        )
+        return
     try:
         _copy_session_entries(profile_path, temp_dir, entries)
     except OSError as exc:
         logger.warning(
             "Не удалось создать резервную копию сессии профиля '%s': %s", profile_path, exc
         )
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        _remove_temp_session_dir(profile_path, temp_dir)
         return
     try:
         if old_dir.exists():
@@ -218,7 +223,7 @@ def _backup_preserved_sessions(profile_path: Path) -> None:
         logger.warning(
             "Не удалось заменить резервную копию сессии профиля '%s': %s", profile_path, exc
         )
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        _remove_temp_session_dir(profile_path, temp_dir)
 
 
 def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
@@ -250,8 +255,10 @@ def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
         _remove_restore_marker(profile_path, restore_marker)
         return
     temp_dir = profile_path / f"{_PRESERVED_SESSIONS_BACKUP_DIR}.restore"
-    if temp_dir.exists():
-        shutil.rmtree(temp_dir, ignore_errors=True)
+    if not _remove_temp_session_dir(profile_path, temp_dir):
+        logger.warning("Временный каталог восстановления сессии '%s' не очищен", profile_path)
+        _remove_restore_marker(profile_path, restore_marker)
+        return
     try:
         _copy_session_entries(backup_dir, temp_dir, entries)
         atomic_write(restore_marker, content="1")
@@ -270,7 +277,7 @@ def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
     else:
         _remove_restore_marker(profile_path, restore_marker)
     finally:
-        shutil.rmtree(temp_dir, ignore_errors=True)
+        _remove_temp_session_dir(profile_path, temp_dir)
 
 
 def _remove_preserved_sessions_backup(profile_path: Path) -> None:
@@ -645,12 +652,14 @@ class ChromiumProcessManager:
                         owns_profile = self._owns_profile(p_path, token=browser_token)
                     elif not known_browser:
                         owns_profile = self._owns_profile(p_path)
+                save_deferred = False
                 if owns_profile and p_path is not None:
                     if is_profile_locked(p_path):
                         logger.info(
                             "Профиль '%s' занят другим процессом; пропуск пост-санитизации",
                             p_path,
                         )
+                        save_deferred = preserve_sessions
                     else:
                         _sanitize_profile_state(
                             p_path,
@@ -663,7 +672,7 @@ class ChromiumProcessManager:
                         "Профиль '%s' уже передан другому запуску; пропуск пост-санитизации",
                         p_path,
                     )
-                if browser is not None:
+                if browser is not None and not save_deferred:
                     self._preserved_browsers.discard(id(browser))
                     self._browser_launch_tokens.pop(id(browser), None)
                     if (

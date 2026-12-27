@@ -171,10 +171,10 @@ def test_chromium_manager_backup_failure_keeps_previous_backup(
     old_backup.mkdir(parents=True)
     (old_backup / "Session_1").write_text("old", encoding="utf-8")
 
-    def failing_copytree(*args: object, **kwargs: object) -> None:
+    def failing_copy2(*args: object, **kwargs: object) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr(cm_mod.shutil, "copytree", failing_copytree)
+    monkeypatch.setattr(cm_mod.shutil, "copy2", failing_copy2)
     cm_mod._backup_preserved_sessions(profile_dir)
 
     assert (old_backup / "Session_1").read_text(encoding="utf-8") == "old"

@@ -7,7 +7,11 @@ from pathlib import Path
 
 from browser_stealth.fs import atomic_write, ensure_dir
 from browser_stealth.logging import get_logger
-from browser_stealth.profiles.hygiene import sanitize_profile, sanitize_profile_crash_state
+from browser_stealth.profiles.hygiene import (
+    _is_safe_path,
+    sanitize_profile,
+    sanitize_profile_crash_state,
+)
 
 logger = get_logger(__name__)
 
@@ -21,19 +25,33 @@ _SESSION_FILE_PATTERNS = (
 )
 
 
+def _is_safe_session_path(root: Path, path: Path, *, allow_root: bool = False) -> bool:
+    """Проверяет, что путь сессионного артефакта безопасен и находится внутри root."""
+    if _is_safe_path(root, path, allow_root=allow_root):
+        return True
+    logger.warning("Пропущен небезопасный путь сессионного артефакта: %s", path)
+    return False
+
+
 def _session_entries(profile_path: Path) -> list[Path]:
-    """Возвращает относительные пути сессионных артефактов профиля."""
+    """Возвращает относительные пути безопасных сессионных артефактов профиля."""
     entries: list[Path] = []
     for rel_dir in (Path("Default") / "Sessions", Path("Sessions")):
         directory = profile_path / rel_dir
-        if directory.is_dir() and any(item.is_file() for item in directory.rglob("*")):
+        if not _is_safe_session_path(profile_path, directory) or not directory.is_dir():
+            continue
+        if any(
+            _is_safe_path(profile_path, item) and item.is_file() for item in directory.rglob("*")
+        ):
             entries.append(rel_dir)
     for parent_rel in (Path("Default"), Path(".")):
         parent = profile_path / parent_rel
-        if not parent.is_dir():
+        if not _is_safe_session_path(profile_path, parent, allow_root=True) or not parent.is_dir():
             continue
         for pattern in _SESSION_FILE_PATTERNS:
             for item in parent.glob(pattern):
+                if not _is_safe_session_path(profile_path, item):
+                    continue
                 if item.is_file():
                     rel = item.relative_to(profile_path)
                     if rel not in entries:
@@ -42,12 +60,28 @@ def _session_entries(profile_path: Path) -> list[Path]:
 
 
 def _copy_session_entries(source_root: Path, target_root: Path, entries: list[Path]) -> None:
-    """Копирует перечисленные сессионные артефакты; ошибки пробрасывает вызывающему."""
+    """Копирует сессионные артефакты, отклоняя пути вне корня и ссылки."""
     for rel in entries:
         source = source_root / rel
         target = target_root / rel
+        if not _is_safe_session_path(source_root, source):
+            continue
+        if not _is_safe_session_path(target_root, target):
+            continue
         if source.is_dir():
-            shutil.copytree(source, target, dirs_exist_ok=True)
+            ensure_dir(target)
+            for item in source.rglob("*"):
+                item_rel = item.relative_to(source_root)
+                target_item = target_root / item_rel
+                if not _is_safe_session_path(source_root, item):
+                    continue
+                if not _is_safe_session_path(target_root, target_item):
+                    continue
+                if item.is_dir():
+                    ensure_dir(target_item)
+                elif item.is_file():
+                    ensure_dir(target_item.parent)
+                    shutil.copy2(item, target_item)
         elif source.is_file():
             ensure_dir(target.parent)
             shutil.copy2(source, target)
@@ -58,8 +92,14 @@ def _session_entry_files(root: Path, entries: list[Path]) -> list[Path]:
     files: list[Path] = []
     for rel in entries:
         source = root / rel
+        if not _is_safe_session_path(root, source):
+            continue
         if source.is_dir():
-            files.extend(item.relative_to(root) for item in source.rglob("*") if item.is_file())
+            files.extend(
+                item.relative_to(root)
+                for item in source.rglob("*")
+                if _is_safe_path(root, item) and item.is_file()
+            )
         elif source.is_file():
             files.append(rel)
     return files
@@ -69,6 +109,8 @@ def _clear_profile_session_entries(profile_path: Path) -> None:
     """Удаляет сессионные файлы профиля, оставшиеся после незавершённого восстановления."""
     for rel in _session_entries(profile_path):
         target = profile_path / rel
+        if not _is_safe_session_path(profile_path, target):
+            continue
         try:
             if target.is_dir():
                 shutil.rmtree(target)
@@ -92,6 +134,25 @@ def _remove_restore_marker(profile_path: Path, restore_marker: Path) -> None:
             exc,
         )
         raise
+
+
+def _remove_temp_session_dir(profile_path: Path, temp_dir: Path) -> bool:
+    """Удаляет временный каталог снимка; False, если безопасно очистить не удалось."""
+    if not _is_safe_session_path(profile_path, temp_dir):
+        return False
+    if not temp_dir.exists():
+        return True
+    try:
+        shutil.rmtree(temp_dir)
+    except OSError as exc:
+        logger.warning(
+            "Не удалось очистить временный каталог снимка сессии '%s': %s", temp_dir, exc
+        )
+        return False
+    if temp_dir.exists():
+        logger.warning("Временный каталог снимка сессии '%s' не удалён полностью", temp_dir)
+        return False
+    return True
 
 
 def _sanitize_profile_state(profile_path: Path, *, preserve_session_tabs: bool) -> None:
