@@ -252,7 +252,16 @@ def _restore_preserved_sessions_if_needed(profile_path: Path) -> None:
     if not backup_dir.is_dir():
         _remove_restore_marker(profile_path, restore_marker)
         return
-    if _session_entries(profile_path):
+    try:
+        working_entries = _session_entries(profile_path)
+    except OSError as exc:
+        logger.warning(
+            "Не удалось прочитать рабочие файлы сессии профиля '%s': %s; восстановление пропущено",
+            profile_path,
+            exc,
+        )
+        return
+    if working_entries:
         return
     entries = _session_entries(backup_dir)
     if not entries:
@@ -540,10 +549,7 @@ class ChromiumProcessManager:
                         _restore_snapshot_validity(invalidated_snapshot_markers)
                         if profile_sanitized:
                             if is_profile_locked(p_path):
-                                logger.info(
-                                    "Профиль '%s' занят другим процессом; пропуск пост-санитизации",
-                                    p_path,
-                                )
+                                logger.info("Профиль %s занят; пропуск санитизации", p_path)
                             else:
                                 _sanitize_profile_state(
                                     p_path,
@@ -658,10 +664,7 @@ class ChromiumProcessManager:
                 save_deferred = False
                 if owns_profile and p_path is not None:
                     if is_profile_locked(p_path):
-                        logger.info(
-                            "Профиль '%s' занят другим процессом; пропуск пост-санитизации",
-                            p_path,
-                        )
+                        logger.info("Профиль %s занят; пропуск санитизации", p_path)
                         save_deferred = preserve_sessions
                     else:
                         _sanitize_profile_state(
@@ -671,10 +674,7 @@ class ChromiumProcessManager:
                         if preserve_sessions:
                             _backup_preserved_sessions(p_path)
                 elif p_path is not None:
-                    logger.info(
-                        "Профиль '%s' уже передан другому запуску; пропуск пост-санитизации",
-                        p_path,
-                    )
+                    logger.info("Профиль %s уже передан другому запуску", p_path)
                 if browser is not None and not save_deferred:
                     self._preserved_browsers.discard(id(browser))
                     self._browser_launch_tokens.pop(id(browser), None)
