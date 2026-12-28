@@ -16,6 +16,7 @@ from browser_stealth.antidetect import (
     apply_antidetect_selenium,
 )
 from browser_stealth.antidetect.config import AntidetectConfig
+from browser_stealth.launchers.nodriver import nodriver_session
 from browser_stealth.testing.server import LocalTestServer
 
 pytestmark = pytest.mark.e2e
@@ -199,8 +200,6 @@ async def test_local_antidetect_nodriver_preserves_client_hints_headers_e2e(
     """Регрессия: при переопределении User-Agent в nodriver браузер обязан отправлять Sec-Ch-Ua*."""
     import asyncio
 
-    import nodriver as uc
-
     page_url, _ = _serve_pages(local_test_server)
     ua = (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -213,8 +212,12 @@ async def test_local_antidetect_nodriver_preserves_client_hints_headers_e2e(
         user_agent=ua,
     )
 
-    browser = await uc.start(headless=True, browser_args=list(e2e_browser_args))
-    try:
+    async with nodriver_session(
+        config=config,
+        headless=True,
+        browser_args=e2e_browser_args,
+        apply_config_to_tab=False,
+    ) as browser:
         tab = browser.main_tab
         await apply_antidetect_nodriver(tab, config=config, strict=True)
         localhost_url = page_url.replace("127.0.0.1", "localhost")
@@ -230,8 +233,3 @@ async def test_local_antidetect_nodriver_preserves_client_hints_headers_e2e(
         assert "136" in sec_ch_ua
         assert headers.get("sec-ch-ua-platform") == '"Windows"'
         assert headers.get("sec-ch-ua-mobile") == "?0"
-    finally:
-        try:
-            browser.stop()
-        except Exception:
-            pass
