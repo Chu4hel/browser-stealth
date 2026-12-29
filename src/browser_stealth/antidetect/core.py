@@ -37,14 +37,14 @@ def get_client_hints(user_agent: str | None = None) -> dict[str, Any]:
     )
 
     platform = "Windows"
-    if "Macintosh" in ua or "Mac OS X" in ua:
+    if "iPhone" in ua or "iPad" in ua:
+        platform = "iOS"
+    elif "Macintosh" in ua or "Mac OS X" in ua:
         platform = "macOS"
     elif "Android" in ua:
         platform = "Android"
     elif "Linux" in ua:
         platform = "Linux"
-    elif "iPhone" in ua or "iPad" in ua:
-        platform = "iOS"
 
     mobile = platform in ("Android", "iOS") or "Mobile" in ua
 
@@ -208,8 +208,8 @@ async def apply_antidetect_playwright(
     context: Any,
     *,
     config: AntidetectConfig | None = None,
-    webgl_vendor: str = DEFAULT_WEBGL_VENDOR,
-    webgl_renderer: str = DEFAULT_WEBGL_RENDERER,
+    webgl_vendor: str | None = None,
+    webgl_renderer: str | None = None,
     hardware_concurrency: int = DEFAULT_HARDWARE_CONCURRENCY,
     device_memory: int = DEFAULT_DEVICE_MEMORY,
     stealth_minimal: bool = False,
@@ -261,8 +261,8 @@ def apply_antidetect_selenium(
     driver: Any,
     *,
     config: AntidetectConfig | None = None,
-    webgl_vendor: str = DEFAULT_WEBGL_VENDOR,
-    webgl_renderer: str = DEFAULT_WEBGL_RENDERER,
+    webgl_vendor: str | None = None,
+    webgl_renderer: str | None = None,
     hardware_concurrency: int = DEFAULT_HARDWARE_CONCURRENCY,
     device_memory: int = DEFAULT_DEVICE_MEMORY,
     stealth_minimal: bool = False,
@@ -359,8 +359,8 @@ async def apply_antidetect_nodriver(
     tab: Any,
     *,
     config: AntidetectConfig | None = None,
-    webgl_vendor: str = DEFAULT_WEBGL_VENDOR,
-    webgl_renderer: str = DEFAULT_WEBGL_RENDERER,
+    webgl_vendor: str | None = None,
+    webgl_renderer: str | None = None,
     hardware_concurrency: int = DEFAULT_HARDWARE_CONCURRENCY,
     device_memory: int = DEFAULT_DEVICE_MEMORY,
     stealth_minimal: bool = True,

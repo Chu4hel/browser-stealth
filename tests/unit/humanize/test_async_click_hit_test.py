@@ -509,7 +509,12 @@ async def test_behavioral_profile_forwards_hit_test_options(mocker: MockerFixtur
         y=20,
         start=None,
         button="left",
+        algorithm="windmouse",
         hold_time=profile.click_hold_time,
+        gravity=profile.gravity,
+        wind=profile.wind,
+        max_step=profile.max_step,
+        target_area=profile.target_area,
         hit_test=True,
         on_intercept="return",
     )

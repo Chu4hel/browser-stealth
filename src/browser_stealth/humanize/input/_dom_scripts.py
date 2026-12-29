@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 _JS_PROTO_DESC = (
-    "var proto = Object.getPrototypeOf(el);"
-    "var desc = Object.getOwnPropertyDescriptor(proto, 'value') || "
-    "           Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value') || "
-    "           Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');"
+    "var tag = (el.tagName || '').toUpperCase();"
+    "var isInput = tag === 'INPUT';"
+    "var isTextArea = tag === 'TEXTAREA';"
+    "var isContentEditable = el.isContentEditable === true || "
+    "  el.getAttribute('contenteditable') === '' || "
+    "  el.getAttribute('contenteditable') === 'true';"
+    "var desc = null;"
+    "if (isInput || isTextArea) {"
+    "  var proto = Object.getPrototypeOf(el);"
+    "  var fieldProto = isInput ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;"
+    "  desc = Object.getOwnPropertyDescriptor(proto, 'value') || "
+    "         Object.getOwnPropertyDescriptor(fieldProto, 'value');"
+    "}"
 )
 
 
@@ -33,6 +42,8 @@ def _build_set_value_body(
         "  } catch (e) {}"
         "  if (desc && desc.set) {"
         f"    desc.set.call(el, {value_expr});"
+        "  } else if (isContentEditable) {"
+        f"    el.textContent = {value_expr};"
         "  } else if ('value' in el) {"
         f"    el.value = {value_expr};"
         "  } else {"

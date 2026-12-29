@@ -35,6 +35,7 @@ async def _move_along_trajectory(
     deadline: Deadline,
 ) -> None:
     bounds = (rect.x, rect.y, rect.x + rect.width, rect.y + rect.height)
+    point_delays: list[float]
     if algorithm == "windmouse":
         raw_wind = WindMouseGenerator().generate(
             (int(start.x), int(start.y)),
@@ -42,6 +43,7 @@ async def _move_along_trajectory(
             bounds=bounds,
         )
         points = [(px, py) for px, py, _ in raw_wind]
+        point_delays = [step_delay for _, _, step_delay in raw_wind]
     else:
         points = BezierCurveGenerator().generate(
             (int(start.x), int(start.y)),
@@ -49,11 +51,14 @@ async def _move_along_trajectory(
             steps=15,
             bounds=bounds,
         )
-    for px, py in points:
+        point_delays = [0.005] * len(points)
+    for (px, py), step_delay in zip(points, point_delays, strict=False):
         if deadline.expired():
             break
         await backend.move_mouse(TopLevelPoint(float(px), float(py)))
-        await asyncio.sleep(min(0.005, max(0.0, deadline.remaining())))
+        sleep_for = min(step_delay, max(0.0, deadline.remaining()))
+        if sleep_for > 0:
+            await asyncio.sleep(sleep_for)
     await backend.move_mouse(end)
 
 

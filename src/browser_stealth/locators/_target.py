@@ -187,4 +187,25 @@ def build_resolved_target(
     )
 
 
-__all__ = ["ResolvedTarget", "build_resolved_target"]
+def document_identity_matches(expected: DocumentIdentity, actual: DocumentIdentity) -> bool:
+    """Проверяет, что фактическая identity относится к тому же документу и поколению.
+
+    Args:
+        expected: Ожидаемая идентичность документа.
+        actual: Фактическая идентичность документа.
+
+    Returns:
+        True, если target_key, frame_path, generation и url совпадают,
+        а document_token (если он известен) не изменился.
+    """
+    if (
+        actual.target_key != expected.target_key
+        or actual.frame_path != expected.frame_path
+        or actual.generation != expected.generation
+        or actual.url != expected.url
+    ):
+        return False
+    return expected.document_token is None or actual.document_token == expected.document_token
+
+
+__all__ = ["ResolvedTarget", "build_resolved_target", "document_identity_matches"]

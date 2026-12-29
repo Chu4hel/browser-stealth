@@ -30,6 +30,17 @@ def _profile() -> BrowserProfile:
     )
 
 
+def test_load_profile_from_exact_uppercase_extension_path(tmp_path: Path) -> None:
+    """Существующий файл с именем .CHPROFILE загружается по точному пути."""
+    saved_path = save_profile_to_file(_profile(), tmp_path / "session.chprofile")
+    exact_path = saved_path.with_name("session.CHPROFILE")
+    saved_path.rename(exact_path)
+
+    loaded = load_profile_from_file(exact_path)
+
+    assert loaded == _profile()
+
+
 def _write_raw_profile(path: Path, payload: bytes) -> None:
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zip_file:
         zip_file.writestr("profile.json", payload)

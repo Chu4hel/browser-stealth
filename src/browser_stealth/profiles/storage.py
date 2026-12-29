@@ -89,9 +89,14 @@ class _PlaintextSizeError(ValueError):
 
 
 def _normalize_save_path(filepath: str | Path) -> Path:
+    """Дописывает суффикс ``.chprofile``, не заменяя чужое расширение.
+
+    ``with_suffix`` превращал ``backup/profile.old`` в ``backup/profile.chprofile``
+    и мог перезаписать посторонний файл. Теперь суффикс только добавляется.
+    """
     target_path = Path(filepath)
     if not target_path.name.endswith(".chprofile"):
-        target_path = target_path.with_suffix(".chprofile")
+        target_path = target_path.with_name(target_path.name + ".chprofile")
     return target_path
 
 
@@ -284,6 +289,8 @@ def load_profile_from_file(
         ValueError: Если архив повреждён, превышены лимиты или пароль неверен.
     """
     target_path = Path(filepath)
+    if not target_path.exists():
+        target_path = _normalize_save_path(target_path)
     payload = _read_archive_payload(target_path)
     content = _decode_payload_text(payload, password)
     return BrowserProfile.model_validate(_parse_profile_object(content))

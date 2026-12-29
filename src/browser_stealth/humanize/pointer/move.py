@@ -25,6 +25,10 @@ async def async_move_mouse(
     algorithm: str = "bezier",
     *,
     bounds: tuple[float, float, float, float] | None = None,
+    gravity: float | None = None,
+    wind: float | None = None,
+    max_step: float | None = None,
+    target_area: float | None = None,
     timeout: float | None = None,
 ) -> None:
     """Имитирует плавное перемещение мыши Playwright или nodriver.
@@ -40,6 +44,10 @@ async def async_move_mouse(
         algorithm: Алгоритм генерации траектории ('bezier' или 'windmouse').
         bounds: Границы целевого элемента (x_min, y_min, x_max, y_max). Не даёт
             боковому дрейфу вынести курсор в соседний элемент.
+        gravity: Переопределение силы гравитации WindMouse.
+        wind: Переопределение силы ветра WindMouse.
+        max_step: Переопределение максимального шага WindMouse.
+        target_area: Переопределение радиуса целевой зоны WindMouse.
         timeout: Максимальное время ожидания операции (в секундах).
 
     Raises:
@@ -56,6 +64,10 @@ async def async_move_mouse(
             steps=steps,
             delay_between_steps=delay_between_steps,
             bounds=bounds,
+            gravity=gravity,
+            wind=wind,
+            max_step=max_step,
+            target_area=target_area,
         )
         await backend.move(page, points)
         _remember_mouse_pos(page, x, y)
@@ -110,6 +122,10 @@ def move_mouse(
     delay_between_steps: float = 0.01,
     algorithm: str = "bezier",
     bounds: tuple[float, float, float, float] | None = None,
+    gravity: float | None = None,
+    wind: float | None = None,
+    max_step: float | None = None,
+    target_area: float | None = None,
 ) -> None:
     """Имитирует плавное перемещение мыши Selenium.
 
@@ -124,6 +140,10 @@ def move_mouse(
         algorithm: Алгоритм генерации траектории ('bezier' или 'windmouse').
         bounds: Границы целевого элемента (x_min, y_min, x_max, y_max). Не даёт
             боковому дрейфу вынести курсор в соседний элемент.
+        gravity: Переопределение силы гравитации WindMouse.
+        wind: Переопределение силы ветра WindMouse.
+        max_step: Переопределение максимального шага WindMouse.
+        target_area: Переопределение радиуса целевой зоны WindMouse.
     """
     _ensure_selenium()
     from selenium.webdriver.common.action_chains import ActionChains
@@ -136,6 +156,10 @@ def move_mouse(
         steps=steps,
         delay_between_steps=delay_between_steps,
         bounds=bounds,
+        gravity=gravity,
+        wind=wind,
+        max_step=max_step,
+        target_area=target_area,
     )
 
     prev_x, prev_y = start_pt

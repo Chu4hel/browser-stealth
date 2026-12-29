@@ -60,6 +60,7 @@ async def _playwright_type_sequence(
     delayed_fix_rate: float,
     delay_gen: JitterDelayGenerator,
     typo_gen: KeyboardTypoGenerator,
+    key_hold_time: tuple[float, float] = (0.04, 0.09),
 ) -> None:
     """Набирает последовательность символов и опечаток через ``page.keyboard``."""
     char_delay = 60.0 / (speed_wpm * 5)
@@ -71,7 +72,16 @@ async def _playwright_type_sequence(
     )
     for action in sequence:
         if action.action == "type":
-            await page.keyboard.type(action.char)
+            if len(action.char) == 1 and action.char.isascii() and action.char.isprintable():
+                await page.keyboard.down(action.char)
+                try:
+                    await _sleep_range(key_hold_time)
+                finally:
+                    await page.keyboard.up(action.char)
+            else:
+                # Playwright keyboard.down отклоняет символы вне таблицы клавиш
+                # (кириллица, эмодзи и т.п.) с ошибкой Unknown key.
+                await page.keyboard.insert_text(action.char)
         elif action.action == "backspace":
             await page.keyboard.press("Backspace")
         elif action.action == "key":
@@ -97,6 +107,7 @@ async def _async_type_playwright(
     typo_gen: KeyboardTypoGenerator,
     paste_mode: str = "cdp_insert",
     react_fallback: bool = True,
+    key_hold_time: tuple[float, float] = (0.04, 0.09),
 ) -> None:
     """Выполняет посимвольный ввод или paste для Playwright по селектору."""
     _ensure_playwright()
@@ -122,6 +133,7 @@ async def _async_type_playwright(
         delayed_fix_rate=delayed_fix_rate,
         delay_gen=delay_gen,
         typo_gen=typo_gen,
+        key_hold_time=key_hold_time,
     )
     if react_fallback:
         await _dom_safe_heal(page, selector, text)
@@ -141,6 +153,7 @@ async def _async_type_playwright_handle(
     paste_delay_after: tuple[float, float] = (0.3, 0.8),
     paste_mode: str = "cdp_insert",
     react_fallback: bool = True,
+    key_hold_time: tuple[float, float] = (0.04, 0.09),
 ) -> None:
     """Выполняет ввод текста в уже разрешённый ElementHandle Playwright."""
     from ..math_utils import JitterDelayGenerator, KeyboardTypoGenerator
@@ -168,6 +181,7 @@ async def _async_type_playwright_handle(
         delayed_fix_rate=delayed_fix_rate,
         delay_gen=JitterDelayGenerator(strategy="lognormal", jitter=0.25),
         typo_gen=KeyboardTypoGenerator(),
+        key_hold_time=key_hold_time,
     )
     if react_fallback:
         await handle.evaluate(JS_DOM_HEAL_ELEMENT_SCRIPT, text)

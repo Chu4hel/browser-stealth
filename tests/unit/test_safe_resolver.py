@@ -198,11 +198,15 @@ def test_safe_find_js_skips_hidden_and_script_nodes() -> None:
 
 @pytest.mark.asyncio
 async def test_actions_exit_gracefully_when_connection_closed() -> None:
-    """Проверяет штатное завершение действия при закрытом WebSocket браузера."""
+    """Закрытый WebSocket браузера даёт BrowserStealthError с кодом connection_closed."""
     from websockets.exceptions import ConnectionClosed
+
+    from browser_stealth.exceptions import BrowserStealthError
 
     page = AsyncMock()
     page.send = AsyncMock()
     page.evaluate = AsyncMock(side_effect=ConnectionClosed(None, None))
 
-    assert await async_scroll_to(page, 0, 500) is None
+    with pytest.raises(BrowserStealthError) as exc_info:
+        await async_scroll_to(page, 0, 500)
+    assert exc_info.value.code == "connection_closed"

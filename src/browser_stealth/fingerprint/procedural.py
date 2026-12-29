@@ -44,15 +44,18 @@ class ProceduralSynthesizer:
         self,
         os_target: str = "windows",
         locale: str = "ru-RU",
+        browser: str = "chrome",
     ) -> None:
         """Инициализирует процедурный синтезатор.
 
         Args:
             os_target: Целевая операционная система ('windows', 'macos', 'linux').
             locale: Локаль системы для именования периферийных устройств.
+            browser: Эмулируемый браузер; процедурный генератор поддерживает Chrome/Chromium.
         """
         self.os_target = os_target.lower()
         self.locale = locale
+        self.browser = browser.lower()
 
     def synthesize(self, seed: int | str | None = None) -> FingerprintProfile:
         """Синтезирует физически согласованный профиль цифрового отпечатка по сиду.
@@ -63,6 +66,10 @@ class ProceduralSynthesizer:
         Returns:
             Экземпляр FingerprintProfile с непротиворечивым набором характеристик.
         """
+        if self.browser not in ("chrome", "chromium"):
+            raise ValueError(
+                f"Процедурный генератор поддерживает только Chrome/Chromium, запрошен {self.browser!r}."
+            )
         rng = random.Random(seed)
         os_lower = self.os_target
         is_macos = os_lower in ("macos", "darwin", "mac")

@@ -235,10 +235,27 @@ def test_antidetect_nodriver_stealth_minimal(mock_ensure: MagicMock) -> None:
         mock_page.add_script_to_evaluate_on_new_document.assert_called_once()
         js_code = mock_page.add_script_to_evaluate_on_new_document.call_args[1]["source"]
 
-        # В минимальном режиме не должны подменяться Canvas и WebGL
+        # В минимальном режиме не шумится Canvas/Audio, но WebGL из профиля подменяется всегда
         assert "isMinimal = true" in js_code
+        assert "37445" in js_code
+        assert "37446" in js_code
         assert "webdriver" in js_code
         assert "permissions.query" in js_code
+
+
+def test_antidetect_canvas_to_data_url_noise() -> None:
+    from browser_stealth.antidetect import _get_antidetect_js
+
+    js = _get_antidetect_js("Custom Vendor", "Custom Renderer", 8, 16, stealth_minimal=False)
+
+    assert "isMinimal = false" in js
+    assert "HTMLCanvasElement.prototype.toDataURL" in js
+    assert "HTMLCanvasElement.prototype.toBlob" in js
+    assert "getImageData" in js
+
+    js_min = _get_antidetect_js("Custom Vendor", "Custom Renderer", 8, 16, stealth_minimal=True)
+    assert "isMinimal = true" in js_min
+    assert '"Custom Renderer"' in js_min
 
 
 def test_browser_launch_args_enhanced() -> None:
