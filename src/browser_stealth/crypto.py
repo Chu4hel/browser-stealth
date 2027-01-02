@@ -45,6 +45,7 @@ _SALT_SIZE = 16
 _NONCE_SIZE = 12
 _TAG_SIZE = 16
 _MAX_HEADER_SIZE = 4096
+_MAX_CIPHERTEXT_SIZE = 4 * 1024 * 1024
 _SCRYPT_MAXMEM = 256 * 1024 * 1024
 _BASE64URL_RE = re.compile(r"[A-Za-z0-9_-]+={0,2}")
 _HEADER_FIELDS = frozenset({"cipher", "kdf", "salt", "nonce", "kdf_params"})
@@ -323,6 +324,8 @@ def _parse_envelope(data: str, *, decode_ciphertext: bool = True) -> _ParsedEnve
 
     encoded_header = _decode_base64url(encoded_header_text, field_name="header")
     ciphertext_size = _validate_base64url(ciphertext_text, field_name="ciphertext")
+    if ciphertext_size > _MAX_CIPHERTEXT_SIZE:
+        raise ValueError("Шифртекст BSENC превышает допустимый лимит размера")
     ciphertext = (
         _decode_base64url(ciphertext_text, field_name="ciphertext") if decode_ciphertext else b""
     )

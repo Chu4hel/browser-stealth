@@ -44,16 +44,7 @@ async def apply_antidetect_bidi(
     init_js = effective_config.get_init_script()
 
     # Оборачиваем код в декларацию анонимной функции для WebDriver BiDi script.addPreloadScript
-    function_declaration = (
-        "() => {\n"
-        "  // chutils WebDriver BiDi Antidetect Preload Script\n"
-        "  try {\n"
-        f"    {init_js}\n"
-        "  } catch (err) {\n"
-        "    console.warn('[chutils BiDi Antidetect] Init script error:', err);\n"
-        "  }\n"
-        "}"
-    )
+    function_declaration = f"() => {{\n  try {{\n    {init_js}\n  }} catch (err) {{\n  }}\n}}"
 
     if isinstance(session_or_client, BiDiSession):
         script_id = await session_or_client.add_preload_script(

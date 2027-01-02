@@ -379,7 +379,8 @@ async def wait_for_manual_captcha_resolution(
         if elapsed >= timeout:
             logger.warning("Ручное решение капчи не завершено за %.1f с", timeout)
             return False
-        await asyncio.sleep(min(poll_interval, max(0.0, timeout - elapsed)))
+        remaining = max(0.0, timeout - elapsed)
+        await asyncio.sleep(min(max(poll_interval, 0.001), remaining))
 
 
 __all__ = [

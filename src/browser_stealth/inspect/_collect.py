@@ -20,8 +20,10 @@ _JS_COLLECT = r"""
 (function(cfg) {
   var options = cfg || {};
   var includeHidden = !!options.includeHidden;
-  var maxNodes = options.maxNodes || 200;
-  var textLimit = options.textLimit || 120;
+  var maxNodes = typeof options.maxNodes === 'number' && options.maxNodes >= 0
+    ? Math.floor(options.maxNodes) : 200;
+  var textLimit = typeof options.textLimit === 'number' && options.textLimit > 0
+    ? Math.floor(options.textLimit) : 120;
   var selector = options.selector || [
     'a[href]', 'button', 'input', 'select', 'textarea', 'summary', 'label',
     '[role]', '[onclick]', '[contenteditable]:not([contenteditable="false"])', 'iframe[src]',
@@ -181,6 +183,10 @@ _JS_COLLECT = r"""
   }
 
   for (var i = 0; i < candidates.length; i++) {
+    if (result.nodes.length >= maxNodes) {
+      result.truncated = true;
+      break;
+    }
     var el = candidates[i];
     var tag = String(el.tagName || '').toLowerCase();
     if (!tag || isServiceOverlay(el)) continue;
@@ -212,10 +218,6 @@ _JS_COLLECT = r"""
     };
 
     result.total += 1;
-    if (result.nodes.length >= maxNodes) {
-      result.truncated = true;
-      continue;
-    }
     result.nodes.push(node);
   }
 
@@ -312,7 +314,12 @@ async def collect(
     Raises:
         InspectionError: Если вкладка недоступна, JavaScript завершился ошибкой
             или ответ имеет неожиданный формат.
+        ValueError: Если ``max_nodes`` отрицателен или ``text_limit`` не положителен.
     """
+    if isinstance(max_nodes, bool) or not isinstance(max_nodes, int) or max_nodes < 0:
+        raise ValueError("max_nodes должен быть неотрицательным целым числом.")
+    if isinstance(text_limit, bool) or not isinstance(text_limit, int) or text_limit <= 0:
+        raise ValueError("text_limit должен быть положительным целым числом.")
     evaluate = getattr(tab, "evaluate", None)
     if not callable(evaluate):
         raise InspectionError("Вкладка не поддерживает evaluate и не может быть проинспектирована.")

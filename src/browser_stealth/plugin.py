@@ -18,6 +18,16 @@ try:
 except ImportError:
     _ChutilsPluginInterface = None
 
+_background_tasks: set[asyncio.Task[Any]] = set()
+
+
+def _schedule_task(coro: Any) -> None:
+    """Запускает фоновую задачу и удерживает ссылку до её завершения."""
+    loop = asyncio.get_running_loop()
+    task = loop.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
 
 class BrowserStealthPlugin(ABC):
     """Типизированный интерфейс плагина глубокой маскировки браузера.
@@ -88,7 +98,7 @@ class BrowserStealthPluginImpl(BrowserStealthPlugin):
             loop = None
 
         if loop and loop.is_running():
-            loop.create_task(apply_antidetect_playwright(context, config=config))
+            _schedule_task(apply_antidetect_playwright(context, config=config))
         else:
             asyncio.run(apply_antidetect_playwright(context, config=config))
 
@@ -122,7 +132,7 @@ class BrowserStealthPluginImpl(BrowserStealthPlugin):
             loop = None
 
         if loop and loop.is_running():
-            loop.create_task(apply_antidetect_nodriver(tab, config=config))
+            _schedule_task(apply_antidetect_nodriver(tab, config=config))
         else:
             asyncio.run(apply_antidetect_nodriver(tab, config=config))
 

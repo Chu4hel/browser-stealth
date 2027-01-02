@@ -134,6 +134,18 @@ def mock_selenium_driver() -> Callable[..., MockSeleniumDriver]:
     return _factory
 
 
+@pytest.fixture(autouse=True)
+def _isolate_env_file_changes(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    """Сохраняет и восстанавливает ``os.environ`` вокруг каждого теста.
+
+    ``load_env_file`` (вызываемый из ``pytest_configure`` и тестов) заполняет
+    окружение процесса значениями из ``.env``; этот фикстур предотвращает
+    протекание временных переменных между тестами.
+    """
+    monkeypatch.setattr(os, "environ", os.environ.copy())
+    yield
+
+
 def load_env_file(path: Path | None = None) -> None:
     """Загружает переменные из .env файла в окружение процесса (без перезаписи существующих).
 

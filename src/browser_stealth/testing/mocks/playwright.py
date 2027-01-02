@@ -1,6 +1,6 @@
 """Мок реализации Playwright Page и Locator для оффлайн-тестирования."""
 
-from browser_stealth.testing.mocks.dom import DOMNode, parse_html_dom
+from browser_stealth.testing.mocks.dom import DOMNode, is_node_visible, parse_html_dom
 
 
 class MockPlaywrightLocator:
@@ -111,12 +111,14 @@ class MockPlaywrightLocator:
         return self._nodes[0].attrs.get(name)
 
     async def is_visible(self) -> bool:
-        """Проверяет видимость элемента.
+        """Проверяет базовую видимость первого элемента выборки.
 
         Returns:
-            True, если элемент присутствует в DOM.
+            True, если элемент присутствует в DOM и не скрыт атрибутами/стилями.
         """
-        return bool(self._nodes)
+        if not self._nodes:
+            return False
+        return is_node_visible(self._nodes[0])
 
     async def click(self) -> None:
         """Имитирует клик (no-op)."""

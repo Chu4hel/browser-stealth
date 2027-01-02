@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import logging  # chutils: ignore[ChutilsIntegrationRule]
 import os
 import shutil
 import tempfile
@@ -19,8 +18,9 @@ from typing import Any, Self
 
 from browser_stealth.fs import ensure_dir
 from browser_stealth.lifecycle import register_cleanup, unregister_cleanup
+from browser_stealth.logging import get_logger
 
-logger = logging.getLogger(__name__)  # chutils: ignore[ChutilsIntegrationRule]
+logger = get_logger(__name__)
 
 
 class LiveBrowserSession:

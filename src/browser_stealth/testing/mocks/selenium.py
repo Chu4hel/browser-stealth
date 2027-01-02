@@ -1,6 +1,6 @@
 """Синхронный мок Selenium WebDriver и WebElement для оффлайн-тестирования."""
 
-from browser_stealth.testing.mocks.dom import DOMNode, parse_html_dom
+from browser_stealth.testing.mocks.dom import DOMNode, is_node_visible, parse_html_dom
 
 
 class MockSeleniumElement:
@@ -88,12 +88,12 @@ class MockSeleniumElement:
         self._node.attrs["value"] = keys
 
     def is_displayed(self) -> bool:
-        """Проверяет отображение элемента.
+        """Проверяет базовую отображаемость элемента.
 
         Returns:
-            True, если элемент присутствует.
+            True, если элемент не скрыт атрибутами/стилями и его предками.
         """
-        return True
+        return is_node_visible(self._node)
 
 
 class MockSeleniumDriver:

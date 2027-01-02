@@ -129,15 +129,25 @@ class MockNodriverTab:
             return MockNodriverElement(candidates[0])
         return None
 
-    async def evaluate(self, expression: str) -> object:
+    async def evaluate(
+        self,
+        expression: str,
+        return_by_value: bool = False,
+        await_promise: bool = False,
+        **kwargs: object,
+    ) -> object:
         """Имитирует выполнение простого JavaScript выражения.
 
         Args:
             expression: Строка выражения (например, document.title).
+            return_by_value: Запросить сериализуемый результат (учитывается для совместимости).
+            await_promise: Дождаться Promise (учитывается для совместимости).
+            **kwargs: Прочие аргументы API nodriver.Tab.evaluate.
 
         Returns:
             Результат выполнения выражения.
         """
+        _ = (return_by_value, await_promise, kwargs)
         expr = expression.strip()
         if "document.title" in expr:
             title_node = self._root.select("title")

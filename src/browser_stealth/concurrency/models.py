@@ -12,6 +12,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Generic, TypeVar
 
+from browser_stealth.redaction import safe_message
+
 T = TypeVar("T")
 
 
@@ -148,7 +150,8 @@ def safe_error(error: str, *, max_length: int = 2048) -> str:
     Returns:
         Очищенная однострочная строка ошибки не длиннее `max_length` символов.
     """
-    message = error.split("Traceback (most recent call last):", 1)[0]
+    redacted = safe_message(error)
+    message = redacted.split("Traceback (most recent call last):", 1)[0]
     cleaned = "".join(
         char for char in message if char.isspace() or not unicodedata.category(char).startswith("C")
     )

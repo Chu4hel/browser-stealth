@@ -27,6 +27,24 @@ class _StrictDTO(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+def _safe_float(value: object, default: float = 0.0) -> float:
+    """Безопасно преобразует значение в float, возвращая default при ошибке.
+
+    Args:
+        value: Исходное значение из сырого словаря.
+        default: Значение по умолчанию при нечисловом входе.
+
+    Returns:
+        Число float или default.
+    """
+    if isinstance(value, (int, float, str)):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return default
+    return default
+
+
 class BrowserStatus(_StrictDTO):
     """Публичный безопасный статус браузера и управляемой сессии."""
 
@@ -162,10 +180,10 @@ class PageSnapshot(_StrictDTO):
         raw_vp = payload.get("viewport")
         vp_dict = raw_vp if isinstance(raw_vp, dict) else {}
         viewport = ViewportInfo(
-            width=float(vp_dict.get("width", 0.0) or 0.0),
-            height=float(vp_dict.get("height", 0.0) or 0.0),
-            scroll_x=float(vp_dict.get("scrollX", vp_dict.get("scroll_x", 0.0)) or 0.0),
-            scroll_y=float(vp_dict.get("scrollY", vp_dict.get("scroll_y", 0.0)) or 0.0),
+            width=_safe_float(vp_dict.get("width")),
+            height=_safe_float(vp_dict.get("height")),
+            scroll_x=_safe_float(vp_dict.get("scrollX", vp_dict.get("scroll_x"))),
+            scroll_y=_safe_float(vp_dict.get("scrollY", vp_dict.get("scroll_y"))),
         )
         raw_nodes = payload.get("nodes")
         nodes: list[PageNodeInfo] = []
@@ -177,10 +195,10 @@ class PageSnapshot(_StrictDTO):
                 box: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
                 if isinstance(raw_box, (list, tuple)) and len(raw_box) == 4:
                     box = (
-                        float(raw_box[0]),
-                        float(raw_box[1]),
-                        float(raw_box[2]),
-                        float(raw_box[3]),
+                        _safe_float(raw_box[0]),
+                        _safe_float(raw_box[1]),
+                        _safe_float(raw_box[2]),
+                        _safe_float(raw_box[3]),
                     )
                 raw_attrs = item.get("attrs")
                 attrs = (

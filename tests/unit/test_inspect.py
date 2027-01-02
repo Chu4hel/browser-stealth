@@ -1128,6 +1128,84 @@ async def test_collect_page_failure_context_extracts_markers() -> None:
 
 
 @pytest.mark.asyncio
+async def test_collect_page_failure_context_redacts_secrets() -> None:
+    """Диагностический контекст не возвращает сырые секреты из URL и текста."""
+    tab = FakeTab(
+        {
+            "page_url": "https://user:url-secret@hh.ru/vacancy?token=query-secret",
+            "page_title": "Вход token=title-secret",
+            "h1_text": "Пароль secret=h1-secret",
+            "has_login_form": True,
+            "has_captcha": False,
+            "has_archive_marker": False,
+            "visible_modals": ["Подтвердите token=modal-secret"],
+            "body_snippet": "Текст password=body-secret",
+        }
+    )
+
+    context = await collect_page_failure_context(tab)
+
+    rendered = json.dumps(context, ensure_ascii=False)
+    for secret in (
+        "url-secret",
+        "query-secret",
+        "title-secret",
+        "h1-secret",
+        "modal-secret",
+        "body-secret",
+    ):
+        assert secret not in rendered
+    assert context["page_url"] == "https://hh.ru/vacancy?token=%5BREDACTED%5D"
+
+
+@pytest.mark.asyncio
+async def test_collect_validates_max_nodes_and_text_limit() -> None:
+    """Некорректные лимиты отвергаются, а max_nodes=0 не превращается в 200."""
+    tab = FakeTab(RAW_PAYLOAD)
+
+    with pytest.raises(ValueError, match="max_nodes"):
+        await snapshot(tab, max_nodes=-1)
+    with pytest.raises(ValueError, match="text_limit"):
+        await snapshot(tab, text_limit=0)
+
+    await snapshot(tab, max_nodes=0)
+    assert '"maxNodes": 0' in tab.scripts[-1]
+
+
+@pytest.mark.asyncio
+async def test_screenshot_wraps_sync_type_error_from_evaluate() -> None:
+    """Синхронный TypeError в evaluate оборачивается в InspectionError."""
+
+    class BadEvalPage:
+        async def evaluate(self, expression: str, arg: object = None) -> object:
+            raise TypeError("evaluate сломан")
+
+        async def screenshot(self, **kwargs: object) -> bytes:
+            return PNG
+
+    with pytest.raises(InspectionError, match="JavaScript завершился ошибкой"):
+        await screenshot(BadEvalPage(), full_page=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        pytest.param({"frames": True}, "Количество кадров", id="bool-frames"),
+        pytest.param({"frames": 1.5}, "Количество кадров", id="float-frames"),
+        pytest.param({"frames": 2, "interval": float("nan")}, "Интервал", id="nan-interval"),
+        pytest.param({"frames": 2, "interval": float("inf")}, "Интервал", id="inf-interval"),
+    ],
+)
+async def test_burst_validates_frames_and_interval(kwargs: dict[str, object], message: str) -> None:
+    """Количество кадров и интервал проверяются на целость и конечность."""
+    page = FakePlaywrightPage()
+
+    with pytest.raises(ValueError, match=message):
+        await burst(page, **kwargs)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
 async def test_capture_page_snapshot_mhtml_returns_bytes(monkeypatch) -> None:
     """Сырой MHTML-снимок возвращается без записи файла."""
     monkeypatch.setattr(
@@ -1222,6 +1300,32 @@ async def test_frames_supports_dict_payload_and_errors() -> None:
     result = await frames(DictTab())
     assert [f["id"] for f in result] == ["root", "child"]
 
+    class RawCdpDictTab:
+        async def get_frame_tree(self) -> dict[str, object]:
+            return {
+                "frame": {
+                    "id": "root",
+                    "url": "https://example.com",
+                    "securityOrigin": "https://example.com",
+                },
+                "childFrames": [
+                    {
+                        "frame": {
+                            "id": "child",
+                            "parentId": "root",
+                            "url": "https://widget.example.com",
+                            "securityOrigin": "https://widget.example.com",
+                        }
+                    }
+                ],
+            }
+
+    raw_result = await frames(RawCdpDictTab())
+    assert [f["id"] for f in raw_result] == ["root", "child"]
+    assert raw_result[0]["security_origin"] == "https://example.com"
+    assert raw_result[1]["parent_id"] == "root"
+    assert raw_result[1]["security_origin"] == "https://widget.example.com"
+
     with pytest.raises(InspectionError):
         await frames(object())
 
@@ -1300,8 +1404,12 @@ def test_collect_js_returns_semantic_snapshot() -> None:
 
     const limited = collect({{ maxNodes: 2 }});
     assert.strictEqual(limited.nodes.length, 2);
-    assert.strictEqual(limited.total, 5);
+    assert.strictEqual(limited.total, 2);
     assert.strictEqual(limited.truncated, true);
+
+    const zero = collect({{ maxNodes: 0 }});
+    assert.strictEqual(zero.nodes.length, 0);
+    assert.strictEqual(zero.truncated, true);
     console.log('INSPECT_JS_PASSED');
     """
 

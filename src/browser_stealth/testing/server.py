@@ -1,7 +1,6 @@
 """Локальный тестовый HTTP-сервер (песочница) для тестирования парсеров и браузеров."""
 
 import json
-import logging  # chutils: ignore[ChutilsIntegrationRule]
 import threading
 import urllib.error
 import urllib.request
@@ -12,7 +11,9 @@ from types import TracebackType
 from typing import Any, Self
 from urllib.parse import urlparse
 
-logger = logging.getLogger(__name__)  # chutils: ignore[ChutilsIntegrationRule]
+from browser_stealth.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 @dataclass

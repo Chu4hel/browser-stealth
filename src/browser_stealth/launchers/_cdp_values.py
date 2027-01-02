@@ -19,14 +19,10 @@ def unpack_cdp_value(v: object) -> object:
         Развернутое значение: dict, list или примитив без оберток CDP.
     """
     if isinstance(v, dict):
-        if "value" in v:
+        if "value" in v and ("type" in v or "subtype" in v):
             return unpack_cdp_value(v["value"])
         return {str(k): unpack_cdp_value(val) for k, val in v.items()}
     if isinstance(v, list):
-        if v and all(
-            isinstance(i, (list, tuple)) and len(i) == 2 and isinstance(i[0], str) for i in v
-        ):
-            return safe_extract_dict(v)
         return [unpack_cdp_value(i) for i in v]
     return v
 

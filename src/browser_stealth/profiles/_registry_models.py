@@ -9,6 +9,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from browser_stealth.errors import JSONScalar
+from browser_stealth.redaction import DEFAULT_REDACTION_POLICY, _is_sensitive_key
 
 ProfileLifecycleState = Literal["active", "archived", "deleted"]
 PortabilitySupport = Literal["supported", "unsupported", "partial", "excluded"]
@@ -101,7 +102,15 @@ class ProfileRecord(_StrictProfileModel):
     @classmethod
     def _reject_secret_keys(cls, value: dict[str, JSONScalar]) -> dict[str, JSONScalar]:
         for key in value:
-            if key.casefold() in _FORBIDDEN_METADATA_KEYS or "password" in key.casefold():
+            folded = key.casefold()
+            if (
+                folded in _FORBIDDEN_METADATA_KEYS
+                or _is_sensitive_key(key, DEFAULT_REDACTION_POLICY)
+                or any(
+                    marker in folded
+                    for marker in ("password", "passwd", "secret", "token", "cookie", "api_key")
+                )
+            ):
                 raise ValueError(f"Секретное поле {key!r} запрещено хранить в реестре профилей")
         return value
 

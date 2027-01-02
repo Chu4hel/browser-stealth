@@ -144,6 +144,7 @@ end
 local action = ARGV[3]
 local decoded = cjson.decode(redis.call('HGET', key, 'job'))
 local retry_at = tonumber(ARGV[6]) or now_s
+local retryable = ARGV[7] ~= '0'
 if action == 'ack' then
     redis.call('HSET', key, 'status', 'completed', 'finished_at', now_s, 'token', '', 'lease_expires_at', 0)
     redis.call('ZREM', KEYS[3], ARGV[1])
@@ -154,7 +155,7 @@ elseif action == 'nack' then
     local attempts = redis.call('HINCRBY', key, 'attempts', 1)
     redis.call('HSET', key, 'last_error', ARGV[5], 'token', '', 'lease_expires_at', 0)
     redis.call('ZREM', KEYS[3], ARGV[1])
-    if attempts >= tonumber(decoded['max_attempts']) then
+    if (not retryable) or attempts >= tonumber(decoded['max_attempts']) then
         redis.call('HSET', key, 'status', 'dead', 'finished_at', now_s)
         redis.call('ZREM', KEYS[6], ARGV[1])
         redis.call('ZADD', KEYS[5], now_s, ARGV[1])
@@ -389,13 +390,18 @@ class RedisTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
             claim: Активный захват задания.
             error: Текст сообщения об ошибке.
             retry_at: Unix-время следующей попытки; None — немедленно.
-            retryable: Разрешён ли повтор (игнорируется Lua-скриптом Redis).
+            retryable: Разрешён ли повтор; при False задание сразу уходит в dead-letter.
 
         Returns:
             True, если состояние задания обновлено; False при несовпадении токена.
         """
-        del retryable
-        return await self._finish(claim, "nack", safe_error(error), retry_at)
+        return await self._finish(
+            claim,
+            "nack",
+            safe_error(error),
+            retry_at,
+            retryable=retryable,
+        )
 
     async def _nack_legacy(self, claim: ClaimedJob[Any], error: str) -> bool:
         return await self.nack(claim, error)
@@ -418,6 +424,7 @@ class RedisTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
         action: str,
         error: str = "",
         retry_at: float | None = None,
+        retryable: bool = True,
     ) -> bool:
         result = await self._run_script(
             self._finish_script,
@@ -428,6 +435,7 @@ class RedisTaskQueue(LegacyQueueAdapter[Any], JobQueue[Any], BaseTaskQueue):
                 str(self._dedup_ttl),
                 error,
                 "" if retry_at is None else str(retry_at),
+                "1" if retryable else "0",
             ],
         )
         finished = bool(result)

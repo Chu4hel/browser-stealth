@@ -2,15 +2,31 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import sys
 from pathlib import Path
+
+from chutils.secret_manager.providers import EnvProvider
 
 from browser_stealth.fs import ensure_dir
 from browser_stealth.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def _env_value(name: str, default: str) -> str:
+    """Читает переменную окружения через ``chutils`` с запасным значением.
+
+    Args:
+        name: Имя переменной окружения.
+        default: Значение по умолчанию, если переменная не задана.
+
+    Returns:
+        Значение переменной окружения или ``default``.
+    """
+    cached = EnvProvider().get(name, "browser_stealth")
+    return cached if cached else default
+
 
 _LINUX_BROWSER_NAMES = (
     "google-chrome",
@@ -50,10 +66,7 @@ def resolve_profile_dir(
     if sys.platform.startswith("win") and _is_unc_path(raw_path):
         base = local_base
         if base is None:
-            local_appdata = os.environ.get(  # chutils: ignore[ChutilsIntegrationRule]
-                "LOCALAPPDATA",
-                str(Path.home()),
-            )
+            local_appdata = _env_value("LOCALAPPDATA", str(Path.home()))
             base = Path(local_appdata) / "browser-stealth"
         relative = str(raw_path).lstrip("\\/").replace(":", "")
         profile_dir = (base / relative).resolve()
@@ -62,7 +75,10 @@ def resolve_profile_dir(
         logger.info("Сетевой UNC-профиль перенаправлен на локальный диск: %s", profile_dir)
         return profile_dir
 
-    return raw_path.resolve()
+    profile_dir = raw_path.resolve()
+    if create:
+        ensure_dir(profile_dir)
+    return profile_dir
 
 
 def discover_browser_executable(
@@ -114,24 +130,9 @@ def _candidate_paths() -> list[Path]:
 
 def _windows_candidates() -> list[Path]:
     """Собирает пути Chrome, Edge, Yandex и Brave в Windows."""
-    program_files = Path(
-        os.environ.get(  # chutils: ignore[ChutilsIntegrationRule]
-            "PROGRAMFILES",
-            r"C:\Program Files",
-        )
-    )
-    program_files_x86 = Path(
-        os.environ.get(  # chutils: ignore[ChutilsIntegrationRule]
-            "PROGRAMFILES(X86)",
-            r"C:\Program Files (x86)",
-        )
-    )
-    local_appdata = Path(
-        os.environ.get(  # chutils: ignore[ChutilsIntegrationRule]
-            "LOCALAPPDATA",
-            str(Path.home() / "AppData" / "Local"),
-        )
-    )
+    program_files = Path(_env_value("PROGRAMFILES", r"C:\Program Files"))
+    program_files_x86 = Path(_env_value("PROGRAMFILES(X86)", r"C:\Program Files (x86)"))
+    local_appdata = Path(_env_value("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
 
     candidates = [
         program_files / "Google/Chrome/Application/chrome.exe",

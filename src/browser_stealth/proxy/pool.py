@@ -21,6 +21,18 @@ logger = setup_logger(__name__)
 RotationStrategy = Literal["round_robin", "random", "sticky", "failover"]
 
 
+def _pool_key(cfg: ProxyConfig) -> str:
+    """Формирует ключ идентичности прокси без пароля.
+
+    Args:
+        cfg: Конфигурация прокси.
+
+    Returns:
+        Строка, однозначно определяющая прокси без раскрытия пароля.
+    """
+    return cfg.masked_url
+
+
 @dataclass
 class _ProxyEntry:
     """Внутреннее состояние прокси в пуле."""
@@ -81,10 +93,10 @@ class ProxyPool:
         """
         cfg = parse_proxy(proxy)
         with self._lock:
-            # Избегаем дубликатов по server_url и username
-            key = f"{cfg.url}"
+            # Избегаем дубликатов по протоколу, адресу и пользователю (без пароля)
+            key = _pool_key(cfg)
             for entry in self._entries:
-                if entry.proxy.url == key:
+                if _pool_key(entry.proxy) == key:
                     return
             self._entries.append(_ProxyEntry(proxy=cfg))
 
@@ -98,9 +110,10 @@ class ProxyPool:
             True, если прокси был найден и удален, иначе False.
         """
         cfg = parse_proxy(proxy)
+        key = _pool_key(cfg)
         with self._lock:
             for i, entry in enumerate(self._entries):
-                if entry.proxy.url == cfg.url:
+                if _pool_key(entry.proxy) == key:
                     self._entries.pop(i)
                     return True
             return False
@@ -144,15 +157,16 @@ class ProxyPool:
                 case "sticky":
                     if key is not None:
                         now = time.time()
+                        self._prune_sticky(now)
                         if key in self._sticky_map:
-                            proxy_url, assigned_time = self._sticky_map[key]
+                            proxy_key, assigned_time = self._sticky_map[key]
                             if now - assigned_time < self.sticky_ttl:
                                 for e in available_entries:
-                                    if e.proxy.url == proxy_url:
+                                    if _pool_key(e.proxy) == proxy_key:
                                         return e.proxy
                         # Назначаем новый sticky прокси
                         chosen = random.choice(available_entries).proxy
-                        self._sticky_map[key] = (chosen.url, now)
+                        self._sticky_map[key] = (_pool_key(chosen), now)
                         return chosen
                     return random.choice(available_entries).proxy
 
@@ -163,6 +177,20 @@ class ProxyPool:
                     self._rr_index = (self._rr_index + 1) % len(available_entries)
                     return chosen_entry.proxy
 
+    def _prune_sticky(self, now: float) -> None:
+        """Удаляет истёкшие привязки sticky-сессий.
+
+        Args:
+            now: Текущее время в Unix-секундах.
+        """
+        expired = [
+            session_key
+            for session_key, (_proxy_key, assigned_time) in self._sticky_map.items()
+            if now - assigned_time >= self.sticky_ttl
+        ]
+        for session_key in expired:
+            self._sticky_map.pop(session_key, None)
+
     def report_failure(self, proxy: ProxyConfig | str) -> None:
         """Фиксирует ошибку при обращении через прокси.
 
@@ -170,9 +198,10 @@ class ProxyPool:
             proxy: Прокси, на котором произошел сбой.
         """
         cfg = parse_proxy(proxy)
+        key = _pool_key(cfg)
         with self._lock:
             for entry in self._entries:
-                if entry.proxy.url == cfg.url:
+                if _pool_key(entry.proxy) == key:
                     entry.failed_attempts += 1
                     if entry.failed_attempts >= self.max_fails:
                         entry.disabled_until = time.time() + self.ban_timeout
@@ -191,9 +220,10 @@ class ProxyPool:
             proxy: Успешно отработавший прокси.
         """
         cfg = parse_proxy(proxy)
+        key = _pool_key(cfg)
         with self._lock:
             for entry in self._entries:
-                if entry.proxy.url == cfg.url:
+                if _pool_key(entry.proxy) == key:
                     entry.failed_attempts = 0
                     entry.disabled_until = 0.0
                     entry.success_count += 1

@@ -234,7 +234,9 @@ def test_error_hierarchy_and_serialization() -> None:
     assert ambig.code == "ambiguous_element"
     d = ambig.to_dict()
     assert d["candidate_count"] == 3
-    assert len(d["candidates"]) == 3  # type: ignore[arg-type]
+    candidates = d["candidates"]
+    assert isinstance(candidates, list)
+    assert len(candidates) == 3
 
     not_found = ElementNotFoundError("not found")
     assert isinstance(not_found, LocatorError)

@@ -79,6 +79,9 @@ def test_assert_valid_price() -> None:
     assert_valid_price(Decimal("1500.50"))
     assert_valid_price("1 499,90 ₽")
     assert_valid_price("$29.99")
+    assert_valid_price("1.499,50", min_value=1000.0, max_value=1500.0)
+    assert_valid_price("1,499.50", min_value=1000.0, max_value=1500.0)
+    assert_valid_price("1,499", min_value=1000.0, max_value=1500.0)
 
     # Ошибка: отрицательная цена
     with pytest.raises(AssertionError, match="Цена меньше минимального порога"):

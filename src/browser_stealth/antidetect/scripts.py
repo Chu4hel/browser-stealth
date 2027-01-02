@@ -57,6 +57,7 @@ def _get_antidetect_js(
     screen_avail_top: int | None = None,
     screen_avail_left: int | None = None,
     device_pixel_ratio: float | None = None,
+    color_depth: int | None = None,
     media_devices: list[dict[str, Any]] | None = None,
     is_mobile: bool = False,
     has_touch: bool = False,
@@ -83,11 +84,15 @@ def _get_antidetect_js(
     screen_avail_top_js = json.dumps(screen_avail_top)
     screen_avail_left_js = json.dumps(screen_avail_left)
     dpr_js = json.dumps(device_pixel_ratio)
+    color_depth_js = json.dumps(color_depth)
     devices_js = json.dumps(media_devices) if media_devices is not None else "null"
     locale_js = json.dumps(locale)
     ua_js = json.dumps(user_agent) if user_agent is not None else "null"
     tz_js = json.dumps(timezone) if timezone is not None else "null"
     is_mobile_js = "true" if is_mobile else "false"
+    is_ios_js = "true" if is_ios else "false"
+    if is_ios:
+        hints_js = "null"
     max_touch_points_val = int(max_touch_points if (max_touch_points > 0 or not is_mobile) else 5)
     orientation_js = json.dumps(orientation) if orientation is not None else "null"
 
@@ -128,11 +133,13 @@ def _get_antidetect_js(
 
     core_part = _JS_MINIMAL_CORE_PART if stealth_minimal else _JS_CORE_PART
     return (core_part + _JS_SURFACE_PART).format(
+        color_depth_js=color_depth_js,
         concurrency_js=concurrency_js,
         devices_js=devices_js,
         dpr_js=dpr_js,
         hints_js=hints_js,
         ios_block=ios_block,
+        is_ios_js=is_ios_js,
         locale_js=locale_js,
         main_ua_block=main_ua_block,
         memory_js=memory_js,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -67,7 +68,7 @@ def test_verify_cdp_endpoint_rejects_invalid_port() -> None:
 
 
 def test_discover_reads_port_from_profile_root(tmp_path: Path, mocker: MockerFixture) -> None:
-    """Порт берётся из DevToolsActivePort в корне профиля."""
+    """Порт берётся из DevToolsActivePort в корне профиля при подтверждении процесса."""
     profile = tmp_path / "profile"
     profile.mkdir()
     (profile / "DevToolsActivePort").write_text("9222\n/devtools/browser/test\n", encoding="utf-8")
@@ -75,12 +76,16 @@ def test_discover_reads_port_from_profile_root(tmp_path: Path, mocker: MockerFix
         "browser_stealth.launchers._cdp_discovery.verify_cdp_endpoint",
         return_value=True,
     )
+    mocker.patch(
+        "browser_stealth.launchers._cdp_discovery._iter_process_command_lines",
+        return_value=[f'chrome --remote-debugging-port=9222 --user-data-dir="{profile}"'],
+    )
 
     assert discover_active_cdp_endpoint(profile) == ("127.0.0.1", 9222)
 
 
 def test_discover_reads_port_from_default_subdir(tmp_path: Path, mocker: MockerFixture) -> None:
-    """Порт берётся из DevToolsActivePort в подпапке Default."""
+    """Порт берётся из DevToolsActivePort в подпапке Default при подтверждении процесса."""
     profile = tmp_path / "profile"
     default = profile / "Default"
     default.mkdir(parents=True)
@@ -89,8 +94,52 @@ def test_discover_reads_port_from_default_subdir(tmp_path: Path, mocker: MockerF
         "browser_stealth.launchers._cdp_discovery.verify_cdp_endpoint",
         return_value=True,
     )
+    mocker.patch(
+        "browser_stealth.launchers._cdp_discovery._iter_process_command_lines",
+        return_value=[f'chrome --remote-debugging-port=9333 --user-data-dir="{profile}"'],
+    )
 
     assert discover_active_cdp_endpoint(profile) == ("127.0.0.1", 9333)
+
+
+def test_discover_active_endpoint_rejects_foreign_profile_process(
+    tmp_path: Path, mocker: MockerFixture
+) -> None:
+    """DevToolsActivePort не подтверждается процессом чужого профиля."""
+    profile = tmp_path / "profile"
+    other = tmp_path / "other"
+    profile.mkdir()
+    other.mkdir()
+    (profile / "DevToolsActivePort").write_text("9222\n", encoding="utf-8")
+    mocker.patch(
+        "browser_stealth.launchers._cdp_discovery.verify_cdp_endpoint",
+        return_value=True,
+    )
+    mocker.patch(
+        "browser_stealth.launchers._cdp_discovery._iter_process_command_lines",
+        return_value=[f'chrome --remote-debugging-port=9222 --user-data-dir="{other}"'],
+    )
+
+    assert discover_active_cdp_endpoint(profile) is None
+
+
+def test_discover_active_endpoint_requires_process_scan_data(
+    tmp_path: Path, mocker: MockerFixture
+) -> None:
+    """Без данных о процессах порт не считается принадлежащим профилю."""
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    (profile / "DevToolsActivePort").write_text("9222\n", encoding="utf-8")
+    mocker.patch(
+        "browser_stealth.launchers._cdp_discovery.verify_cdp_endpoint",
+        return_value=True,
+    )
+    mocker.patch(
+        "browser_stealth.launchers._cdp_discovery._iter_process_command_lines",
+        return_value=[],
+    )
+
+    assert discover_active_cdp_endpoint(profile) is None
 
 
 def test_discover_ignores_stale_port_and_scans_processes(
@@ -239,3 +288,51 @@ def test_managed_discovery_verifies_dynamic_port_by_profile(
     assert result.status == expected_status
     assert result.endpoint is not None
     assert result.endpoint.profile_verified is (expected_status == "found")
+
+
+def test_managed_discovery_continues_after_unverified_candidate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Неподтверждённый кандидат не прерывает перебор процессов профиля."""
+    profile = tmp_path / "profile"
+    other = tmp_path / "other"
+    profile.mkdir()
+    other.mkdir()
+    (profile / "DevToolsActivePort").write_text("9222\n", encoding="utf-8")
+    candidate = CDPEndpoint(host="127.0.0.1", port=9222, verified=True)
+    process_endpoint = CDPEndpoint(host="127.0.0.1", port=9444, verified=True)
+
+    def fake_inspect(host: str, port: int, **kwargs: object) -> CDPEndpoint | None:
+        if port == 9222:
+            return candidate
+        if port == 9444:
+            return replace(
+                process_endpoint,
+                profile_verified=bool(kwargs.get("profile_verified", False)),
+                source="process_scan",
+            )
+        return None
+
+    monkeypatch.setattr(
+        "browser_stealth.launchers._cdp_discovery.inspect_cdp_endpoint",
+        fake_inspect,
+    )
+    monkeypatch.setattr(
+        "browser_stealth.launchers._cdp_discovery._iter_process_command_lines",
+        lambda: [
+            f'chrome --remote-debugging-port=9222 --user-data-dir="{other}"',
+            f'chrome --remote-debugging-port=9444 --user-data-dir="{profile}"',
+        ],
+    )
+    monkeypatch.setattr(
+        "browser_stealth.launchers._cdp_discovery.is_profile_locked",
+        lambda _path: True,
+    )
+
+    result = _cdp_discovery.discover_cdp_connection(profile)
+
+    assert result.status == "found"
+    assert result.endpoint is not None
+    assert result.endpoint.port == 9444
+    assert result.endpoint.profile_verified is True

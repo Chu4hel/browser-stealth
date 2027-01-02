@@ -17,6 +17,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from browser_stealth.logging import get_logger
+from browser_stealth.redaction import safe_message
 
 logger = get_logger(__name__)
 
@@ -554,7 +555,7 @@ async def fill_form(
         return {**base, "error": f"Таймаут заполнения формы за {timeout} с"}
     except Exception as exc:
         logger.debug("Не удалось заполнить форму: %s", exc)
-        return {**base, "error": str(exc)}
+        return {**base, "error": safe_message(exc)}
 
     parsed = _parse_payload(raw)
     if not isinstance(parsed, Mapping):

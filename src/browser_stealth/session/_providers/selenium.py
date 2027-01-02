@@ -297,6 +297,9 @@ class SeleniumAdapter:
                 "profile_dir": profile_path(request.config),
                 "owns_driver": owned,
                 "worker": worker,
+                "page_load_strategy": str(
+                    request.config.provider_options.get("page_load_strategy", "normal")
+                ),
             },
             cleanup=cleanup,
         )
@@ -330,7 +333,31 @@ class SeleniumAdapter:
             Результат навигации ``NavigationResult``.
         """
         worker: _SyncWorker = lease.provider_state["worker"]
-        await worker.run(lambda: lease.native.get(request.url))
+        default_strategy = str(lease.provider_state.get("page_load_strategy", "normal"))
+
+        def _navigate() -> None:
+            driver = lease.native
+            strategy_changed = False
+            if request.wait_until == "none":
+                strategy_setter = getattr(driver, "set_page_load_strategy", None)
+                if callable(strategy_setter):
+                    strategy_setter("none")
+                    strategy_changed = True
+            timeout_setter = getattr(driver, "set_page_load_timeout", None)
+            if request.timeout is not None and callable(timeout_setter):
+                timeout_setter(request.timeout)
+            try:
+                driver.get(request.url)
+            finally:
+                if strategy_changed:
+                    restore_setter = getattr(driver, "set_page_load_strategy", None)
+                    if callable(restore_setter):
+                        try:
+                            restore_setter(default_strategy)
+                        except Exception:
+                            pass
+
+        await worker.run(_navigate)
         current_url = await worker.run(lambda: lease.native.current_url)
         return NavigationResult(
             requested_url=request.url,
@@ -463,6 +490,10 @@ class SeleniumAdapter:
             [*get_browser_launch_args(), *config.browser_args],
             policy=config.browser_args_policy,
         )
+        if config.headless is True and not any(
+            argument == "--headless" or argument.startswith("--headless=") for argument in args
+        ):
+            options.add_argument("--headless=new")
         for argument in args:
             options.add_argument(argument)
         profile = profile_path(config)

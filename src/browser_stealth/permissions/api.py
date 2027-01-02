@@ -52,10 +52,17 @@ def build_permission_prefs(policy: PermissionPolicy) -> dict[str, Any]:
         Словарь prefs для ``add_experimental_option("prefs", ...)``;
         пустой словарь, если политика ничего не задаёт.
     """
-    values = {
-        PREF_KEYS[permission]: SETTING_CODES[setting]
-        for permission, setting in policy.settings().items()
-    }
+    values: dict[str, Any] = {}
+    for permission, setting in policy.settings().items():
+        pref_key = PREF_KEYS[permission]
+        code = SETTING_CODES[setting]
+        existing = values.get(pref_key)
+        if existing is not None and existing != code:
+            raise ValueError(
+                f"Конфликт настроек для prefs '{pref_key}': "
+                f"{existing} и {code} (разрешение {permission.value})"
+            )
+        values[pref_key] = code
     if not values:
         return {}
     return {"profile.default_content_setting_values": values}

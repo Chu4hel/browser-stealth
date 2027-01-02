@@ -128,6 +128,21 @@ def _clear_profile_session_entries(profile_path: Path) -> None:
             raise
 
 
+def _remove_restore_marker(profile_path: Path, restore_marker: Path) -> None:
+    """Снимает признак незавершённого восстановления сессии профиля."""
+    if not restore_marker.exists():
+        return
+    try:
+        restore_marker.unlink()
+    except OSError as exc:
+        logger.warning(
+            "Не удалось снять признак незавершённого восстановления сессии профиля '%s': %s",
+            profile_path,
+            exc,
+        )
+        raise
+
+
 def _remove_temp_session_dir(profile_path: Path, temp_dir: Path) -> bool:
     """Удаляет временный каталог снимка; False, если безопасно очистить не удалось."""
     if not _is_safe_session_path(profile_path, temp_dir):

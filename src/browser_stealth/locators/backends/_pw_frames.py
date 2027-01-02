@@ -68,6 +68,33 @@ def get_page_doc_states(page: Any) -> dict[tuple[str, ...], tuple[Any, str, str]
     return _PAGE_DOC_STATES[page]
 
 
+def get_pw_frame_path(page: Any, frame: Any) -> tuple[tuple[str, ...], str]:
+    """Вычисляет стабильный путь и идентификатор frame относительно main frame страницы.
+
+    Args:
+        page: Объект ``Page`` Playwright.
+        frame: Целевой ``Frame`` (может быть ``main_frame``).
+
+    Returns:
+        Кортеж ``(frame_path, frame_id)``; для main frame — ``((), "main")``.
+    """
+    main_frame = getattr(page, "main_frame", page)
+    if frame is None or frame is main_frame or frame is page:
+        return (), "main"
+    chain: list[Any] = []
+    cur = frame
+    while cur is not None and cur is not main_frame:
+        chain.append(cur)
+        cur = getattr(cur, "parent_frame", None)
+    chain.reverse()
+    path: list[str] = []
+    for idx, fr in enumerate(chain):
+        name = str(getattr(fr, "name", "") or "")
+        frame_id = hashlib.sha256(f"{idx}:{name}:{id(fr)}".encode()).hexdigest()[:12]
+        path.append(frame_id)
+    return tuple(path), path[-1]
+
+
 async def resolve_pw_frame_path(
     target: Any,
     steps: tuple[FrameSpec, ...],
@@ -280,6 +307,7 @@ __all__ = [
     "attach_navigation_listener",
     "get_page_doc_states",
     "get_pw_document_identity",
+    "get_pw_frame_path",
     "pw_frame_content_origin",
     "pw_hit_test_top_level",
     "resolve_pw_frame_path",

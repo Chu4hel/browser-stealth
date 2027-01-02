@@ -23,8 +23,8 @@ def test_missing_browser_dependency_uses_package_extra(
 
     ensure = getattr(core, ensure_name)
     with (
-        patch("browser_stealth.antidetect.core.sys.modules", {}),
-        patch("browser_stealth.antidetect.core.importlib.util.find_spec", return_value=None),
+        patch("browser_stealth.antidetect._deps.sys.modules", {}),
+        patch("browser_stealth.antidetect._deps.importlib.util.find_spec", return_value=None),
         pytest.raises(OptionalDependencyError) as exc_info,
     ):
         ensure()

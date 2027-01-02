@@ -62,7 +62,14 @@ def _is_native_playwright_locator(target: Any) -> bool:
 
 
 def _first_spec_strategy(spec: LocatorSpec) -> tuple[StrategyKind, str] | None:
-    """Возвращает первую заданную стратегию в ``LocatorSpec`` и её суффикс."""
+    """Возвращает первую заданную стратегию в ``LocatorSpec`` и её суффикс.
+
+    Args:
+        spec: Спецификация локатора.
+
+    Returns:
+        Кортеж ``(StrategyKind, суффикс)`` или ``None``, если критериев поиска нет.
+    """
     for attr_name, kind, suffix in _STRATEGY_FIELDS:
         if getattr(spec, attr_name) is not None:
             return kind, suffix
@@ -80,10 +87,23 @@ def _build_strategy_steps(spec: LocatorSpec) -> tuple[_StrategyStep, ...]:
         и опциональный финальный поиск единственного видимого кандидата.
     """
     steps: list[_StrategyStep] = []
-    seen_keys: set[tuple[str, str | None, str | None, str | None, str | None, str | None]] = set()
+    seen_keys: set[tuple[object, ...]] = set()
 
     def _add(kind: StrategyKind, s: LocatorSpec, strategy_id: str, *, is_primary: bool) -> None:
-        key = (kind, s.css_selector, s.xpath, s.test_id, s.role, s.text)
+        vision = s.vision
+        vision_key = (vision.text, vision.region) if vision is not None else None
+        key: tuple[object, ...] = (
+            kind,
+            s.css_selector,
+            s.xpath,
+            s.test_id,
+            s.role,
+            s.name,
+            s.text,
+            s.exact,
+            vision_key,
+            tuple(fb.digest() for fb in s.fallbacks),
+        )
         if key in seen_keys:
             return
         seen_keys.add(key)

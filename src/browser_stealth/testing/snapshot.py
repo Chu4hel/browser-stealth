@@ -10,20 +10,20 @@ from __future__ import annotations
 import asyncio
 import functools
 import inspect
-import logging  # chutils: ignore[ChutilsIntegrationRule]
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Literal
 
 from browser_stealth.fs import atomic_write, ensure_dir
+from browser_stealth.logging import get_logger
 from browser_stealth.testing.mocks import (
     MockNodriverTab,
     MockPlaywrightPage,
     MockSeleniumDriver,
 )
 
-logger = logging.getLogger(__name__)  # chutils: ignore[ChutilsIntegrationRule]
+logger = get_logger(__name__)
 
 MockType = Literal["raw", "nodriver", "playwright", "selenium"]
 FetcherType = Callable[[], str | Awaitable[str]]
@@ -180,10 +180,14 @@ class use_html_snapshot:
                 loop = None
 
             if loop is not None and loop.is_running():
-                # Если уже внутри loop, создаем задачу в потоке
-                html = asyncio.run_coroutine_threadsafe(_resolve(res), loop).result()
-            else:
-                html = asyncio.run(_resolve(res))
+                close = getattr(res, "close", None)
+                if callable(close):
+                    close()
+                raise RuntimeError(
+                    "Нельзя синхронно вызвать use_html_snapshot с асинхронным fetcher "
+                    "внутри работающего event loop; используйте 'async with'"
+                )
+            html = asyncio.run(_resolve(res))
         else:
             html = str(res)
 

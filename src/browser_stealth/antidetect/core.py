@@ -1,16 +1,19 @@
 from __future__ import annotations
 
-import importlib.util
 import inspect
 import re
-import sys
 from typing import Any
 
-from browser_stealth.exceptions import OptionalDependencyError
+from browser_stealth.antidetect._deps import (
+    _ensure_nodriver,
+    _ensure_playwright,
+    _ensure_selenium,
+)
 from browser_stealth.fingerprint._chrome_versions import (
     DEFAULT_CHROME_MAJOR,
     DEFAULT_CHROME_VERSION,
 )
+from browser_stealth.logging import get_logger as setup_logger
 
 from .config import AntidetectConfig
 from .scripts import (
@@ -20,6 +23,8 @@ from .scripts import (
     DEFAULT_WEBGL_VENDOR,
     _get_antidetect_js,
 )
+
+logger = setup_logger(__name__)
 
 
 def get_client_hints(user_agent: str | None = None) -> dict[str, Any]:
@@ -159,51 +164,6 @@ ANTIDETECT_JS_SCRIPT = _get_antidetect_js(
 """JavaScript-инъекция для скрытия признаков автоматизации браузера (webdriver, Canvas WebGL и др.) с настройками по умолчанию."""
 
 
-def _ensure_playwright() -> None:
-    if "playwright" in sys.modules:
-        return
-    try:
-        if importlib.util.find_spec("playwright") is None:
-            raise ImportError()
-    except (ImportError, ValueError):
-        raise OptionalDependencyError(
-            "Для использования Playwright-функций требуется библиотека 'playwright'.\n"
-            'Установите её: pip install "browser-stealth[playwright]"',
-            dependency="playwright",
-            hint='Выполните pip install "browser-stealth[playwright]"',
-        )
-
-
-def _ensure_selenium() -> None:
-    if "selenium" in sys.modules:
-        return
-    try:
-        if importlib.util.find_spec("selenium") is None:
-            raise ImportError()
-    except (ImportError, ValueError):
-        raise OptionalDependencyError(
-            "Для использования Selenium-функций требуется библиотека 'selenium'.\n"
-            'Установите её: pip install "browser-stealth[selenium]"',
-            dependency="selenium",
-            hint='Выполните pip install "browser-stealth[selenium]"',
-        )
-
-
-def _ensure_nodriver() -> None:
-    if "nodriver" in sys.modules:
-        return
-    try:
-        if importlib.util.find_spec("nodriver") is None:
-            raise ImportError()
-    except (ImportError, ValueError):
-        raise OptionalDependencyError(
-            "Для использования nodriver-функций требуется библиотека 'nodriver'.\n"
-            'Установите её: pip install "browser-stealth[nodriver]"',
-            dependency="nodriver",
-            hint='Выполните pip install "browser-stealth[nodriver]"',
-        )
-
-
 async def apply_antidetect_playwright(
     context: Any,
     *,
@@ -240,6 +200,8 @@ async def apply_antidetect_playwright(
         stealth_minimal = config.stealth_minimal
         session_seed = config.session_seed
         client_hints = config.client_hints
+        if config.user_agent is not None:
+            user_agent = config.user_agent
 
     script = (
         config.get_init_script()
@@ -252,9 +214,21 @@ async def apply_antidetect_playwright(
             stealth_minimal=stealth_minimal,
             session_seed=session_seed,
             client_hints=client_hints,
+            user_agent=user_agent,
         )
     )
     await context.add_init_script(script)
+    if config is not None and config.timezone:
+        try:
+            pages_attr = getattr(context, "pages", None)
+            pages = list(pages_attr()) if callable(pages_attr) else []
+            for page in pages:
+                cdp_session = await context.new_cdp_session(page)
+                await cdp_session.send(
+                    "Emulation.setTimezoneOverride", {"timezoneId": config.timezone}
+                )
+        except Exception as exc:
+            logger.debug("Не удалось применить Emulation.setTimezoneOverride: %s", exc)
 
 
 def apply_antidetect_selenium(
@@ -309,22 +283,31 @@ def apply_antidetect_selenium(
             stealth_minimal=stealth_minimal,
             session_seed=session_seed,
             client_hints=client_hints,
+            user_agent=user_agent,
         )
     )
     if hasattr(driver, "execute_cdp_cmd"):
-        driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": script})
-        if user_agent:
-            cdp_platform, ua_meta_dict = _build_user_agent_metadata_payload(
-                user_agent, client_hints
-            )
-            driver.execute_cdp_cmd(
-                "Emulation.setUserAgentOverride",
-                {
-                    "userAgent": user_agent,
-                    "platform": cdp_platform,
-                    "userAgentMetadata": ua_meta_dict,
-                },
-            )
+        try:
+            driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": script})
+            if user_agent:
+                cdp_platform, ua_meta_dict = _build_user_agent_metadata_payload(
+                    user_agent, client_hints
+                )
+                driver.execute_cdp_cmd(
+                    "Emulation.setUserAgentOverride",
+                    {
+                        "userAgent": user_agent,
+                        "platform": cdp_platform,
+                        "userAgentMetadata": ua_meta_dict,
+                    },
+                )
+            if config is not None and config.timezone:
+                driver.execute_cdp_cmd(
+                    "Emulation.setTimezoneOverride", {"timezoneId": config.timezone}
+                )
+        except Exception:
+            if strict:
+                raise
         if config is not None and config.screen_width and config.screen_height:
             try:
                 driver.execute_cdp_cmd(
@@ -434,7 +417,8 @@ async def apply_antidetect_nodriver(
                     user_agent_metadata=ua_metadata,
                 )
             )
-        except Exception:
+        except Exception as exc:
+            logger.debug("Не удалось применить Emulation.setUserAgentOverride: %s", exc)
             if strict:
                 raise
 
@@ -670,6 +654,9 @@ __all__ = [
     "DEFAULT_HARDWARE_CONCURRENCY",
     "DEFAULT_WEBGL_RENDERER",
     "DEFAULT_WEBGL_VENDOR",
+    "_ensure_nodriver",
+    "_ensure_playwright",
+    "_ensure_selenium",
     "_get_antidetect_js",
     "apply_antidetect_nodriver",
     "apply_antidetect_playwright",

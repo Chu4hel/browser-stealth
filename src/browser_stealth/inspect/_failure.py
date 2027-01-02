@@ -8,6 +8,7 @@ from typing import Any
 
 from browser_stealth.inspect._collect import coerce_payload
 from browser_stealth.logging import get_logger
+from browser_stealth.redaction import safe_message, safe_url
 
 logger = get_logger(__name__)
 
@@ -87,7 +88,7 @@ async def collect_page_failure_context(tab: Any, *, timeout: float = 2.0) -> dic
         ...     context = await inspect.collect_page_failure_context(tab)
     """
     result: dict[str, Any] = {
-        "page_url": _page_url(tab),
+        "page_url": safe_url(_page_url(tab)),
         "page_title": "",
         "h1_text": "",
         "has_login_form": False,
@@ -111,20 +112,25 @@ async def collect_page_failure_context(tab: Any, *, timeout: float = 2.0) -> dic
         logger.debug("Таймаут сбора контекста страницы")
         return result
     except Exception as exc:
-        logger.debug("Не удалось собрать контекст страницы: %s", exc)
+        logger.debug("Не удалось собрать контекст страницы: %s", safe_message(exc))
         return result
 
-    for key in ("page_url", "page_title", "h1_text", "body_snippet"):
+    for key in ("page_title", "h1_text", "body_snippet"):
         value = payload.get(key)
         if isinstance(value, str) and value:
-            result[key] = value
+            result[key] = safe_message(value)
+    raw_url = payload.get("page_url")
+    if isinstance(raw_url, str) and raw_url:
+        result["page_url"] = safe_url(raw_url)
     for key in ("has_login_form", "has_captcha", "has_archive_marker"):
         result[key] = bool(payload.get(key, False))
     modals = payload.get("visible_modals")
     if isinstance(modals, (list, tuple)):
-        result["visible_modals"] = [str(item)[:180] for item in modals[:3] if str(item).strip()]
+        result["visible_modals"] = [
+            safe_message(str(item))[:180] for item in modals[:3] if str(item).strip()
+        ]
     if not result["page_url"]:
-        result["page_url"] = _page_url(tab)
+        result["page_url"] = safe_url(_page_url(tab))
     return result
 
 

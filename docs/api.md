@@ -92,7 +92,7 @@
 | `NavigationResult` | Нормализованный результат `goto()` с final URL и wait semantics |
 | `RouteDecision` | Разрешение или запрет навигации из route guard |
 | `verify_cdp_endpoint` | Проверка CDP через `/json/version` |
-| `ChromiumProcessManager` | Управление процессом Chromium через nodriver; `preserve_session_tabs=True` сохраняет вкладки, делает резервную копию сессии и восстанавливает её после очистки |
+| `ChromiumProcessManager` | Управление процессом Chromium через nodriver; `preserve_session_tabs=True` сохраняет вкладки, делает резервную копию сессии (в `stop()` передавайте тот же `profile_path`, что в `launch()`) и восстанавливает её после очистки |
 
 ### BrowserSession
 

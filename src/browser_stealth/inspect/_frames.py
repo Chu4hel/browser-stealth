@@ -7,22 +7,34 @@ from typing import Any
 
 from browser_stealth.exceptions import InspectionError
 
-_FRAME_FIELDS = ("id_", "parent_id", "url", "name", "security_origin")
+_FRAME_FIELDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("id", ("id", "id_")),
+    ("parent_id", ("parent_id", "parentId")),
+    ("url", ("url",)),
+    ("name", ("name",)),
+    ("security_origin", ("security_origin", "securityOrigin")),
+)
 
 
-def _read(obj: Any, name: str) -> Any:
-    """Читает поле из объекта или словаря CDP.
+def _read(obj: Any, names: str | tuple[str, ...]) -> Any:
+    """Читает поле из объекта или словаря CDP с поддержкой snake_case и camelCase.
 
     Args:
         obj: Объект CDP, словарь или None.
-        name: Имя поля.
+        names: Имя поля или последовательность допустимых имён.
 
     Returns:
-        Значение поля или None, если его нет.
+        Первое непустое значение поля или None.
     """
-    if isinstance(obj, dict):
-        return obj.get(name)
-    return getattr(obj, name, None)
+    candidates = (names,) if isinstance(names, str) else names
+    for name in candidates:
+        if isinstance(obj, dict):
+            value = obj.get(name)
+        else:
+            value = getattr(obj, name, None)
+        if value is not None:
+            return value
+    return None
 
 
 def _flatten(tree: Any, depth: int, result: list[dict[str, Any]]) -> None:
@@ -39,16 +51,13 @@ def _flatten(tree: Any, depth: int, result: list[dict[str, Any]]) -> None:
     frame = _read(tree, "frame")
     if frame is not None:
         entry: dict[str, Any] = {"depth": depth}
-        for field in _FRAME_FIELDS:
-            value = _read(frame, field)
+        for key, names in _FRAME_FIELDS:
+            value = _read(frame, names)
             if value is not None:
-                key = "id" if field == "id_" else field
                 entry[key] = str(value)
         result.append(entry)
 
-    children = _read(tree, "child_frames")
-    if children is None:
-        children = _read(tree, "childFrames")
+    children = _read(tree, ("child_frames", "childFrames"))
     if isinstance(children, (list, tuple)):
         for child in children:
             _flatten(child, depth + 1, result)
